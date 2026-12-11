@@ -6,6 +6,7 @@ edition = "2024"
 rust-version = "1.99"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/SoulInfernoDE/synology-nextcloud-manager"
+authors = ["SoulInfernoDE"]
 publish = false
 links = "tauri-plugin-ncm-keystore"
 

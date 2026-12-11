@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "license": "GPL-3.0-or-later",
+  "author": "SoulInfernoDE",
+  "homepage": "https://github.com/SoulInfernoDE/synology-nextcloud-manager",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SoulInfernoDE/synology-nextcloud-manager.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
