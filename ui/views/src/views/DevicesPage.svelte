@@ -24,7 +24,7 @@
   async function toggle() {
     if (!s.info) return;
     const settings = { ...s.info.settings, remote_access: !remote };
-    if (settings.remote_access && !(await s.ensureStepUp())) return;
+    if (!(await s.ensureStepUp())) return;
     try {
       await s.api.saveSettings(settings);
       await s.refreshInfo();
@@ -43,7 +43,12 @@
   }
 
   async function revoke(d: Device) {
-    await s.api.revoke(d.id);
+    if (!(await s.ensureStepUp())) return;
+    try {
+      await s.api.revoke(d.id);
+    } catch (e) {
+      error = s.message(e);
+    }
     await load();
   }
 </script>

@@ -109,6 +109,11 @@ pub struct HelperTask {
     pub script: String,
     /// SHA-256 of the helper program this script trusts.
     pub trusted_sha256: String,
+    /// Whether the program carries a valid release signature. The task
+    /// prefers the signature; approving an unsigned program by its hash
+    /// trusts whatever the package account put there, so the UI warns.
+    #[serde(default)]
+    pub signed: bool,
 }
 
 /// Facts about the NAS.
@@ -755,7 +760,8 @@ pub mod headers {
     pub const SIGNATURE: &str = "x-ncm-signature";
 }
 
-/// The text a device signs: method, path, time, nonce and the SHA-256 of
+/// The text a device signs: method, path with query (e.g.
+/// `/api/v1/instances/x/check?deep=true`), time, nonce and the SHA-256 of
 /// the body, one per line.
 pub fn canonical_request(method: &str, path: &str, time: u64, nonce: &str, body_sha256_hex: &str) -> String {
     format!("NCM1\n{}\n{}\n{}\n{}\n{}", method.to_ascii_uppercase(), path, time, nonce, body_sha256_hex)

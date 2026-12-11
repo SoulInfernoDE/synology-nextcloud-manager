@@ -12,6 +12,7 @@
   async function save() {
     if (!s.info) return;
     error = null;
+    if (!(await s.ensureStepUp())) return;
     try {
       await s.api.saveSettings({
         ...s.info.settings,

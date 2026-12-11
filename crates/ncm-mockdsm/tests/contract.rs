@@ -242,6 +242,9 @@ async fn devices_sign_their_requests() {
     assert_eq!(answer.user, ADMIN);
     let info = device.info().await.unwrap();
     assert_eq!(info.session.mode, ncm_api::AuthMode::Device);
+    // The query is part of the signed text.
+    let with_query = device.call("GET", "/api/v1/info?probe=1", None).await.unwrap();
+    assert_eq!(with_query.status, 200, "{with_query:?}");
     // Single use.
     assert!(Client::pair(&payload.to_string(), "Again", key.clone()).await.is_err());
     // Device requests without the right signature are refused.
@@ -263,6 +266,16 @@ async fn devices_sign_their_requests() {
     // Devices cannot make pairing codes or switch remote access on.
     let refused = device.call("POST", "/api/v1/devices/pairing", None).await.unwrap();
     assert_eq!(refused.status, 403);
+    // Revoking and changing settings need the password again.
+    let refused = device.call("DELETE", &format!("/api/v1/devices/{}", answer.device_id), None).await.unwrap();
+    assert_eq!((refused.status, refused.body["code"].as_str()), (403, Some("step-up-required")));
+    let settings = device.call("GET", "/api/v1/settings", None).await.unwrap().body;
+    let mut changed = settings.clone();
+    changed["drift_check_hours"] = json!(12);
+    let refused = device.call("PUT", "/api/v1/settings", Some(changed)).await.unwrap();
+    assert_eq!((refused.status, refused.body["code"].as_str()), (403, Some("step-up-required")));
+    let unchanged = device.call("PUT", "/api/v1/settings", Some(settings)).await.unwrap();
+    assert_eq!(unchanged.status, 200, "{unchanged:?}");
     // Revoked devices are out.
     let devices = c.call("GET", "/api/v1/devices", None).await.unwrap().body;
     conforms_list("Device", &devices);
@@ -301,6 +314,9 @@ async fn replayed_requests_are_refused() {
         ("x-ncm-nonce", nonce),
         ("x-ncm-signature", Box::leak(sig.into_boxed_str())),
     ];
+    // Signed for the path without query: another query is refused.
+    let (moved, body) = window("GET", "/api/v1/info?probe=1", None, &headers).await;
+    assert_eq!((moved, body["code"].as_str()), (401, Some("auth-bad-signature")));
     let (first, _) = window("GET", "/api/v1/info", None, &headers).await;
     assert_eq!(first, 200);
     let (second, body) = window("GET", "/api/v1/info", None, &headers).await;

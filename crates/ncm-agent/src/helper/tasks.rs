@@ -90,7 +90,7 @@ fn schedule(interval: u32) -> Value {
 pub fn ensure_cron(spec: &CronSpec) -> Result<u64, String> {
     let script = if spec.user == "http" { format!("sudo -u http {}", spec.command) } else { spec.command.clone() };
     let extra = json!({ "notify_enable": spec.mail_on_error, "notify_mail": "", "notify_if_error": spec.mail_on_error, "script": script });
-    let target_marker = spec.command.split_whitespace().last().unwrap_or_default().to_string();
+    let target = cron_target(&spec.command);
     let existing = all();
     let mine = existing.iter().find(|t| t.name == spec.name);
     let id = if let Some(task) = mine {
@@ -126,8 +126,8 @@ pub fn ensure_cron(spec: &CronSpec) -> Result<u64, String> {
         )?;
         data.get("id").and_then(Value::as_u64).ok_or("task-id")?
     };
-    // Old tasks for the same cron.php: switch off, never delete.
-    for t in existing.iter().filter(|t| t.id != id && t.enabled && !target_marker.is_empty() && t.command.contains(&target_marker)) {
+    // Old tasks for the same installation: switch off, never delete.
+    for t in existing.iter().filter(|t| t.id != id && t.enabled && target.is_some() && cron_target(&t.command) == target) {
         let _ = webapi(
             "SYNO.Core.TaskScheduler",
             "set_enable",
@@ -136,6 +136,29 @@ pub fn ensure_cron(spec: &CronSpec) -> Result<u64, String> {
         );
     }
     Ok(id)
+}
+
+/// Which installation a cron command belongs to: the `cron.php` path of a
+/// native webroot, or the container of a Docker installation (all of them
+/// run `/var/www/html/cron.php`, so the path alone says nothing).
+fn cron_target(command: &str) -> Option<String> {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    if let Some(rest) = command.trim().strip_prefix("docker exec ") {
+        // `docker exec [-u USER] CONTAINER php -f /var/www/html/cron.php`
+        let mut it = rest.split_whitespace();
+        let mut container = None;
+        while let Some(w) = it.next() {
+            if ["-u", "--user", "-w", "--workdir"].contains(&w) {
+                it.next();
+            } else if !w.starts_with('-') {
+                container = Some(w);
+                break;
+            }
+        }
+        let container = container.filter(|c| ncm_core::protocol::valid_container(c))?;
+        return (words.last() == Some(&"/var/www/html/cron.php")).then(|| format!("docker:{container}"));
+    }
+    words.last().filter(|w| w.starts_with('/') && w.ends_with("/cron.php")).map(|w| format!("native:{w}"))
 }
 
 /// Deletes the helper's own task (when the package is removed).
@@ -158,5 +181,20 @@ mod tests {
         assert_eq!(t.interval_minutes, 5);
         assert!(t.mail_on_error);
         assert_eq!(t.command, "/usr/local/bin/php84 -f /volume1/web/nc/cron.php");
+    }
+
+    #[test]
+    fn cron_tasks_match_only_their_installation() {
+        let docker = |c: &str| format!("docker exec -u www-data {c} php -f /var/www/html/cron.php");
+        assert_eq!(cron_target(&docker("nc-app")), Some("docker:nc-app".into()));
+        assert_ne!(cron_target(&docker("nc-app")), cron_target(&docker("other-app")));
+        assert_eq!(cron_target(&docker("nc-app")), cron_target("docker exec nc-app php -f /var/www/html/cron.php"));
+        let native = |php: &str, root: &str| format!("/usr/local/bin/{php} -d apc.enable_cli=1 -f {root}/cron.php");
+        // A new PHP version is the same installation; another webroot is not.
+        assert_eq!(cron_target(&native("php82", "/volume1/web/nc")), cron_target(&native("php84", "/volume1/web/nc")));
+        assert_ne!(cron_target(&native("php84", "/volume1/web/nc")), cron_target(&native("php84", "/volume1/web/nc2")));
+        assert_ne!(cron_target(&native("php84", "/var/www/html")), cron_target(&docker("nc-app")));
+        assert_eq!(cron_target("/usr/bin/backup.sh"), None);
+        assert_eq!(cron_target(""), None);
     }
 }

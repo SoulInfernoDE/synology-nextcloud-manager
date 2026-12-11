@@ -254,4 +254,6 @@ export interface HelperTask {
   task_name: string;
   script: string;
   trusted_sha256: string;
+  /** The program carries a valid release signature. */
+  signed: boolean;
 }

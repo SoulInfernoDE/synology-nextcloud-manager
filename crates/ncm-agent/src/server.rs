@@ -164,7 +164,8 @@ async fn authenticate(State(app): State<Arc<App>>, request: Request, next: Next)
             nonce: header_str(headers, h::NONCE).unwrap_or_default(),
             signature: header_str(headers, h::SIGNATURE).unwrap_or_default(),
             method: parts.method.as_str(),
-            path: parts.uri.path(),
+            // Path with query: `?deep=true` and the like are signed too.
+            path: parts.uri.path_and_query().map_or_else(|| parts.uri.path(), axum::http::uri::PathAndQuery::as_str),
             body: &bytes,
         };
         let verified = {
@@ -642,6 +643,7 @@ async fn pair(State(app): State<Arc<App>>, headers: HeaderMap, Json(req): Json<P
 }
 
 async fn revoke(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<Value> {
+    require_step_up(&app, &caller)?;
     let removed = {
         let mut store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let before = store.devices.len();
@@ -697,11 +699,11 @@ async fn settings(State(app): State<Arc<App>>) -> R<Settings> {
 
 async fn put_settings(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Json(new): Json<Settings>) -> R<Settings> {
     let old = app.store.read(|s| s.settings.clone());
-    if new.remote_access && !old.remote_access {
+    if new != old {
         require_step_up(&app, &caller)?;
-        if caller.mode != AuthMode::DsmSession {
-            return Err(fail(StatusCode::FORBIDDEN, "pairing-from-dsm-only"));
-        }
+    }
+    if new.remote_access && !old.remote_access && caller.mode != AuthMode::DsmSession {
+        return Err(fail(StatusCode::FORBIDDEN, "pairing-from-dsm-only"));
     }
     if new.drift_check_hours > 24 * 7 || !(1..=365).contains(&new.device_lifetime_days) {
         return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
@@ -725,12 +727,14 @@ async fn helper_task(State(app): State<Arc<App>>, Extension(caller): Extension<C
     let package_bin = std::path::PathBuf::from(format!("/var/packages/{}/target/bin/ncmanager", crate::state::PACKAGE));
     let bin = if package_bin.exists() { package_bin } else { path };
     let hash = crate::helper::hash_file(&bin).ok_or_else(|| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    let signed = crate::task_script::release_signed(&bin);
     app.store.write(|s| s.helper_trusted = Some(hash.clone()));
-    record(&app, &caller, "helper-task", "", "script issued");
+    record(&app, &caller, "helper-task", "", if signed { "script issued (signed)" } else { "script issued (unsigned)" });
     Ok(Json(HelperTask {
         task_name: crate::helper::tasks::HELPER_TASK.into(),
         script: crate::task_script::script(&hash),
         trusted_sha256: hash,
+        signed,
     }))
 }
 
