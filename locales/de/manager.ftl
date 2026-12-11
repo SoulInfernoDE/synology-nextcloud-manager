@@ -844,3 +844,4 @@ finding-own-choice = Weicht von der Empfehlung ab; von Ihnen so festgelegt.
 finding-perf-redis-sessions = Anmeldesitzungen liegen nicht in Redis
 finding-perf-redis-sessions-why = Sie möchten die Anmeldesitzungen in Redis, aber PHP hält sie noch in Dateien.
 valid-timezone-unknown = Die Zeitzone { $zone } gibt es auf diesem NAS nicht.
+valid-timezone-not-dsm = Web Station führt PHP immer in der Zeitzone von { -dsm } aus ({ $dsm }); { $zone } hat andere Regeln. Wählen Sie eine Zone derselben Gruppe oder ändern Sie die Zeitzone von { -dsm } in der Systemsteuerung › Regionale Optionen.

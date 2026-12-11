@@ -259,6 +259,19 @@ async fn settings_page_switches_redis_and_undoes_it() {
     let f = detail["findings"].as_array().unwrap().iter().find(|f| f["id"] == "perf.php_memory").unwrap().clone();
     assert_eq!(f["own_choice"], false, "{f}");
     assert_ne!(f["severity"], "ok");
+    // Applying the saved target and undoing it brings back the target from
+    // before the save.
+    c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+    let stored = c.call("GET", &format!("/api/v1/instances/{id}/profile"), None).await.unwrap().body;
+    let plan = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({ "profile": stored, "areas": ["php"] }))).await.unwrap();
+    assert_eq!(plan.status, 200, "{plan:?}");
+    let plan_id = plan.body["id"].as_str().unwrap().to_string();
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/apply"), Some(json!({ "plan": plan_id }))).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let undo = c.call("POST", &format!("/api/v1/instances/{id}/restore"), Some(json!({ "backup": plan_id }))).await.unwrap();
+    assert_eq!(wait_job(&c, undo.body["id"].as_str().unwrap()).await["state"], "done");
+    let back = c.call("GET", &format!("/api/v1/instances/{id}/profile"), None).await.unwrap().body;
+    assert_eq!(back["php"]["memory_limit"], adopted.body["php"]["memory_limit"]);
     // An unknown time zone is refused by the NAS-side check.
     let mut bad = adopted.body.clone();
     bad["php"]["timezone"] = json!("Mars/Olympus_Mons");

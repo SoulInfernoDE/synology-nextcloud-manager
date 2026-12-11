@@ -642,6 +642,7 @@ fn db_config(b: &mut Builder<'_>) {
             // containers it talks to it over the project network.
             let socket = (b.p.runtime.kind == RuntimeKind::Native).then_some("/run/mysqld/mysqld.sock");
             let cnf = mariadb::server_cnf(b.p, socket);
+            let start = b.steps.len();
             b.write_file(
                 "change-db-config",
                 ManagedFile::MariadbCnf { project: project.clone() },
@@ -658,8 +659,11 @@ fn db_config(b: &mut Builder<'_>) {
                     compose::native_services(b.p),
                 );
             }
-            let action = if b.steps.len() > before { ComposeAction::Up } else { ComposeAction::Restart };
-            b.push("change-db-restart", &project, "restart mariadb\n".into(), Request::Compose { project: project.clone(), action });
+            // Nothing changed: no restart.
+            if b.steps.len() > start {
+                let action = if b.steps.len() > before { ComposeAction::Up } else { ComposeAction::Restart };
+                b.push("change-db-restart", &project, "restart mariadb\n".into(), Request::Compose { project: project.clone(), action });
+            }
         }
         DatabaseKind::Mariadb10Package => {
             let cnf = mariadb::server_cnf(b.p, None).replace("[mysqld]\n", "").replace("[client]\n", "");

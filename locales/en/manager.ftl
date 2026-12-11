@@ -844,3 +844,4 @@ finding-own-choice = Differs from the recommendation; set by you.
 finding-perf-redis-sessions = Sign-in sessions are not in Redis
 finding-perf-redis-sessions-why = You want sign-in sessions in Redis, but PHP still keeps them in files.
 valid-timezone-unknown = The time zone { $zone } does not exist on this NAS.
+valid-timezone-not-dsm = Web Station always runs PHP in the time zone of { -dsm } ({ $dsm }); { $zone } has other rules. Choose a zone of the same group, or change the zone of { -dsm } in Control Panel › Regional Options.

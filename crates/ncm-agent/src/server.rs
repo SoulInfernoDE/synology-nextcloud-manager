@@ -337,6 +337,22 @@ async fn validate(State(app): State<Arc<App>>, Json(profile): Json<Profile>) -> 
 /// zones exist in its time zone files.
 pub fn full_validation(profile: &Profile, facts: &ncm_api::SystemFacts) -> Validation {
     let mut v = ncm_core::validate::validate(profile, facts);
+    // Web Station loads DSM's zone after every PHP profile: PHP-FPM always
+    // runs in DSM's zone. Another zone with the same rules is fine.
+    if !profile.php.timezone.is_empty() && !facts.timezone.is_empty() && crate::zones::exists(&profile.php.timezone) {
+        let zf = crate::zones::with_rules(facts.clone(), &[&profile.php.timezone]);
+        if !ncm_core::tz::same(&profile.php.timezone, &facts.timezone, &zf) {
+            v.ok = false;
+            v.issues.push(ncm_api::ValidationIssue {
+                field: "php.timezone".into(),
+                severity: ncm_api::Severity::Critical,
+                message: "valid-timezone-not-dsm".into(),
+                args: [("zone".to_string(), profile.php.timezone.clone()), ("dsm".to_string(), facts.timezone.clone())]
+                    .into_iter()
+                    .collect(),
+            });
+        }
+    }
     for (field, zone) in [("php.timezone", &profile.php.timezone), ("nextcloud.log_timezone", &profile.nextcloud.log_timezone)] {
         if !zone.is_empty() && zone != "UTC" && !crate::zones::exists(zone) {
             v.ok = false;
@@ -440,7 +456,9 @@ async fn put_profile(
         p.template = ncm_api::TemplateId::Custom;
         app.store.write(|s| {
             if let Some(r) = s.instances.get_mut(&id) {
-                r.profile = Some(p);
+                if r.profile.as_ref() != Some(&p) {
+                    r.target_before_save = r.profile.replace(p);
+                }
                 crate::engine::remember_recommendations(r, &facts);
             }
         });

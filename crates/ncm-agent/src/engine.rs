@@ -39,7 +39,14 @@ pub fn facts(app: &App) -> SystemFacts {
 /// The manager's recommendation for this installation: the suggested
 /// template on the installation's structure.
 pub fn recommended_profile(record: &InstanceRecord, observed: &Observed, facts: &SystemFacts) -> Profile {
-    ncm_core::adopt::with_template(observed, record.kind, facts, ncm_core::templates::suggested(facts))
+    let mut rec = ncm_core::adopt::with_template(observed, record.kind, facts, ncm_core::templates::suggested(facts));
+    // Where the user put the Redis container is structure, not a value to recommend.
+    if let Some(target) = &record.profile
+        && rec.cache.kind == target.cache.kind
+    {
+        rec.cache.project = target.cache.project.clone();
+    }
+    rec
 }
 
 /// The facts with the rules of every time zone the comparison touches.
@@ -273,12 +280,9 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
             match area {
                 SettingsArea::Php if native => {
                     list.extend([Fix::SettingsPhp, Fix::PhpCli]);
-                    // One time zone for the database and cache containers too.
-                    let before = record.profile.as_ref().map(ncm_core::config::compose::zone).unwrap_or_default();
-                    if ncm_core::config::compose::zone(&profile) != before
-                        && profile.database.kind == ncm_api::DatabaseKind::MariadbContainer
-                        && surroundings.project_managed
-                    {
+                    // One time zone for the database container too (it
+                    // restarts only when its files change).
+                    if profile.database.kind == ncm_api::DatabaseKind::MariadbContainer && surroundings.project_managed {
                         list.push(Fix::DbConfig);
                     }
                 }
@@ -433,6 +437,7 @@ fn discover(run: &Run) -> Outcome {
                 checked_at: None,
                 profile_history: Default::default(),
                 recommended_seen: Default::default(),
+                target_before_save: None,
             });
             if !f.instance.php.is_empty() {
                 entry.php.clone_from(&f.instance.php);
@@ -556,7 +561,12 @@ fn apply(run: &Run, instance: &str, plan_id: &str) -> Outcome {
     if let Some(new) = stored.profile.clone() {
         run.app.store.write(|s| {
             if let Some(r) = s.instances.get_mut(instance) {
-                if let Some(old) = r.profile.replace(new) {
+                // Applying the saved target: undo goes back to the target
+                // before that save.
+                let saved = r.profile.as_ref() == Some(&new);
+                let old = if saved { r.target_before_save.clone().or_else(|| r.profile.clone()) } else { r.profile.clone() };
+                r.profile = Some(new);
+                if let Some(old) = old {
                     r.profile_history.insert(plan_id.to_string(), old);
                 }
                 while r.profile_history.len() > 20 {
@@ -885,6 +895,7 @@ fn install(run: &Run, r: &InstallRequest) -> Outcome {
                 checked_at: None,
                 profile_history: Default::default(),
                 recommended_seen: Default::default(),
+                target_before_save: None,
             },
         );
     });
