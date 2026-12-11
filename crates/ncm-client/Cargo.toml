@@ -1,6 +1,32 @@
 [package]
 name = "ncm-client"
+description = "Client of the Manager for Nextcloud API: DSM sign-in with 2-step codes, device pairing and signed requests, certificate pinning"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+authors.workspace = true
 publish = false
+
+[dependencies]
+ncm-api = { path = "../ncm-api" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true
+p256.workspace = true
+rand_core.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
+url = "2"
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true
