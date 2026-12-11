@@ -12,7 +12,9 @@ pub fn redis_conf(p: &Profile, socket_dir: Option<&str>) -> String {
     if let Some(dir) = socket_dir {
         out.push_str(&format!("port 0\nunixsocket {dir}/redis.sock\nunixsocketperm 777\n"));
     } else {
-        out.push_str("bind 127.0.0.1 -::1\nport 6379\n");
+        // Docker: Redis is reached by name in the project network, which has
+        // no published port; the password protects it.
+        out.push_str("bind * -::*\nport 6379\n");
     }
     out.push_str("protected-mode yes\n");
     out.push_str(&format!("tcp-backlog {}\n", c.tcp_backlog));
@@ -56,6 +58,13 @@ mod tests {
         assert!(c.contains("unixsocket /run/redis/redis.sock"));
         assert!(c.contains("requirepass @@NCM_SECRET:redis_password@@"));
         assert!(c.contains("maxmemory-policy volatile-lru"));
+    }
+
+    #[test]
+    fn docker_listens_in_the_project_network() {
+        let c = redis_conf(&Profile::default(), None);
+        assert!(c.contains("bind * -::*"));
+        assert!(c.contains("port 6379"));
     }
 
     #[test]

@@ -458,14 +458,20 @@ fn install_steps(r: &InstallRequest, facts: &SystemFacts) -> Result<(Vec<ncm_api
     // The project folder first; writing its files marks it as the manager's.
     add("step-folder-project", Request::EnsureFolder { path: p.paths.project.clone(), uid: 0, gid: 0, mode: 0o755 });
     // Secrets
-    for name in [config::secret::DB_ROOT, config::secret::DB_USER, config::secret::REDIS] {
+    for name in [config::secret::DB_ROOT, config::secret::DB_USER, config::secret::REDIS, config::secret::NC_INITIAL] {
         add("step-secrets", Request::EnsureSecret { name: name.into() });
     }
     // Database and Redis containers
     let project = p.paths.project.clone();
     let compose_text = if native { compose::native_services(p) } else { compose::docker_services(p, 18080) };
     add("step-compose", Request::WriteFile { file: ManagedFile::Compose { project: project.clone() }, content: compose_text, backup: "install".into() });
-    add("step-compose", Request::WriteFile { file: ManagedFile::ComposeEnv { project: project.clone() }, content: compose::env_file(p), backup: "install".into() });
+    let mut env = compose::env_file(p);
+    if !native {
+        // The image installs Nextcloud on its first start with these; the
+        // password is replaced by the user's own right afterwards.
+        env.push_str(&format!("NEXTCLOUD_ADMIN_USER={}\nNEXTCLOUD_ADMIN_PASSWORD={}\n", r.admin_user, config::secret(config::secret::NC_INITIAL)));
+    }
+    add("step-compose", Request::WriteFile { file: ManagedFile::ComposeEnv { project: project.clone() }, content: env, backup: "install".into() });
     let socket = native.then_some("/run/mysqld/mysqld.sock");
     add("step-compose", Request::WriteFile { file: ManagedFile::MariadbCnf { project: project.clone() }, content: mariadb::server_cnf(p, socket), backup: "install".into() });
     if p.cache.kind != CacheKind::ApcuOnly {
@@ -489,7 +495,8 @@ fn install_steps(r: &InstallRequest, facts: &SystemFacts) -> Result<(Vec<ncm_api
     } else {
         add("step-folder-webroot", Request::EnsureFolder { path: p.paths.webroot.clone(), uid: compose::WWW_DATA_UID, gid: compose::WWW_DATA_UID, mode: 0o750 });
     }
-    add("step-containers", Request::Compose { project: project.clone(), action: ComposeAction::Up });
+    // Recreate: a resumed or repeated installation may bring changed configuration.
+    add("step-containers", Request::Compose { project: project.clone(), action: ComposeAction::Restart });
 
     if native {
         let backend = facts.php_backends.get(&p.runtime.php_version).copied().ok_or_else(|| ApiError::new("php-missing", "error-php-missing").with("version", p.runtime.php_version.clone()))?;
