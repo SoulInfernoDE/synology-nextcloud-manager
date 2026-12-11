@@ -181,6 +181,7 @@ pub fn block_target(file: BlockFile) -> (&'static str, &'static str) {
         BlockFile::ApacheUserConf => (config::apache::USER_CONF, "#"),
         BlockFile::Sysctl => (config::sysctl::FILE, "#"),
         BlockFile::Mariadb10Cnf => ("/var/packages/MariaDB10/etc/my.cnf", "#"),
+        BlockFile::RedisPackageConf => (config::redis::PACKAGE_CONF, "#"),
     }
 }
 
@@ -295,12 +296,22 @@ pub fn restore_files(m: &Manifest) -> Result<Vec<serde_json::Value>, String> {
 /// Replaces the manager's block in a shared file.
 pub fn write_block(file: BlockFile, body: &str, backup: &str) -> Result<String, String> {
     let (path, comment) = block_target(file);
-    let real = resolve(Path::new(path)).map_err(|e| e.to_string())?;
-    let allowed = ["/usr/local/etc/apache24", "/etc/sysctl.conf", "/var/packages/MariaDB10/etc"];
-    if !allowed_roots_ok(&real, &allowed) {
+    // Only the folder is resolved: a link in place of the file itself is
+    // never followed (the write below refuses it).
+    let real = resolve_parent(Path::new(path))?;
+    let allowed = ["/usr/local/etc/apache24", "/etc/sysctl.conf", "/var/packages/MariaDB10/etc", "/var/packages/redis/var"];
+    let ok = match file {
+        // The package's folder belongs to its own user: only exactly there.
+        BlockFile::RedisPackageConf => {
+            let dir = real.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+            dir == "/var/packages/redis/var" || regex::Regex::new(r"^/volume[0-9]+/@appdata/redis$").expect("static regex").is_match(&dir)
+        }
+        _ => allowed_roots_ok(&real, &allowed),
+    };
+    if !ok {
         return Err(format!("path-refused: {}", real.display()));
     }
-    let before = std::fs::read_to_string(&real).unwrap_or_default();
+    let before = read_nofollow(&real);
     let filled = fill(body)?;
     let after = blocks::replace(&before, comment, &filled);
     if after == before {
@@ -315,8 +326,33 @@ pub fn write_block(file: BlockFile, body: &str, backup: &str) -> Result<String, 
 
 pub fn read_block(file: BlockFile) -> String {
     let (path, comment) = block_target(file);
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let text = resolve_parent(Path::new(path)).map(|p| read_nofollow(&p)).unwrap_or_default();
     mask(&blocks::extract(&text, comment).unwrap_or_default())
+}
+
+/// The real folder of `path` with the file name appended (not resolved).
+fn resolve_parent(path: &Path) -> Result<PathBuf, String> {
+    let name = path.file_name().ok_or("path-refused")?;
+    let dir = path.parent().ok_or("path-refused")?;
+    Ok(resolve(dir).map_err(|e| e.to_string())?.join(name))
+}
+
+/// Reads a text file without following a link in its place; empty if it is
+/// missing, a link or not a regular file.
+pub fn read_nofollow(path: &Path) -> String {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let Ok(mut f) = std::fs::OpenOptions::new().read(true).custom_flags(libc_nofollow()).open(path) else { return String::new() };
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return String::new();
+    }
+    let mut text = String::new();
+    let _ = f.by_ref().take(4 << 20).read_to_string(&mut text);
+    text
+}
+
+fn libc_nofollow() -> i32 {
+    rustix::fs::OFlags::NOFOLLOW.bits() as i32
 }
 
 #[cfg(test)]

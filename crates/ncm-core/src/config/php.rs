@@ -33,11 +33,27 @@ pub fn mysql_socket(p: &Profile) -> String {
     }
 }
 
-pub fn redis_socket(p: &Profile) -> String {
-    match p.cache.kind {
-        CacheKind::RedisPackage => "/var/packages/redis/var/redis.sock".into(),
-        _ => format!("{}/redis/redis.sock", p.paths.sockets),
-    }
+/// PHP settings the settings page changes; every other value of a Web
+/// Station profile is kept when only these change.
+pub const SETTINGS_PAGE_KEYS: &[&str] = &[
+    "memory_limit",
+    "upload_max_filesize",
+    "post_max_size",
+    "max_execution_time",
+    "max_input_time",
+    "date.timezone",
+    "opcache.memory_consumption",
+    "opcache.interned_strings_buffer",
+    "session.save_handler",
+    "session.save_path",
+    "redis.session.locking_enabled",
+    "redis.session.lock_retries",
+    "redis.session.lock_wait_time",
+];
+
+/// The Redis socket PHP uses, if Redis is reached through one.
+pub fn redis_socket(p: &Profile) -> Option<String> {
+    super::redis::target(p).filter(super::redis::Target::is_socket).map(|t| t.host)
 }
 
 fn dir_of(path: &str) -> Option<String> {
@@ -61,9 +77,8 @@ pub fn open_basedir(p: &Profile, facts: &SystemFacts) -> String {
     {
         parts.push(dir);
     }
-    if p.cache.kind != CacheKind::ApcuOnly
-        && p.cache.socket
-        && let Some(dir) = dir_of(&redis_socket(p))
+    if super::redis::in_use(p)
+        && let Some(dir) = redis_socket(p).as_deref().and_then(dir_of)
     {
         parts.push(dir);
     }
@@ -117,7 +132,7 @@ pub fn fpm_settings(p: &Profile) -> BTreeMap<String, String> {
     m.insert("opcache.revalidate_freq".into(), "60".into());
     m.insert("opcache.save_comments".into(), "1".into());
     m.insert("apc.shm_size".into(), p.php.apcu_shm_size.clone());
-    if p.php.sessions_in_redis && p.cache.kind != CacheKind::ApcuOnly {
+    if super::redis::sessions(p) {
         m.insert("session.save_handler".into(), "redis".into());
         m.insert("session.save_path".into(), redis_session_path(p));
         m.insert("redis.session.locking_enabled".into(), "1".into());
@@ -147,12 +162,15 @@ fn common_settings(p: &Profile) -> BTreeMap<String, String> {
     m
 }
 
-fn redis_session_path(p: &Profile) -> String {
-    let auth = format!("auth={}", secret(super::secret::REDIS));
-    if p.cache.socket {
-        format!("unix://{}?persistent=1&database={}&{auth}", redis_socket(p), p.cache.session_db)
+/// `session.save_path` for Redis: socket or host, the session database and
+/// the password placeholder (filled in by the helper).
+pub fn redis_session_path(p: &Profile) -> String {
+    let Some(t) = super::redis::target(p) else { return String::new() };
+    let auth = t.secret.map(|name| format!("&auth={}", secret(name))).unwrap_or_default();
+    if t.is_socket() {
+        format!("unix://{}?persistent=1&database={}{auth}", t.host, p.cache.session_db)
     } else {
-        format!("tcp://127.0.0.1:6379?persistent=1&database={}&{auth}", p.cache.session_db)
+        format!("tcp://{}:{}?persistent=1&database={}{auth}", t.host, t.port, p.cache.session_db)
     }
 }
 

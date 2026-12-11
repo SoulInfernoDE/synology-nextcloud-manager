@@ -192,8 +192,62 @@ pub fn validate(p: &Profile, facts: &SystemFacts) -> Validation {
     if p.php.sessions_in_redis && p.cache.kind == CacheKind::ApcuOnly {
         i.error("php.sessions_in_redis", "valid-sessions-need-redis", &[]);
     }
+    if p.cache.dbindex > 15 {
+        i.error("cache.dbindex", "valid-redis-db", &[]);
+    }
+    if p.cache.session_db > 15 {
+        i.error("cache.session_db", "valid-redis-db", &[]);
+    }
+    if p.php.sessions_in_redis && p.cache.session_db == p.cache.dbindex {
+        i.error("cache.session_db", "valid-redis-db-shared", &[]);
+    }
+    let docker = p.runtime.kind == RuntimeKind::Docker;
+    match p.cache.kind {
+        CacheKind::RedisPackage if docker => i.error("cache.kind", "valid-redis-package-native", &[]),
+        CacheKind::RedisExternal => {
+            let e = &p.cache.external;
+            if e.socket.is_empty() {
+                if !valid_redis_host(&e.host) || e.port == 0 {
+                    i.error("cache.external.host", "valid-redis-host", &[]);
+                }
+            } else if !crate::config::guard::redis_socket_allowed(&e.socket) {
+                i.error("cache.external.socket", "valid-redis-socket", &[]);
+            }
+        }
+        _ => {}
+    }
+    if p.cache.kind != CacheKind::ApcuOnly
+        && !p.cache.local_in_redis
+        && !p.cache.distributed
+        && !p.cache.locking
+        && !p.php.sessions_in_redis
+    {
+        i.warn("cache.kind", "valid-redis-unused", &[]);
+    }
+    if !p.cache.project.is_empty()
+        && (!valid_volume_path(&p.cache.project) || p.cache.project.contains("/@") || p.cache.project.split('/').count() < 4)
+    {
+        i.error("cache.project", "valid-path", &[]);
+    }
 
     // Nextcloud
+    if !["cron", "ajax", "webcron"].contains(&p.nextcloud.background_mode.as_str()) {
+        i.error("nextcloud.background_mode", "valid-background-mode", &[]);
+    } else if p.nextcloud.background_mode != "cron" {
+        i.warn("nextcloud.background_mode", "valid-background-not-cron", &[]);
+    }
+    if !p.nextcloud.cache_path.is_empty() && !valid_volume_path(&p.nextcloud.cache_path) {
+        i.error("nextcloud.cache_path", "valid-path", &[]);
+    }
+    if !p.nextcloud.overwrite_cli_url.is_empty() && !valid_base_url(&p.nextcloud.overwrite_cli_url) {
+        i.error("nextcloud.overwrite_cli_url", "valid-url", &[]);
+    }
+    for d in &p.nextcloud.trusted_domains {
+        let host = d.rsplit_once(':').filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit())).map_or(d.as_str(), |(h, _)| h);
+        if !valid_hostname(host.trim_start_matches("*.")) {
+            i.error("nextcloud.trusted_domains", "valid-hostname", &[("value", d.clone())]);
+        }
+    }
     if p.nextcloud.maintenance_window_start > 23 {
         i.error("nextcloud.maintenance_window_start", "valid-hour", &[]);
     }
@@ -276,6 +330,22 @@ fn is_unlimited(text: &str) -> bool {
 }
 
 /// A DNS name or an IP address.
+/// `https://host[:port][/path]` (or http) without spaces, quotes or a query.
+pub fn valid_base_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")) else { return false };
+    let (hostport, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host =
+        hostport.rsplit_once(':').filter(|(_, p)| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())).map_or(hostport, |(h, _)| h);
+    valid_hostname(host) && path.chars().all(|c| c.is_ascii_alphanumeric() || "-._~/".contains(c)) && url.len() <= 200
+}
+
+/// A Redis host Nextcloud may connect to: a host name or address, but never
+/// DSM's own Redis services (they have no TCP port; this only keeps
+/// loopback ports of other system services out).
+pub fn valid_redis_host(host: &str) -> bool {
+    valid_hostname(host) && host != "0.0.0.0" && host != "::"
+}
+
 pub fn valid_hostname(name: &str) -> bool {
     if name.parse::<std::net::IpAddr>().is_ok() {
         return true;

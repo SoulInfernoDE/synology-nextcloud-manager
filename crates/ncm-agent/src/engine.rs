@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ncm_api::{
-    ApiError, CacheKind, DatabaseKind, Finding, InstallRequest, InstanceKind, Observed, Plan, PlanRequest, Profile, RuntimeKind, StepState,
-    SystemFacts, UpdateRequest, WebServer,
+    ApiError, CacheKind, DatabaseKind, Finding, InstallRequest, InstanceKind, Observed, Plan, PlanRequest, Profile, RuntimeKind,
+    SettingsArea, StepState, SystemFacts, UpdateRequest, WebServer,
 };
 use ncm_core::config::{self, apache, compose, mariadb, nginx, php, redis};
 use ncm_core::plan::{self, Step, Surroundings};
@@ -20,7 +20,7 @@ use crate::state::{InstanceRecord, instance_id};
 
 type Outcome = Result<Option<Value>, ApiError>;
 
-fn helper_error(e: &crate::helper_client::HelperError) -> ApiError {
+pub fn helper_error(e: &crate::helper_client::HelperError) -> ApiError {
     ApiError::new(&e.code(), "error-helper").with("detail", e.log())
 }
 
@@ -102,6 +102,7 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
         files: BTreeMap::new(),
         php_profile: None,
         project_managed: false,
+        redis_package: false,
     };
     if record.kind == InstanceKind::Native {
         let wanted = php::fpm_settings(p);
@@ -123,6 +124,7 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
         ManagedFile::MariadbCnf { project: p.paths.project.clone() },
         ManagedFile::RedisConf { project: p.paths.project.clone() },
         ManagedFile::ComposeEnv { project: p.paths.project.clone() },
+        ManagedFile::Compose { project: p.paths.project.clone() },
     ] {
         files.push(f);
     }
@@ -136,7 +138,23 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
             }
         }
     }
-    for b in [BlockFile::ApacheUserConf, BlockFile::Sysctl, BlockFile::Mariadb10Cnf] {
+    if let Some(project) = (!p.cache.project.is_empty()).then(|| p.cache.project.clone()) {
+        for f in [
+            ManagedFile::Compose { project: project.clone() },
+            ManagedFile::ComposeEnv { project: project.clone() },
+            ManagedFile::RedisConf { project },
+        ] {
+            if let Ok(v) = app.ask(&Request::ReadFile { file: f.clone() })
+                && let Some(c) = v.get("content").and_then(Value::as_str)
+            {
+                s.files.insert(plan::file_key(&f), c.to_string());
+            }
+        }
+    }
+    if let Ok(v) = app.ask(&Request::RedisSources) {
+        s.redis_package = v.get("package_installed").and_then(Value::as_bool).unwrap_or(false);
+    }
+    for b in [BlockFile::ApacheUserConf, BlockFile::Sysctl, BlockFile::Mariadb10Cnf, BlockFile::RedisPackageConf] {
         if let Ok(v) = app.ask(&Request::ReadBlock { file: b })
             && let Some(c) = v.get("content").and_then(Value::as_str)
         {
@@ -190,7 +208,21 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     let surroundings = surroundings(app, &record, &observed, &profile);
     let mut rated = rules::check(&observed, &profile, &facts);
     limit_fixes(&mut rated, &profile, &surroundings);
-    let fixes: Vec<Fix> = if request.findings.iter().any(|f| f == "*") {
+    let native = profile.runtime.kind == ncm_api::RuntimeKind::Native;
+    let fixes: Vec<Fix> = if !request.areas.is_empty() {
+        let mut list = Vec::new();
+        for area in &request.areas {
+            match area {
+                SettingsArea::Php if native => list.extend([Fix::SettingsPhp, Fix::PhpCli]),
+                SettingsArea::Php => {}
+                SettingsArea::Nextcloud => list.push(Fix::SettingsNextcloud),
+                SettingsArea::BackgroundJobs => list.extend([Fix::SettingsNextcloud, Fix::CronTask]),
+                SettingsArea::Redis if native => list.extend([Fix::RedisSwitch, Fix::SettingsPhp, Fix::PhpCli]),
+                SettingsArea::Redis => list.push(Fix::RedisSwitch),
+            }
+        }
+        list
+    } else if request.findings.iter().any(|f| f == "*") {
         // Bring everything to the profile, whether a check complained or not.
         let mut all = vec![
             Fix::PhpProfile,
@@ -213,7 +245,14 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     let (steps, warnings) = plan::build(&fixes, &profile, &observed, &facts, &record.reference(), &surroundings, &plan_id);
     // Every change goes through the root helper: always ask for the password.
     let needs_step_up = true;
-    let maintenance = fixes.iter().any(|f| matches!(f, Fix::PhpProfile | Fix::Permissions | Fix::DbConfig | Fix::RedisConfig));
+    let maintenance = steps.iter().any(|s| {
+        matches!(
+            &s.request,
+            Request::WebStation { call: ncm_core::protocol::WebStation::PhpProfile { .. }, .. } | Request::Permissions { .. }
+        ) || s.change.title == "change-db-restart"
+            || s.change.title == "change-redis-restart"
+            || s.change.title.starts_with("change-nc-cache")
+    });
     let result = Plan {
         id: plan_id.clone(),
         instance: id.into(),
@@ -223,7 +262,7 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
         needs_step_up,
         maintenance,
     };
-    let stored = StoredPlan { plan: result.clone(), steps, user: user.into() };
+    let stored = StoredPlan { plan: result.clone(), steps, user: user.into(), profile: request.profile.clone() };
     if let Ok(bytes) = serde_json::to_vec(&stored) {
         let _ = crate::state::write_atomic(&app.paths.plans().join(format!("{plan_id}.json")), &bytes, 0o600);
     }
@@ -263,6 +302,13 @@ pub fn run_job(run: &Run) -> Outcome {
         Spec::Restore { instance, backup } => {
             run.set_steps(vec![step("step-restore"), step("step-check")]);
             exec_steps(run, &[Request::Restore { backup: backup.clone() }], 0)?;
+            run.app.store.write(|s| {
+                if let Some(r) = s.instances.get_mut(&instance)
+                    && let Some(old) = r.profile_history.remove(&backup)
+                {
+                    r.profile = Some(old);
+                }
+            });
             recheck(run, &instance, 1);
             Ok(Some(json!({ "backup": backup })))
         }
@@ -317,6 +363,7 @@ fn discover(run: &Run) -> Outcome {
                 observed: None,
                 findings: Vec::new(),
                 checked_at: None,
+                profile_history: Default::default(),
             });
             if !f.instance.php.is_empty() {
                 entry.php.clone_from(&f.instance.php);
@@ -435,6 +482,21 @@ fn apply(run: &Run, instance: &str, plan_id: &str) -> Outcome {
         let _ = run.app.ask(&occ(&i, &["maintenance:mode", "--off"]));
     }
     result?;
+    // The settings page's profile becomes the installation's profile; the
+    // old one is kept for undo.
+    if let Some(new) = stored.profile.clone() {
+        run.app.store.write(|s| {
+            if let Some(r) = s.instances.get_mut(instance) {
+                if let Some(old) = r.profile.replace(new) {
+                    r.profile_history.insert(plan_id.to_string(), old);
+                }
+                while r.profile_history.len() > 20 {
+                    let first = r.profile_history.keys().next().cloned().unwrap_or_default();
+                    r.profile_history.remove(&first);
+                }
+            }
+        });
+    }
     // Changes of the PHP profile take effect when Web Station restarts PHP-FPM.
     recheck(run, instance, requests.len());
     Ok(Some(json!({ "backup": plan_id })))
@@ -752,16 +814,14 @@ fn install(run: &Run, r: &InstallRequest) -> Outcome {
                 observed: None,
                 findings: Vec::new(),
                 checked_at: None,
+                profile_history: Default::default(),
             },
         );
     });
 
     // Nextcloud settings, cron, tuning, permissions: as a plan of all fixes.
-    let redis_socket = (native && p.cache.kind != CacheKind::ApcuOnly).then(|| php::redis_socket(&p));
-    let mut cfg: Vec<Request> = config::nextcloud::commands(&p, redis_socket.as_deref())
-        .into_iter()
-        .map(|c| Request::Occ { instance: instance.clone(), args: c.args })
-        .collect();
+    let mut cfg: Vec<Request> =
+        config::nextcloud::commands(&p).into_iter().map(|c| Request::Occ { instance: instance.clone(), args: c.args }).collect();
     if native && p.nextcloud.png_favicon {
         cfg.push(Request::SetFavicon { instance: instance.clone() });
     }
@@ -1031,12 +1091,7 @@ mod tests {
             let (keys, mut reqs, instance) = install_steps(&r, &facts).unwrap();
             assert_eq!(keys.len(), reqs.len());
             // The settings after the installation, with secrets.
-            let socket = php::redis_socket(&p);
-            reqs.extend(
-                config::nextcloud::commands(&p, Some(&socket))
-                    .into_iter()
-                    .map(|c| Request::Occ { instance: instance.clone(), args: c.args }),
-            );
+            reqs.extend(config::nextcloud::commands(&p).into_iter().map(|c| Request::Occ { instance: instance.clone(), args: c.args }));
             for req in &reqs {
                 ncm_core::protocol::precheck(req).unwrap_or_else(|e| panic!("{e}: {req:?}"));
             }

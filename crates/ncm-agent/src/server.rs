@@ -99,6 +99,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/helper", get(helper_status_route))
         .route("/api/v1/helper/task", get(helper_task))
         .route("/api/v1/helper/restart", post(helper_restart))
+        .route("/api/v1/redis", get(redis_sources))
+        .route("/api/v1/redis/password", axum::routing::put(redis_password))
         .route("/api/v1/diagnostics", get(reports).post(diagnostics))
         .route("/api/v1/diagnostics/{file}", get(report_file))
         .route("/api/v1/drift", get(drift).post(drift_now))
@@ -749,6 +751,37 @@ async fn helper_restart(State(app): State<Arc<App>>, Extension(caller): Extensio
     std::fs::write(&marker, ncm_core::now().to_string()).map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
     record(&app, &caller, "helper-restart", "", "requested");
     Ok(Json(json!({ "requested": true })))
+}
+
+// ------------------------------------------------------------------ redis
+
+/// The Redis servers of the NAS, and which ones Nextcloud may use.
+async fn redis_sources(State(app): State<Arc<App>>) -> R<ncm_api::RedisSources> {
+    let v = tokio::task::spawn_blocking(move || app.ask(&ncm_core::protocol::Request::RedisSources))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
+        .map_err(|e| Failure::from(crate::engine::helper_error(&e)))?;
+    serde_json::from_value(v).map(Json).map_err(|_| fail(StatusCode::BAD_GATEWAY, "helper-protocol"))
+}
+
+/// Stores the password of an external Redis as a secret (never returned).
+async fn redis_password(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Json(req): Json<ncm_api::RedisPassword>,
+) -> R<Value> {
+    require_step_up(&app, &caller)?;
+    let name = ncm_core::config::secret::REDIS_EXTERNAL;
+    if !ncm_core::protocol::valid_secret_value(name, &req.password) {
+        return Err(fail(StatusCode::BAD_REQUEST, "redis-password-invalid"));
+    }
+    let app2 = Arc::clone(&app);
+    tokio::task::spawn_blocking(move || app2.ask(&ncm_core::protocol::Request::SetSecret { name: name.into(), value: req.password }))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
+        .map_err(|e| Failure::from(crate::engine::helper_error(&e)))?;
+    record(&app, &caller, "redis-password", "", "stored");
+    Ok(Json(json!({ "stored": true })))
 }
 
 // ----------------------------------------------------- diagnostics, drift

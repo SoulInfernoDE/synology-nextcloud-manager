@@ -218,6 +218,96 @@ async fn check_plan_apply_cycle() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn settings_page_switches_redis_and_undoes_it() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    let check = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+    wait_job(&c, check.body["id"].as_str().unwrap()).await;
+
+    // Adopted as it is: no Redis yet.
+    let adopted = c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap();
+    assert_eq!(adopted.status, 200, "{adopted:?}");
+    conforms("Profile", &adopted.body);
+    assert_eq!(adopted.body["cache"]["kind"], "apcu_only");
+
+    // Redis on the NAS: DSM's own is shown but never usable.
+    let redis = c.call("GET", "/api/v1/redis", None).await.unwrap();
+    assert_eq!(redis.status, 200);
+    conforms("RedisSources", &redis.body);
+    let dsm = redis.body["candidates"].as_array().unwrap().iter().find(|x| x["kind"] == "dsm_internal").unwrap();
+    assert_eq!(dsm["usable"], false);
+
+    // The settings page: PHP memory, phone region, Redis from the package
+    // for locking, the shared cache and sessions.
+    let mut p = adopted.body.clone();
+    p["php"]["memory_limit"] = json!("2G");
+    p["nextcloud"]["default_phone_region"] = json!("DE");
+    p["cache"]["kind"] = json!("redis_package");
+    p["cache"]["distributed"] = json!(true);
+    p["cache"]["locking"] = json!(true);
+    p["cache"]["maxmemory_policy"] = json!("volatile-lru");
+    p["php"]["sessions_in_redis"] = json!(true);
+    p["php"]["extensions"].as_array_mut().unwrap().push(json!("redis"));
+    let v = c.call("POST", "/api/v1/validate", Some(p.clone())).await.unwrap();
+    assert_eq!(v.body["ok"], true, "{v:?}");
+    let plan = c
+        .call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({ "profile": p, "areas": ["php", "nextcloud", "redis"] })))
+        .await
+        .unwrap();
+    assert_eq!(plan.status, 200, "{plan:?}");
+    conforms("Plan", &plan.body);
+    let titles: Vec<&str> = plan.body["changes"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap()).collect();
+    let at = |t: &str| titles.iter().position(|x| *x == t).unwrap_or_else(|| panic!("{t} missing in {titles:?}"));
+    // Start and check the new Redis, then config.php, then PHP, then check again.
+    assert!(at("change-redis-package") < at("change-redis-package-restart"));
+    assert!(at("change-redis-package-restart") < at("change-redis-check"));
+    assert!(at("change-redis-check") < at("change-nc-cache"));
+    assert!(at("change-nc-cache") < at("change-php-profile"));
+    assert!(at("change-php-profile") < at("change-redis-verify"));
+    assert!(titles.contains(&"change-nc-system"));
+    // Only what the page shows changes: no permissions, no web server.
+    assert!(!titles.iter().any(|t| ["change-permissions", "change-apache-conf", "change-eadir"].contains(t)), "{titles:?}");
+    let text = plan.body.to_string();
+    assert!(text.contains("session.save_path") && text.contains("@@NCM_SECRET:redis_password@@"));
+
+    c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+    let plan_id = plan.body["id"].as_str().unwrap().to_string();
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/apply"), Some(json!({ "plan": plan_id }))).await.unwrap();
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let stored = c.call("GET", &format!("/api/v1/instances/{id}/profile"), None).await.unwrap().body;
+    assert_eq!((stored["cache"]["kind"].as_str(), stored["php"]["memory_limit"].as_str()), (Some("redis_package"), Some("2G")));
+    {
+        let nas = mock.nas.lock().unwrap();
+        let cfg = &nas.observed.system_config;
+        assert_eq!(cfg["memcache.locking"], json!("\\OC\\Memcache\\Redis"));
+        assert_eq!(cfg["redis"]["host"], json!(ncm_core::config::redis::PACKAGE_SOCKET));
+        for r in &nas.requests {
+            ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
+        }
+    }
+
+    // Undo brings the old profile back.
+    let undo = c.call("POST", &format!("/api/v1/instances/{id}/restore"), Some(json!({ "backup": plan_id }))).await.unwrap();
+    assert_eq!(undo.status, 200, "{undo:?}");
+    let done = wait_job(&c, undo.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let back = c.call("GET", &format!("/api/v1/instances/{id}/profile"), None).await.unwrap().body;
+    assert_eq!(back["cache"]["kind"], "apcu_only");
+
+    // The password of an external Redis: step-up and plain characters only.
+    let pw = c.call("PUT", "/api/v1/redis/password", Some(json!({ "password": "s3cret&x" }))).await.unwrap();
+    assert_eq!((pw.status, pw.body["code"].as_str()), (400, Some("redis-password-invalid")));
+    let pw = c.call("PUT", "/api/v1/redis/password", Some(json!({ "password": "s3cret-ok" }))).await.unwrap();
+    assert_eq!(pw.status, 200, "{pw:?}");
+    assert!(!pw.body.to_string().contains("s3cret"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn devices_sign_their_requests() {
     let mock = start(Options::default()).await;
     let c = admin(&mock.base()).await;

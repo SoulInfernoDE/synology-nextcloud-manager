@@ -198,6 +198,11 @@ impl Nas {
                         let key: Vec<&String> = args[1..].iter().take_while(|a| !a.starts_with("--")).collect();
                         if key.len() == 1 {
                             self.observed.system_config.insert(key[0].clone(), json!(value));
+                        } else if key.len() == 2 && key[1].parse::<usize>().is_err() {
+                            let entry = self.observed.system_config.entry(key[0].clone()).or_insert(json!({}));
+                            if let Some(m) = entry.as_object_mut() {
+                                m.insert(key[1].clone(), json!(value));
+                            }
                         } else if key.len() == 2 && key[1].parse::<usize>().is_ok() {
                             let entry = self.observed.system_config.entry(key[0].clone()).or_insert(json!([]));
                             if let Some(a) = entry.as_array_mut() {
@@ -213,7 +218,16 @@ impl Nas {
                         let value = args.iter().find_map(|a| a.strip_prefix("--value=")).unwrap_or_default().to_string();
                         self.observed.app_config.insert(format!("{}.{}", args[1], args[2]), value);
                     }
-                    Some("background:cron") => self.observed.background_mode = Some("cron".into()),
+                    Some("config:system:delete") if args.len() >= 2 => {
+                        if args.len() == 2 {
+                            self.observed.system_config.remove(&args[1]);
+                        } else if let Some(Value::Object(m)) = self.observed.system_config.get_mut(&args[1]) {
+                            m.remove(&args[2]);
+                        }
+                    }
+                    Some(mode) if mode.starts_with("background:") => {
+                        self.observed.background_mode = Some(mode.trim_start_matches("background:").into());
+                    }
                     _ => {}
                 }
                 ok(json!({ "output": "ok" }))
@@ -247,6 +261,17 @@ impl Nas {
                 ok(json!({ "created": true }))
             }
             Request::Diagnostics => ok(json!({ "file": "diagnostic-report-1.tar.gz", "size": 10, "verified": true, "log": "" })),
+            Request::RedisSources => ok(json!({
+                "package_installed": true,
+                "candidates": [
+                    { "kind": "dsm_internal", "name": "synocached", "host": "", "port": 0, "socket": "/run/synocached.sock", "usable": false,
+                      "notes": ["redis-note-dsm-internal"], "version": null, "running": true, "password_set": false, "maxmemory": null, "policy": null },
+                    { "kind": "package", "name": "redis", "host": "127.0.0.1", "port": 6379, "socket": "", "usable": true,
+                      "notes": ["redis-note-no-password", "redis-note-noeviction", "redis-note-small", "redis-note-no-socket"],
+                      "version": "8.12.0", "running": true, "password_set": false, "maxmemory": 67108864, "policy": "noeviction" }
+                ]
+            })),
+            Request::RedisCheck { .. } => ok(json!({ "pong": true })),
             _ => ok(json!({})),
         }
     }

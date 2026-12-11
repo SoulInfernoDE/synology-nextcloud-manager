@@ -38,15 +38,31 @@ pub fn native_services(p: &Profile) -> String {
     if p.database.kind == DatabaseKind::MariadbContainer {
         out.push_str(&mariadb_service(p, true));
     }
-    if p.cache.kind == CacheKind::RedisContainer {
-        out.push_str(&redis_service(p, true));
+    if p.cache.kind == CacheKind::RedisContainer && p.cache.project.is_empty() {
+        out.push_str(&redis_service(p, true, &project_name(p)));
     }
     out
 }
 
+/// A project of its own for the Redis container, when the database project
+/// belongs to someone else (adopted installations).
+pub fn redis_project_services(p: &Profile) -> String {
+    let name = folder_name(&p.cache.project);
+    format!("# Written by Manager for Nextcloud. Changes here are overwritten.\nname: {name}\nservices:\n{}", redis_service(p, true, &name))
+}
+
+/// `.env` of the Redis project.
+pub fn redis_env_file() -> String {
+    format!("# Passwords for the containers. Readable by root only.\nREDIS_PASSWORD={}\n", secret(names::REDIS))
+}
+
 /// Project name from the folder, as Container Manager does.
 pub fn project_name(p: &Profile) -> String {
-    let name = p.paths.project.rsplit('/').next().unwrap_or("nextcloud");
+    folder_name(&p.paths.project)
+}
+
+fn folder_name(folder: &str) -> String {
+    let name = folder.rsplit('/').next().unwrap_or("nextcloud");
     let clean: String =
         name.to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
     if clean.is_empty() { "nextcloud".into() } else { clean }
@@ -87,16 +103,15 @@ fn mariadb_service(p: &Profile, socket_only: bool) -> String {
     s
 }
 
-fn redis_service(p: &Profile, socket_only: bool) -> String {
+fn redis_service(p: &Profile, socket_only: bool, project: &str) -> String {
     let mut s = format!(
-        "  redis:\n    image: {}\n    container_name: {}-redis\n    restart: unless-stopped\n    labels:\n      {LABEL}: \"cache\"\n",
+        "  redis:\n    image: {}\n    container_name: {project}-redis\n    restart: unless-stopped\n    labels:\n      {LABEL}: \"cache\"\n",
         q(&p.cache.image),
-        project_name(p)
     );
     s.push_str("    command: [\"redis-server\", \"/usr/local/etc/redis/redis.conf\"]\n");
     s.push_str("    env_file: .env\n    volumes:\n      - ./conf/redis.conf:/usr/local/etc/redis/redis.conf:ro\n");
     if socket_only {
-        s.push_str(&format!("      - {}\n", q(&format!("{}/redis:/run/redis", p.paths.sockets))));
+        s.push_str(&format!("      - {}\n", q(&format!("{}:/run/redis", super::redis::socket_dir(p)))));
         s.push_str("    network_mode: none\n");
         s.push_str(
             "    healthcheck:\n      test: [\"CMD-SHELL\", \"redis-cli -s /run/redis/redis.sock --no-auth-warning -a \\\"$$REDIS_PASSWORD\\\" ping | grep -q PONG\"]\n",
@@ -153,7 +168,7 @@ pub fn docker_services(p: &Profile, http_port: u16) -> String {
     out.push_str("    networks: [nextcloud]\n");
     out.push_str(&mariadb_service(p, false));
     if p.cache.kind != CacheKind::ApcuOnly {
-        out.push_str(&redis_service(p, false));
+        out.push_str(&redis_service(p, false, &project_name(p)));
     }
     out.push_str(&format!(
         "networks:\n  nextcloud:\n    ipam:\n      config:\n        - subnet: {DOCKER_SUBNET}\n          gateway: {DOCKER_GATEWAY}\n"
@@ -169,7 +184,7 @@ pub fn env_file(p: &Profile) -> String {
     if p.runtime.kind == RuntimeKind::Docker {
         out.push_str(&format!("MYSQL_PASSWORD={}\n", secret(names::DB_USER)));
     }
-    if p.cache.kind != CacheKind::ApcuOnly {
+    if p.cache.kind == CacheKind::RedisContainer && p.cache.project.is_empty() {
         out.push_str(&format!("REDIS_PASSWORD={}\n", secret(names::REDIS)));
         if p.runtime.kind == RuntimeKind::Docker {
             out.push_str(&format!("REDIS_HOST_PASSWORD={}\n", secret(names::REDIS)));

@@ -81,6 +81,9 @@ pub struct InstanceRecord {
     #[serde(default)]
     pub findings: Vec<Finding>,
     pub checked_at: Option<u64>,
+    /// The profile before a plan changed it, by plan id (for undo).
+    #[serde(default)]
+    pub profile_history: std::collections::BTreeMap<String, Profile>,
 }
 
 impl InstanceRecord {

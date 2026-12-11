@@ -161,6 +161,15 @@ fn cron_target(command: &str) -> Option<String> {
     words.last().filter(|w| w.starts_with('/') && w.ends_with("/cron.php")).map(|w| format!("native:{w}"))
 }
 
+/// Switches off the manager's background job task (other modes than cron).
+/// It stays in the Task Scheduler, so switching back re-enables it.
+pub fn disable_cron(name: &str) -> Result<(), String> {
+    for t in all().iter().filter(|t| t.name == name && t.enabled) {
+        webapi("SYNO.Core.TaskScheduler", "set_enable", 2, &[("status", json!([{ "id": t.id, "real_owner": "root", "enable": false }]))])?;
+    }
+    Ok(())
+}
+
 /// Deletes the helper's own task (when the package is removed).
 pub fn remove_helper_task() -> Result<(), String> {
     webapi("SYNO.Core.EventScheduler", "delete", 1, &[("task_name", json!(HELPER_TASK))]).map(|_| ())

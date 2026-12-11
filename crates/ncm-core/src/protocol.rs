@@ -81,6 +81,8 @@ pub enum BlockFile {
     Sysctl,
     /// `/var/packages/MariaDB10/etc/my.cnf`
     Mariadb10Cnf,
+    /// `/var/packages/redis/var/redis.conf` (SynoCommunity package)
+    RedisPackageConf,
 }
 
 /// The DSM task for Nextcloud's background jobs.
@@ -236,6 +238,26 @@ pub enum Request {
     Diagnostics,
     /// Remove the helper's DSM task (on uninstall).
     Retire,
+    /// Find the Redis servers on the NAS and tell which one Nextcloud may use.
+    RedisSources,
+    /// Connect to Redis as the installation's PHP would (as `http`, or in
+    /// the app container) and answer `PONG`; the password comes from a
+    /// secret through the environment.
+    RedisCheck {
+        instance: InstanceRef,
+        host: String,
+        port: u16,
+        secret: Option<String>,
+        dbindex: u32,
+    },
+    /// Restart a package after its configuration changed: only `redis`.
+    PackageRestart {
+        package: String,
+    },
+    /// Switch off a background job task the manager created (never deleted).
+    CronDisable {
+        name: String,
+    },
 }
 
 /// The helper's answer.
@@ -378,7 +400,33 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
                 Err(Refused::Name(backup.clone()))
             }
         }
+        Request::RedisCheck { instance, host, port, secret, dbindex } => {
+            check_instance(instance)?;
+            let host_ok = if host.starts_with('/') {
+                *port == 0 && crate::config::guard::redis_socket_allowed(host)
+            } else {
+                *port > 0 && crate::validate::valid_redis_host(host)
+            };
+            let secret_ok =
+                secret.as_deref().is_none_or(|n| [crate::config::secret::REDIS, crate::config::secret::REDIS_EXTERNAL].contains(&n));
+            if host_ok && secret_ok && *dbindex < 16 { Ok(()) } else { Err(Refused::Name(host.clone())) }
+        }
+        Request::PackageRestart { package } => {
+            if package == "redis" {
+                Ok(())
+            } else {
+                Err(Refused::Name(package.clone()))
+            }
+        }
+        Request::CronDisable { name } => {
+            if crate::config::cron::is_manager_task(name) {
+                Ok(())
+            } else {
+                Err(Refused::Name(name.clone()))
+            }
+        }
         Request::ReadBlock { .. }
+        | Request::RedisSources
         | Request::Ping
         | Request::Facts
         | Request::Discover
@@ -461,8 +509,11 @@ pub fn reveals_secret(key: &str) -> bool {
 /// Where `occ` arguments may carry secret placeholders. The helper fills
 /// them in only here; `config:system:set` of a secret goes to `occ` through
 /// standard input (`config:import`), never on the command line.
-pub const OCC_SECRETS: &[(&[&str], &str)] =
-    &[(&["redis", "password"], crate::config::secret::REDIS), (&["mail_smtppassword"], crate::config::secret::SMTP)];
+pub const OCC_SECRETS: &[(&[&str], &str)] = &[
+    (&["redis", "password"], crate::config::secret::REDIS),
+    (&["redis", "password"], crate::config::secret::REDIS_EXTERNAL),
+    (&["mail_smtppassword"], crate::config::secret::SMTP),
+];
 
 fn check_occ_placeholders(args: &[String]) -> Result<(), Refused> {
     use crate::config::{SECRET_PREFIX, secret};
@@ -495,7 +546,14 @@ pub fn valid_secret_value(name: &str, value: &str) -> bool {
     if value.is_empty() || value.len() > 256 || value.chars().any(char::is_control) || value.contains("@@") {
         return false;
     }
-    name == crate::config::secret::SMTP || value.chars().all(|c| c.is_ascii_alphanumeric())
+    match name {
+        n if n == crate::config::secret::SMTP => true,
+        // Goes into the session URL too: only characters that need no escaping there.
+        n if n == crate::config::secret::REDIS_EXTERNAL => {
+            value.len() <= 128 && value.chars().all(|c| c.is_ascii_alphanumeric() || "-._~".contains(c))
+        }
+        _ => value.chars().all(|c| c.is_ascii_alphanumeric()),
+    }
 }
 
 fn check_file(file: &ManagedFile) -> Result<(), Refused> {

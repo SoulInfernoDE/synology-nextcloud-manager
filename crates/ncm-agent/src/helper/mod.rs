@@ -16,6 +16,7 @@ pub mod files;
 pub mod observe;
 pub mod ops;
 pub mod perms;
+pub mod redis;
 pub mod sys;
 pub mod tasks;
 pub mod webstation;
@@ -327,6 +328,12 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::SetFavicon { instance } => result(ops::set_favicon(&instance)),
         Request::Diagnostics => result(ops::diagnostics(package)),
         Request::Retire => result(tasks::remove_helper_task().map(|()| json!({}))),
+        Request::RedisSources => result(redis::sources()),
+        Request::RedisCheck { instance, host, port, secret, dbindex } => {
+            result(redis::check(&instance, &host, port, secret.as_deref(), dbindex))
+        }
+        Request::PackageRestart { .. } => result(redis::restart_package()),
+        Request::CronDisable { name } => result(tasks::disable_cron(&name).map(|()| json!({}))),
     }
 }
 
@@ -572,6 +579,16 @@ fn restore(backup: &str) -> Result<Value, String> {
     }
     if sysctl {
         ops::sysctl_apply()?;
+    }
+    let package_conf = manifest.items.iter().any(|item| match item {
+        files::Item::File { path, .. } => {
+            path == ncm_core::config::redis::PACKAGE_CONF
+                || regex::Regex::new(r"^/volume[0-9]+/@appdata/redis/redis\.conf$").expect("static regex").is_match(path)
+        }
+        _ => false,
+    });
+    if package_conf && Path::new("/var/packages/redis").exists() {
+        let _ = redis::restart_package();
     }
     for project in &projects {
         ops::compose(project, ncm_core::protocol::ComposeAction::Restart)?;

@@ -27,6 +27,13 @@ pub enum Fix {
     DbIndices,
     DbConfig,
     RedisConfig,
+    /// Change the Redis source or roles (settings page).
+    RedisSwitch,
+    /// PHP values of the settings page; the rest of the Web Station
+    /// profile (extensions, open_basedir, workers) stays as it is.
+    SettingsPhp,
+    /// The Nextcloud values of the settings page only.
+    SettingsNextcloud,
     WebService,
     MaintenanceOff,
 }
@@ -46,6 +53,9 @@ impl Fix {
             Self::DbIndices => "db-indices",
             Self::DbConfig => "db-config",
             Self::RedisConfig => "redis-config",
+            Self::RedisSwitch => "redis-switch",
+            Self::SettingsPhp => "settings-php",
+            Self::SettingsNextcloud => "settings-nextcloud",
             Self::WebService => "web-service",
             Self::MaintenanceOff => "maintenance-off",
         }
@@ -767,7 +777,7 @@ fn after_update(c: &mut Ctx<'_>) {
         None => {}
     }
     // Nextcloud config that drifted from the profile.
-    let wanted = nextcloud::wanted_system(c.p, None);
+    let wanted = nextcloud::wanted_system(c.p);
     let diffs: Vec<_> = nextcloud::system_differences(&wanted, &c.o.system_config)
         .into_iter()
         .filter(|(k, _, _)| {

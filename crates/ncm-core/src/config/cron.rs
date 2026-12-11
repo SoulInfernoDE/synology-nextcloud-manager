@@ -10,6 +10,13 @@ pub fn task_name(instance_name: &str) -> String {
     format!("Nextcloud cron ({})", clean.trim())
 }
 
+/// Whether a task name is one the manager gives its background job tasks.
+pub fn is_manager_task(name: &str) -> bool {
+    name.strip_prefix("Nextcloud cron (")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .is_some_and(|inner| inner.len() <= 40 && inner.chars().all(|c| c.is_ascii_alphanumeric() || " -_".contains(c)))
+}
+
 /// The command of the task. Native: `cron.php` as `http` with the PHP
 /// version of the profile (the task follows PHP changes). The `-d` options
 /// are a fallback if the CLI ini file is missing after an update.

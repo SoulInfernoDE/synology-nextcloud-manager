@@ -25,7 +25,9 @@ pub mod secret {
     pub const SMTP: &str = "smtp_password";
     /// First password of the Docker image's automatic installation.
     pub const NC_INITIAL: &str = "nc_admin_initial";
-    pub const ALL: &[&str] = &[DB_ROOT, DB_USER, REDIS, SMTP, NC_INITIAL];
+    /// Password of an external Redis, given by the user.
+    pub const REDIS_EXTERNAL: &str = "redis_external_password";
+    pub const ALL: &[&str] = &[DB_ROOT, DB_USER, REDIS, SMTP, NC_INITIAL, REDIS_EXTERNAL];
 }
 
 pub const SECRET_PREFIX: &str = "@@NCM_SECRET:";

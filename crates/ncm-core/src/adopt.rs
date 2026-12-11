@@ -121,21 +121,51 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
             .collect();
     }
 
-    // Cache
-    let locking = sys("memcache.locking").unwrap_or_default();
-    if !locking.contains("Redis") {
+    // Cache: each role as it is, and where Redis is.
+    let is_redis = |k: &str| sys(k).is_some_and(|v| v.contains("Redis"));
+    p.cache.local_in_redis = is_redis("memcache.local");
+    p.cache.distributed = is_redis("memcache.distributed");
+    p.cache.locking = is_redis("memcache.locking");
+    let redis = o.system_config.get("redis");
+    let host = redis.and_then(|r| r.get("host")).and_then(|h| h.as_str()).unwrap_or_default().to_string();
+    let port =
+        redis.and_then(|r| r.get("port")).and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).unwrap_or(6379);
+    if let Some(db) = redis.and_then(|r| r.get("dbindex")).and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))) {
+        p.cache.dbindex = u32::try_from(db).unwrap_or(0);
+    }
+    let any_role = p.cache.local_in_redis || p.cache.distributed || p.cache.locking || p.php.sessions_in_redis;
+    if !any_role || host.is_empty() {
         p.cache.kind = CacheKind::ApcuOnly;
         p.php.sessions_in_redis = false;
-    } else if let Some(host) = o.system_config.get("redis").and_then(|r| r.get("host")).and_then(|h| h.as_str()) {
+    } else {
         p.cache.socket = host.starts_with('/');
-        if host.contains("/var/packages/redis") || host == "127.0.0.1" && kind == InstanceKind::Native {
+        let local = host == "127.0.0.1" || host == "localhost";
+        if host == crate::config::redis::PACKAGE_SOCKET || local && port == 6379 && kind == InstanceKind::Native {
             p.cache.kind = CacheKind::RedisPackage;
+        } else if host.contains("/sockets/redis/") || host == "redis" {
+            p.cache.kind = CacheKind::RedisContainer;
+            if let Some(dir) = host.rsplit_once('/').map(|x| x.0).and_then(|d| d.rsplit_once('/').map(|x| x.0)) {
+                p.paths.sockets = dir.to_string();
+            }
+        } else {
+            p.cache.kind = CacheKind::RedisExternal;
+            p.cache.external = ncm_api::RedisEndpoint {
+                host: if p.cache.socket { String::new() } else { host.clone() },
+                port: if p.cache.socket { 0 } else { u16::try_from(port).unwrap_or(6379) },
+                socket: if p.cache.socket { host.clone() } else { String::new() },
+                password: o.secrets.get("redis.password").copied().unwrap_or(false),
+            };
         }
-        if p.cache.socket
-            && let Some(dir) = host.rsplit_once('/').map(|x| x.0).and_then(|d| d.rsplit_once('/').map(|x| x.0))
-        {
-            p.paths.sockets = dir.to_string();
-        }
+    }
+    // Background jobs, URL and cache folder as they are.
+    if let Some(mode) = &o.background_mode {
+        p.nextcloud.background_mode = mode.clone();
+    }
+    if let Some(url) = sys("overwrite.cli.url") {
+        p.nextcloud.overwrite_cli_url = url;
+    }
+    if let Some(path) = sys("cache_path") {
+        p.nextcloud.cache_path = path;
     }
     if let Some(r) = &o.redis {
         if let Some(policy) = &r.policy {
@@ -239,6 +269,9 @@ pub fn with_template(o: &Observed, kind: InstanceKind, facts: &SystemFacts, temp
     p.paths = current.paths.clone();
     p.cache.kind = current.cache.kind;
     p.cache.socket = current.cache.socket;
+    p.cache.external = current.cache.external.clone();
+    p.cache.dbindex = current.cache.dbindex;
+    p.cache.project = current.cache.project.clone();
     p.database.kind = current.database.kind;
     p.database.socket = current.database.socket;
     p.database.name = current.database.name.clone();

@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use ncm_api::{CacheKind, Profile, RuntimeKind};
+use ncm_api::{Profile, RuntimeKind};
 use serde::{Deserialize, Serialize};
 
 use super::{secret, secret as names};
@@ -62,6 +62,8 @@ pub const ALLOWED_COMMANDS: &[&str] = &[
     "app:install",
     "app:update",
     "background:cron",
+    "background:ajax",
+    "background:webcron",
     "maintenance:mode",
     "maintenance:repair",
     "maintenance:update:htaccess",
@@ -87,12 +89,14 @@ pub const ALLOWED_COMMANDS: &[&str] = &[
 ];
 
 /// The system config a profile wants, as (key path, value, type).
-pub fn wanted_system(p: &Profile, redis_socket: Option<&str>) -> Vec<(Vec<String>, String, &'static str)> {
+pub fn wanted_system(p: &Profile) -> Vec<(Vec<String>, String, &'static str)> {
     let mut out: Vec<(Vec<String>, String, &'static str)> = Vec::new();
     let mut set = |key: &[&str], value: String, kind: &'static str| {
         out.push((key.iter().map(|s| (*s).to_string()).collect(), value, kind));
     };
-    if !p.hostname.is_empty() {
+    if !p.nextcloud.overwrite_cli_url.is_empty() {
+        set(&["overwrite.cli.url"], p.nextcloud.overwrite_cli_url.clone(), "string");
+    } else if !p.hostname.is_empty() {
         set(&["overwrite.cli.url"], format!("https://{}", p.hostname), "string");
     }
     if !p.nextcloud.overwrite_protocol.is_empty() {
@@ -126,17 +130,12 @@ pub fn wanted_system(p: &Profile, redis_socket: Option<&str>) -> Vec<(Vec<String
     if !p.paths.temp.is_empty() {
         set(&["tempdirectory"], p.paths.temp.clone(), "string");
     }
-    set(&["memcache.local"], "\\OC\\Memcache\\APCu".into(), "string");
-    if p.cache.kind != CacheKind::ApcuOnly {
-        set(&["memcache.distributed"], "\\OC\\Memcache\\Redis".into(), "string");
-        set(&["memcache.locking"], "\\OC\\Memcache\\Redis".into(), "string");
-        let redis = super::redis::nextcloud_redis_config(p, redis_socket);
-        set(&["redis", "host"], redis["host"].as_str().unwrap_or_default().to_string(), "string");
-        set(&["redis", "port"], redis["port"].to_string(), "integer");
-        set(&["redis", "dbindex"], "0".into(), "integer");
-        set(&["redis", "timeout"], "0.0".into(), "float");
-        set(&["redis", "read_timeout"], "0.0".into(), "float");
-        set(&["redis", "password"], secret(names::REDIS), "string");
+    if !p.nextcloud.cache_path.is_empty() {
+        set(&["cache_path"], p.nextcloud.cache_path.clone(), "string");
+    }
+    for (key, value, kind) in cache_system(p) {
+        let refs: Vec<&str> = key.iter().map(String::as_str).collect();
+        set(&refs, value, kind);
     }
     if let Some(mail) = &p.nextcloud.mail
         && !mail.host.is_empty()
@@ -166,6 +165,67 @@ pub fn wanted_system(p: &Profile, redis_socket: Option<&str>) -> Vec<(Vec<String
     out
 }
 
+const APCU: &str = "\\OC\\Memcache\\APCu";
+const REDIS: &str = "\\OC\\Memcache\\Redis";
+
+/// The cache part of the system config: `redis` first (its keys), then the
+/// roles. Without Redis the local cache is APCu and the roles are absent.
+pub fn cache_system(p: &Profile) -> Vec<(Vec<String>, String, &'static str)> {
+    let mut out: Vec<(Vec<String>, String, &'static str)> = Vec::new();
+    let key = |k: &[&str]| k.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+    let redis = super::redis::in_use(p);
+    if redis && let Some(t) = super::redis::target(p) {
+        out.push((key(&["redis", "host"]), t.host.clone(), "string"));
+        out.push((key(&["redis", "port"]), t.port.to_string(), "integer"));
+        out.push((key(&["redis", "dbindex"]), p.cache.dbindex.to_string(), "integer"));
+        out.push((key(&["redis", "timeout"]), "0.0".into(), "float"));
+        out.push((key(&["redis", "read_timeout"]), "0.0".into(), "float"));
+        if let Some(name) = t.secret {
+            out.push((key(&["redis", "password"]), secret(name), "string"));
+        }
+    }
+    let local = if redis && p.cache.local_in_redis { REDIS } else { APCU };
+    out.push((key(&["memcache.local"]), local.into(), "string"));
+    if redis && p.cache.distributed {
+        out.push((key(&["memcache.distributed"]), REDIS.into(), "string"));
+    }
+    if redis && p.cache.locking {
+        out.push((key(&["memcache.locking"]), REDIS.into(), "string"));
+    }
+    out
+}
+
+/// System config keys the profile does not want: the cache roles that are
+/// switched off, `redis` without any Redis role and a password Redis no
+/// longer has. Ordered so roles go before the `redis` entry they use.
+pub fn unwanted_system(p: &Profile, current: &BTreeMap<String, serde_json::Value>) -> Vec<Vec<String>> {
+    let wanted = cache_system(p);
+    let has = |k: &str| wanted.iter().any(|(key, _, _)| key.join(".") == k);
+    let mut out: Vec<Vec<String>> = Vec::new();
+    for role in ["memcache.distributed", "memcache.locking"] {
+        if current.contains_key(role) && !has(role) {
+            out.push(vec![role.to_string()]);
+        }
+    }
+    if let Some(r) = current.get("redis") {
+        if !has("redis.host") {
+            out.push(vec!["redis".into()]);
+        } else if r.get("password").is_some() && !has("redis.password") {
+            out.push(vec!["redis".into(), "password".into()]);
+        }
+    }
+    out
+}
+
+/// `occ background:<mode>` for the profile's mode.
+pub fn background_mode(p: &Profile) -> &'static str {
+    match p.nextcloud.background_mode.as_str() {
+        "ajax" => "ajax",
+        "webcron" => "webcron",
+        _ => "cron",
+    }
+}
+
 pub fn trusted_domains(p: &Profile) -> Vec<String> {
     let mut domains = p.nextcloud.trusted_domains.clone();
     if !p.hostname.is_empty() && !domains.contains(&p.hostname) {
@@ -179,7 +239,7 @@ pub fn wanted_app(p: &Profile) -> Vec<(&'static str, &'static str, String)> {
     let s = &p.nextcloud.sharing;
     let yes_no = |b: bool| if b { "yes".to_string() } else { "no".to_string() };
     let mut out = vec![
-        ("core", "backgroundjobs_mode", "cron".to_string()),
+        ("core", "backgroundjobs_mode", background_mode(p).to_string()),
         ("core", "shareapi_allow_share_dialog_user_enumeration", yes_no(s.user_enumeration)),
         ("settings", "profile_enabled_by_default", if s.profile_enabled_by_default { "1" } else { "0" }.to_string()),
         ("activity", "activity_expire_days", p.nextcloud.retention.activity_expire_days.to_string()),
@@ -215,16 +275,16 @@ pub fn bundle_apps(bundle: &str) -> &'static [&'static str] {
 }
 
 /// All commands to bring Nextcloud to the profile.
-pub fn commands(p: &Profile, redis_socket: Option<&str>) -> Vec<Occ> {
+pub fn commands(p: &Profile) -> Vec<Occ> {
     let mut out: Vec<Occ> = Vec::new();
-    for (key, value, kind) in wanted_system(p, redis_socket).into_iter().chain(retention_system(p)) {
+    for (key, value, kind) in wanted_system(p).into_iter().chain(retention_system(p)) {
         let refs: Vec<&str> = key.iter().map(String::as_str).collect();
         out.push(Occ::system(&refs, &value, kind));
     }
     for (app, key, value) in wanted_app(p) {
         out.push(Occ::app(app, key, &value));
     }
-    out.push(Occ::new(["background:cron"]));
+    out.push(Occ::new([format!("background:{}", background_mode(p)).as_str()]));
     for bundle in &p.nextcloud.app_bundles {
         for app in bundle_apps(bundle) {
             out.push(Occ::new(["app:install", app]));
@@ -286,7 +346,7 @@ mod tests {
     #[test]
     fn commands_are_lists() {
         let p = Profile { hostname: "cloud.example.com".into(), ..Profile::default() };
-        let cmds = commands(&p, Some("/s/redis/redis.sock"));
+        let cmds = commands(&p);
         assert!(cmds.iter().all(|c| ALLOWED_COMMANDS.contains(&c.args[0].as_str())));
         let urls: Vec<_> = cmds.iter().filter(|c| c.args.get(1).map(String::as_str) == Some("overwrite.cli.url")).collect();
         assert_eq!(urls[0].args[2], "--value=https://cloud.example.com");
@@ -297,7 +357,7 @@ mod tests {
     #[test]
     fn differences() {
         let p = Profile { hostname: "cloud.example.com".into(), ..Profile::default() };
-        let wanted = wanted_system(&p, Some("/s/redis.sock"));
+        let wanted = wanted_system(&p);
         let mut current = BTreeMap::new();
         current.insert("overwrite.cli.url".to_string(), serde_json::json!("http://localhost"));
         current.insert("trusted_domains".to_string(), serde_json::json!(["cloud.example.com"]));
@@ -307,5 +367,58 @@ mod tests {
         assert!(!d.iter().any(|(k, _, _)| k == "trusted_domains.0"));
         assert!(!d.iter().any(|(k, _, _)| k == "loglevel"));
         assert!(d.iter().any(|(k, v, _)| k == "redis.password" && v == "***"));
+    }
+
+    fn redis_cfg() -> BTreeMap<String, serde_json::Value> {
+        let mut c = BTreeMap::new();
+        c.insert("memcache.local".to_string(), serde_json::json!(APCU));
+        c.insert("memcache.distributed".to_string(), serde_json::json!(REDIS));
+        c.insert("memcache.locking".to_string(), serde_json::json!(REDIS));
+        c.insert("redis".to_string(), serde_json::json!({"host": "/s/redis/redis.sock", "port": 0, "password": "***"}));
+        c
+    }
+
+    #[test]
+    fn roles_switch_independently() {
+        let mut p = Profile::default();
+        p.cache.distributed = false;
+        let keys: Vec<String> = cache_system(&p).iter().map(|(k, _, _)| k.join(".")).collect();
+        assert!(keys.contains(&"memcache.locking".to_string()) && !keys.contains(&"memcache.distributed".to_string()));
+        assert_eq!(unwanted_system(&p, &redis_cfg()), vec![vec!["memcache.distributed".to_string()]]);
+        p.cache.local_in_redis = true;
+        assert!(cache_system(&p).iter().any(|(k, v, _)| k[0] == "memcache.local" && v == REDIS));
+    }
+
+    #[test]
+    fn without_redis_everything_redis_goes() {
+        let mut p = Profile::default();
+        p.cache.kind = ncm_api::CacheKind::ApcuOnly;
+        p.php.sessions_in_redis = false;
+        let wanted = cache_system(&p);
+        assert_eq!(wanted.len(), 1);
+        assert_eq!(wanted[0].1, APCU);
+        let gone = unwanted_system(&p, &redis_cfg());
+        // Roles first, then the redis entry they used.
+        assert_eq!(gone, vec![vec!["memcache.distributed".to_string()], vec!["memcache.locking".to_string()], vec!["redis".to_string()]]);
+    }
+
+    #[test]
+    fn external_redis_without_password_drops_the_old_one() {
+        let mut p = Profile::default();
+        p.cache.kind = ncm_api::CacheKind::RedisExternal;
+        p.cache.external = ncm_api::RedisEndpoint { host: "cache.example.com".into(), port: 6379, socket: String::new(), password: false };
+        assert!(unwanted_system(&p, &redis_cfg()).contains(&vec!["redis".to_string(), "password".to_string()]));
+        assert!(cache_system(&p).iter().any(|(k, v, _)| k.join(".") == "redis.host" && v == "cache.example.com"));
+    }
+
+    #[test]
+    fn background_modes() {
+        let mut p = Profile::default();
+        assert_eq!(background_mode(&p), "cron");
+        p.nextcloud.background_mode = "webcron".into();
+        assert_eq!(background_mode(&p), "webcron");
+        assert!(commands(&p).iter().any(|c| c.args == ["background:webcron"]));
+        p.nextcloud.background_mode = "evil".into();
+        assert_eq!(background_mode(&p), "cron");
     }
 }

@@ -45,6 +45,10 @@ pub struct StoredPlan {
     pub plan: ncm_api::Plan,
     pub steps: Vec<ncm_core::plan::Step>,
     pub user: String,
+    /// The profile the plan brings the installation to; stored once the
+    /// plan is applied.
+    #[serde(default)]
+    pub profile: Option<ncm_api::Profile>,
 }
 
 pub struct App {

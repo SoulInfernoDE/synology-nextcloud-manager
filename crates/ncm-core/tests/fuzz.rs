@@ -241,4 +241,44 @@ proptest! {
             prop_assert!(r.is_err(), "{n}: {line}");
         }
     }
+
+    #[test]
+    fn redis_roles_never_touch_other_keys(local in any::<bool>(), distributed in any::<bool>(), locking in any::<bool>(), sessions in any::<bool>(), kind in 0u8..4, db in 0u32..16) {
+        use ncm_api::{CacheKind, Profile};
+        let mut p = Profile::default();
+        p.cache.kind = [CacheKind::RedisContainer, CacheKind::RedisPackage, CacheKind::RedisExternal, CacheKind::ApcuOnly][kind as usize];
+        p.cache.external.host = "cache.example.com".into();
+        (p.cache.local_in_redis, p.cache.distributed, p.cache.locking, p.php.sessions_in_redis, p.cache.dbindex) = (local, distributed, locking, sessions, db);
+        let mut current = std::collections::BTreeMap::new();
+        for k in ["memcache.local", "memcache.distributed", "memcache.locking", "dbpassword", "secret", "datadirectory"] {
+            current.insert(k.to_string(), serde_json::json!("x"));
+        }
+        current.insert("redis".to_string(), serde_json::json!({"host": "/x.sock", "password": "***"}));
+        for key in ncm_core::config::nextcloud::unwanted_system(&p, &current) {
+            prop_assert!(key[0] == "redis" || key[0].starts_with("memcache."), "{key:?}");
+        }
+        for (key, _, _) in ncm_core::config::nextcloud::cache_system(&p) {
+            prop_assert!(key[0] == "redis" || key[0].starts_with("memcache."), "{key:?}");
+        }
+        // The session URL always passes the helper's own check.
+        let session = ncm_core::config::php::redis_session_path(&p);
+        if !session.is_empty() {
+            prop_assert!(ncm_core::config::guard::php_setting("session.save_path", &session).is_ok(), "{session}");
+        }
+    }
+
+    #[test]
+    fn redis_checks_refuse_strange_targets(host in any_text(), port in any::<u16>(), secret in any_text()) {
+        let r = Request::RedisCheck {
+            instance: InstanceRef { kind: ncm_api::InstanceKind::Native, path: "/volume1/web/nc".into(), container: String::new(), php: "8.4".into() },
+            host: host.clone(),
+            port,
+            secret: Some(secret.clone()),
+            dbindex: 0,
+        };
+        if precheck(&r).is_ok() {
+            prop_assert!(["redis_password", "redis_external_password"].contains(&secret.as_str()));
+            prop_assert!(!host.contains("synocached") && !host.contains(".."));
+        }
+    }
 }

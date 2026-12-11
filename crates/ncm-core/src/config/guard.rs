@@ -97,7 +97,49 @@ pub fn block_file(file: BlockFile, body: &str) -> Check {
         BlockFile::ApacheUserConf => apache_block(body),
         BlockFile::Sysctl => sysctl_block(body),
         BlockFile::Mariadb10Cnf => mariadb_cnf(body),
+        BlockFile::RedisPackageConf => redis_package_block(body),
     }
+}
+
+/// The manager's block in the SynoCommunity package's `redis.conf`: only the
+/// socket the manager adds, its permissions, a password and the memory
+/// settings. Nothing that loads modules, renames commands or moves files.
+pub fn redis_package_block(body: &str) -> Check {
+    let password = re(r"^[A-Za-z0-9._~+-]{1,256}$");
+    let memory = re(r"^[0-9]{1,15}([KkMmGg][Bb]?)?$");
+    let policies =
+        ["noeviction", "allkeys-lru", "volatile-lru", "allkeys-lfu", "volatile-lfu", "allkeys-random", "volatile-random", "volatile-ttl"];
+    for (n, line) in neutral(body).lines().enumerate() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        let words: Vec<&str> = l.split_whitespace().collect();
+        let args = &words[1..];
+        let one = |f: &dyn Fn(&str) -> bool| args.len() == 1 && f(args[0]);
+        let ok = match words[0].to_ascii_lowercase().as_str() {
+            "unixsocket" => one(&|a| a == super::redis::PACKAGE_SOCKET),
+            "unixsocketperm" => one(&|a| a.len() <= 4 && a.chars().all(|c| ('0'..='7').contains(&c))),
+            "requirepass" => one(&|a| password.is_match(a)),
+            "maxmemory" => one(&|a| memory.is_match(a)),
+            "maxmemory-policy" => one(&|a| policies.contains(&a)),
+            _ => false,
+        };
+        if !ok {
+            return Err(at(n + 1, "directive not allowed"));
+        }
+    }
+    Ok(())
+}
+
+/// Redis sockets Nextcloud may use: the manager's container sockets in a
+/// project folder, the SynoCommunity package's socket, or a socket below a
+/// volume. Never DSM's own (`/run/synocached.sock`) or other system sockets.
+pub fn redis_socket_allowed(path: &str) -> bool {
+    if path.contains("..") || path.contains("/@") || !path.ends_with(".sock") || path.chars().any(|c| c.is_control() || c == ' ') {
+        return false;
+    }
+    path == super::redis::PACKAGE_SOCKET || (crate::validate::valid_volume_path(path) && path.len() <= 250)
 }
 
 /// Checks the parts of a Web Station call that end up in configuration.
@@ -205,8 +247,8 @@ fn php_patterns() -> &'static PhpPatterns {
         bool: re(r"^(?i:0|1|on|off|true|false|yes|no)$"),
         word: re(r"^[A-Za-z0-9_.+/-]{1,64}$"),
         socket: re(r"^/[A-Za-z0-9_./@ +-]{1,250}\.sock$"),
-        unix: re(r"^unix:///[A-Za-z0-9_./@ +-]{1,250}\.sock(\?[A-Za-z0-9=&_.%-]{0,300})?$"),
-        tcp: re(r"^tcp://127\.0\.0\.1:[0-9]{1,5}(\?[A-Za-z0-9=&_.%-]{0,300})?$"),
+        unix: re(r"^unix://(/[A-Za-z0-9_./-]{1,250}\.sock)(\?[A-Za-z0-9=&_.~%-]{0,300})?$"),
+        tcp: re(r"^tcp://([A-Za-z0-9.-]{1,253}|\[[0-9A-Fa-f:]{2,45}\]):[0-9]{1,5}(\?[A-Za-z0-9=&_.~%-]{0,300})?$"),
     })
 }
 
@@ -232,13 +274,50 @@ pub fn php_setting(key: &str, value: &str) -> Check {
         Kind::Socket => p.socket.is_match(inner),
         Kind::Handler => inner == "files" || inner == "redis",
         Kind::SessionPath => {
-            p.unix.is_match(inner)
-                || p.tcp.is_match(inner)
-                || inner.is_empty()
-                || ((valid_volume_path(inner) || is_inside(inner, "/tmp")) && !inner.contains(' '))
+            // Placeholders are judged in the original text (neutral() hides them).
+            let raw = value.trim();
+            let raw = raw.strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or(raw);
+            if let Some(c) = p.unix.captures(inner) {
+                redis_socket_allowed(&c[1]) && session_query_ok(raw)
+            } else if let Some(c) = p.tcp.captures(inner) {
+                let host = c[1].trim_start_matches('[').trim_end_matches(']');
+                crate::validate::valid_redis_host(host) && session_query_ok(raw)
+            } else {
+                inner.is_empty() || ((valid_volume_path(inner) || is_inside(inner, "/tmp")) && !inner.contains(' '))
+            }
         }
     };
     if ok { Ok(()) } else { bad("value") }
+}
+
+/// The query of a Redis `session.save_path`: only the parameters the
+/// manager writes, each once, with a plain value or a secret placeholder.
+fn session_query_ok(path: &str) -> bool {
+    let Some((_, query)) = path.split_once('?') else { return true };
+    let mut seen: Vec<&str> = Vec::new();
+    for pair in query.split('&') {
+        let Some((k, v)) = pair.split_once('=') else { return false };
+        if seen.contains(&k) {
+            return false;
+        }
+        seen.push(k);
+        let ok = match k {
+            "persistent" => v == "0" || v == "1",
+            "database" => v.len() <= 2 && v.chars().all(|c| c.is_ascii_digit()),
+            "timeout" | "read_timeout" => v.len() <= 8 && v.chars().all(|c| c.is_ascii_digit() || c == '.'),
+            "auth" => {
+                v.strip_prefix(super::SECRET_PREFIX)
+                    .and_then(|x| x.strip_suffix(super::SECRET_SUFFIX))
+                    .is_some_and(|name| [super::secret::REDIS, super::secret::REDIS_EXTERNAL].contains(&name))
+                    || v.chars().all(|c| c.is_ascii_alphanumeric() || "-._~".contains(c))
+            }
+            _ => false,
+        };
+        if !ok {
+            return false;
+        }
+    }
+    true
 }
 
 /// The manager's CLI ini: comments, the two extensions it loads, and
@@ -1160,6 +1239,43 @@ mod tests {
             "include:\n  - /etc/x.yaml\nservices: {}\n",
         ] {
             assert!(compose_yaml(whole).is_err(), "{whole}");
+        }
+    }
+
+    #[test]
+    fn session_paths_for_every_redis_source() {
+        for ok in [
+            "unix:///volume1/docker/nc/sockets/redis/redis.sock?persistent=1&database=10&auth=@@NCM_SECRET:redis_password@@",
+            "unix:///var/packages/redis/var/redis.sock?persistent=1&database=10&auth=@@NCM_SECRET:redis_password@@",
+            "tcp://cache.example.com:6380?persistent=1&database=10&auth=@@NCM_SECRET:redis_external_password@@",
+            "tcp://127.0.0.1:6379?persistent=1&database=2",
+        ] {
+            assert!(php_setting("session.save_path", ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "unix:///run/synocached.sock?database=1",
+            "unix:///volume1/@appstore/x/redis.sock",
+            "tcp://cache.example.com:6380?database=1&prefix=x",
+            "tcp://cache.example.com:6380?database=1&database=2",
+            "tcp://cache.example.com:6380?auth=@@NCM_SECRET:db_root_password@@",
+            "tcp://evil host:1",
+        ] {
+            assert!(php_setting("session.save_path", bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn package_block_is_tight() {
+        assert!(block_file(BlockFile::RedisPackageConf, &crate::config::redis::package_block(&ncm_api::Profile::default())).is_ok());
+        for bad in [
+            "loadmodule /tmp/x.so",
+            "dir /etc",
+            "dbfilename shadow",
+            "rename-command CONFIG \"\"",
+            "unixsocket /run/x.sock",
+            "bind 0.0.0.0",
+        ] {
+            assert!(block_file(BlockFile::RedisPackageConf, bad).is_err(), "{bad}");
         }
     }
 }

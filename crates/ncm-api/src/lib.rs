@@ -544,6 +544,76 @@ pub struct PlanRequest {
     #[serde(default)]
     pub findings: Vec<String>,
     pub profile: Option<Profile>,
+    /// Settings areas to bring to `profile` (the settings page); when set,
+    /// `findings` is ignored.
+    #[serde(default)]
+    pub areas: Vec<SettingsArea>,
+}
+
+/// A group of settings the settings page changes as one plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettingsArea {
+    /// PHP limits, OPcache and time zone.
+    Php,
+    /// Nextcloud system values (region, maintenance window, log, paths, domains).
+    Nextcloud,
+    /// Background jobs mode and the DSM task.
+    BackgroundJobs,
+    /// Redis: source and roles (cache, locking, sessions).
+    Redis,
+}
+
+/// A Redis the manager found on the NAS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisCandidate {
+    pub kind: RedisCandidateKind,
+    /// Container or package name.
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub socket: String,
+    /// Whether Nextcloud may use it.
+    pub usable: bool,
+    /// Locale key: why it must not be used, or what to look out for.
+    pub notes: Vec<String>,
+    pub version: Option<String>,
+    pub running: bool,
+    pub password_set: bool,
+    /// `maxmemory` in bytes (0 = no limit).
+    pub maxmemory: Option<u64>,
+    pub policy: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RedisCandidateKind {
+    /// A Redis container of a project the manager created.
+    ManagerContainer,
+    /// Another Redis container.
+    Container,
+    /// The SynoCommunity package `redis`.
+    Package,
+    /// DSM's own cache for its web interface (`synocached`).
+    DsmInternal,
+    /// The Redis of Virtual Machine Manager.
+    VirtualMachineManager,
+    /// Some other Redis process.
+    Other,
+}
+
+/// Redis on the NAS, as `GET /api/v1/redis`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct RedisSources {
+    pub candidates: Vec<RedisCandidate>,
+    /// The SynoCommunity package is installed.
+    pub package_installed: bool,
+}
+
+/// Password of an external Redis (`PUT /api/v1/redis/password`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisPassword {
+    pub password: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

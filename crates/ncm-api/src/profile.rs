@@ -184,8 +184,23 @@ pub enum CacheKind {
     RedisContainer,
     /// Redis package from SynoCommunity.
     RedisPackage,
+    /// A Redis the user runs elsewhere (host and port or a socket).
+    RedisExternal,
     /// Only APCu: no shared cache and file locking in the database.
     ApcuOnly,
+}
+
+/// Where an external Redis listens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RedisEndpoint {
+    /// Host name or address; empty when a socket is used.
+    pub host: String,
+    pub port: u16,
+    /// Unix socket; wins over host and port.
+    pub socket: String,
+    /// Redis wants a password (stored as the secret `redis_external_password`).
+    pub password: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,6 +216,20 @@ pub struct CacheSettings {
     pub tcp_backlog: u32,
     /// Redis database for PHP sessions (separate from the cache).
     pub session_db: u32,
+    /// Local cache (`memcache.local`) in Redis instead of APCu. APCu is
+    /// faster on a single server; Redis shares it with other processes.
+    pub local_in_redis: bool,
+    /// Shared cache (`memcache.distributed`) in Redis.
+    pub distributed: bool,
+    /// File locking (`memcache.locking`) in Redis; off = in the database.
+    pub locking: bool,
+    /// Redis database number for Nextcloud's cache and locks.
+    pub dbindex: u32,
+    /// Own project folder for the Redis container when the database
+    /// project does not belong to the manager; empty = the main project.
+    pub project: String,
+    /// The Redis of kind `redis_external`.
+    pub external: RedisEndpoint,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,6 +256,12 @@ pub struct NextcloudSettings {
     pub app_bundles: Vec<String>,
     /// Use the PNG favicon (Synology's ImageMagick draws no SVG).
     pub png_favicon: bool,
+    /// How background jobs run: `cron` (DSM task), `webcron` or `ajax`.
+    pub background_mode: String,
+    /// `overwrite.cli.url`; empty = `https://` and the host name.
+    pub overwrite_cli_url: String,
+    /// `cache_path` for per-user cache files; empty = in the data folder.
+    pub cache_path: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -448,7 +483,19 @@ impl Default for CacheSettings {
             maxmemory_policy: "volatile-lru".into(),
             tcp_backlog: 511,
             session_db: 10,
+            local_in_redis: false,
+            distributed: true,
+            locking: true,
+            dbindex: 0,
+            project: String::new(),
+            external: RedisEndpoint::default(),
         }
+    }
+}
+
+impl Default for RedisEndpoint {
+    fn default() -> Self {
+        Self { host: String::new(), port: 6379, socket: String::new(), password: false }
     }
 }
 
@@ -469,6 +516,9 @@ impl Default for NextcloudSettings {
             retention: RetentionSettings::default(),
             app_bundles: Vec::new(),
             png_favicon: true,
+            background_mode: "cron".into(),
+            overwrite_cli_url: String::new(),
+            cache_path: String::new(),
         }
     }
 }

@@ -126,12 +126,39 @@
         "enum": [
           "redis_container",
           "redis_package",
+          "redis_external",
           "apcu_only"
         ],
         "type": "string"
       },
       "CacheSettings": {
         "properties": {
+          "dbindex": {
+            "default": 0,
+            "description": "Redis database number for Nextcloud's cache and locks.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "distributed": {
+            "default": true,
+            "description": "Shared cache (`memcache.distributed`) in Redis.",
+            "type": "boolean"
+          },
+          "external": {
+            "default": {
+              "host": "",
+              "password": false,
+              "port": 6379,
+              "socket": ""
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RedisEndpoint",
+                "description": "The Redis of kind `redis_external`."
+              }
+            ]
+          },
           "image": {
             "default": "redis:8",
             "type": "string"
@@ -144,6 +171,16 @@
               }
             ]
           },
+          "local_in_redis": {
+            "default": false,
+            "description": "Local cache (`memcache.local`) in Redis instead of APCu. APCu is\nfaster on a single server; Redis shares it with other processes.",
+            "type": "boolean"
+          },
+          "locking": {
+            "default": true,
+            "description": "File locking (`memcache.locking`) in Redis; off = in the database.",
+            "type": "boolean"
+          },
           "maxmemory": {
             "default": "512mb",
             "description": "Memory for the cache, e.g. `512mb`; `0` = no limit.",
@@ -152,6 +189,11 @@
           "maxmemory_policy": {
             "default": "volatile-lru",
             "description": "What Redis does when the memory is full.",
+            "type": "string"
+          },
+          "project": {
+            "default": "",
+            "description": "Own project folder for the Redis container when the database\nproject does not belong to the manager; empty = the main project.",
             "type": "string"
           },
           "session_db": {
@@ -1192,6 +1234,16 @@
             },
             "type": "array"
           },
+          "background_mode": {
+            "default": "cron",
+            "description": "How background jobs run: `cron` (DSM task), `webcron` or `ajax`.",
+            "type": "string"
+          },
+          "cache_path": {
+            "default": "",
+            "description": "`cache_path` for per-user cache files; empty = in the data folder.",
+            "type": "string"
+          },
           "default_language": {
             "default": "",
             "type": "string"
@@ -1235,6 +1287,11 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "overwrite_cli_url": {
+            "default": "",
+            "description": "`overwrite.cli.url`; empty = `https://` and the host name.",
+            "type": "string"
           },
           "overwrite_protocol": {
             "default": "https",
@@ -1934,6 +1991,13 @@
       },
       "PlanRequest": {
         "properties": {
+          "areas": {
+            "description": "Settings areas to bring to `profile` (the settings page); when set,\n`findings` is ignored.",
+            "items": {
+              "$ref": "#/components/schemas/SettingsArea"
+            },
+            "type": "array"
+          },
           "findings": {
             "description": "Fix these findings; empty = all fixable findings; `[\"*\"]` = make the\nwhole system match the profile.",
             "items": {
@@ -1982,10 +2046,21 @@
         "properties": {
           "cache": {
             "default": {
+              "dbindex": 0,
+              "distributed": true,
+              "external": {
+                "host": "",
+                "password": false,
+                "port": 6379,
+                "socket": ""
+              },
               "image": "redis:8",
               "kind": "redis_container",
+              "local_in_redis": false,
+              "locking": true,
               "maxmemory": "512mb",
               "maxmemory_policy": "volatile-lru",
+              "project": "",
               "session_db": 10,
               "socket": true,
               "tcp_backlog": 511
@@ -2070,6 +2145,8 @@
           "nextcloud": {
             "default": {
               "app_bundles": [],
+              "background_mode": "cron",
+              "cache_path": "",
               "default_language": "",
               "default_locale": "",
               "default_phone_region": "",
@@ -2077,6 +2154,7 @@
               "loglevel": 2,
               "mail": null,
               "maintenance_window_start": 1,
+              "overwrite_cli_url": "",
               "overwrite_protocol": "https",
               "png_favicon": true,
               "retention": {
@@ -2213,6 +2291,117 @@
         },
         "type": "object"
       },
+      "RedisCandidate": {
+        "description": "A Redis the manager found on the NAS.",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RedisCandidateKind"
+          },
+          "maxmemory": {
+            "description": "`maxmemory` in bytes (0 = no limit).",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Container or package name.",
+            "type": "string"
+          },
+          "notes": {
+            "description": "Locale key: why it must not be used, or what to look out for.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "password_set": {
+            "type": "boolean"
+          },
+          "policy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "port": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "socket": {
+            "type": "string"
+          },
+          "usable": {
+            "description": "Whether Nextcloud may use it.",
+            "type": "boolean"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "host",
+          "port",
+          "socket",
+          "usable",
+          "notes",
+          "running",
+          "password_set"
+        ],
+        "type": "object"
+      },
+      "RedisCandidateKind": {
+        "enum": [
+          "manager_container",
+          "container",
+          "package",
+          "dsm_internal",
+          "virtual_machine_manager",
+          "other"
+        ],
+        "type": "string"
+      },
+      "RedisEndpoint": {
+        "description": "Where an external Redis listens.",
+        "properties": {
+          "host": {
+            "default": "",
+            "description": "Host name or address; empty when a socket is used.",
+            "type": "string"
+          },
+          "password": {
+            "default": false,
+            "description": "Redis wants a password (stored as the secret `redis_external_password`).",
+            "type": "boolean"
+          },
+          "port": {
+            "default": 6379,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "socket": {
+            "default": "",
+            "description": "Unix socket; wins over host and port.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "RedisInfo": {
         "properties": {
           "hit_rate": {
@@ -2262,6 +2451,38 @@
         },
         "required": [
           "password_set"
+        ],
+        "type": "object"
+      },
+      "RedisPassword": {
+        "description": "Password of an external Redis (`PUT /api/v1/redis/password`).",
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "RedisSources": {
+        "description": "Redis on the NAS, as `GET /api/v1/redis`.",
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/RedisCandidate"
+            },
+            "type": "array"
+          },
+          "package_installed": {
+            "description": "The SynoCommunity package is installed.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "candidates",
+          "package_installed"
         ],
         "type": "object"
       },
@@ -2422,6 +2643,16 @@
           "device_lifetime_days"
         ],
         "type": "object"
+      },
+      "SettingsArea": {
+        "description": "A group of settings the settings page changes as one plan.",
+        "enum": [
+          "php",
+          "nextcloud",
+          "background_jobs",
+          "redis"
+        ],
+        "type": "string"
       },
       "SetupCheck": {
         "properties": {
@@ -4011,6 +4242,71 @@
         },
         "security": [],
         "summary": "Pair a device with a code (no sign-in)"
+      }
+    },
+    "/api/v1/redis": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedisSources"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Redis servers on the NAS and which ones Nextcloud may use"
+      }
+    },
+    "/api/v1/redis/password": {
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedisPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Store the password of an external Redis",
+        "x-ncm-step-up": true
       }
     },
     "/api/v1/settings": {

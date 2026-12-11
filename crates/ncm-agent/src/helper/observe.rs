@@ -224,6 +224,31 @@ fn php_code_with(i: &InstanceRef, code: &str, timeout: u64, overrides: bool) -> 
     }
 }
 
+/// Runs a PHP script given on standard input, as the installation's PHP
+/// would (as `http`, or in the app container). Values in the script never
+/// show up in the process list.
+pub fn php_stdin(i: &InstanceRef, script: &str, timeout: u64) -> super::exec::Output {
+    match i.kind {
+        InstanceKind::Native => {
+            let (root, (uid, gid)) = match native_target(&i.path) {
+                Ok(t) => t,
+                Err(e) => return refused(e),
+            };
+            let bin = php::php_binary(&i.php);
+            Run::new(&bin, ["--"]).cwd(&root).user(uid, gid).stdin(script.as_bytes().to_vec()).timeout(timeout).run()
+        }
+        _ => {
+            if let Err(e) = check_container(i) {
+                return refused(e);
+            }
+            Run::new("/usr/local/bin/docker", ["exec", "-i", "-u", "www-data", "-w", "/var/www/html", &i.container, "php"])
+                .stdin(script.as_bytes().to_vec())
+                .timeout(timeout)
+                .run()
+        }
+    }
+}
+
 /// Runs `occ` with arguments.
 pub fn occ(i: &InstanceRef, args: &[String], timeout: u64) -> super::exec::Output {
     match i.kind {
