@@ -70,4 +70,9 @@ PHP 8.4 and Container Manager. Scenarios:
     answers 200, the login 200 and WebDAV 401, and Redis holds keys in the
     chosen database numbers.
 
+11. **Package update and restart:** from 0.1.0 to 0.2.0 the old package
+    removes the helper's task; the manager notices and asks to confirm the
+    helper once. An update within 0.2.0 keeps the task, and after a restart
+    of DSM the helper starts on its own and every installation answers 200.
+
 Test addresses use `example.test`; no real system is involved.

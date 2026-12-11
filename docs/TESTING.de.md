@@ -77,4 +77,10 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     WebDAV mit 401, und Redis hält Schlüssel in den gewählten
     Datenbanknummern.
 
+11. **Paket-Update und Neustart:** Beim Update von 0.1.0 auf 0.2.0 entfernt
+    das alte Paket die Aufgabe des Helfers; der Manager bemerkt das und
+    bittet einmal um Bestätigung des Helfers. Ein Update innerhalb von 0.2.0
+    behält die Aufgabe, und nach einem Neustart von DSM startet der Helfer
+    von selbst und jede Installation antwortet mit 200.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.
