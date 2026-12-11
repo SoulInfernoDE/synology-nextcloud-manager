@@ -58,11 +58,15 @@ export class Api {
     );
   saveProfile = (id: string, p: T.Profile) =>
     this.call<T.Validation>('PUT', `/api/v1/instances/${id}/profile`, p);
-  plan = (id: string, findings: string[], profile?: T.Profile) =>
+  plan = (id: string, findings: string[], profile?: T.Profile, areas?: T.SettingsArea[]) =>
     this.call<T.Plan>('POST', `/api/v1/instances/${id}/plan`, {
       findings,
       profile: profile ?? null,
+      areas: areas ?? [],
     });
+  redis = () => this.call<T.RedisSources>('GET', '/api/v1/redis');
+  redisPassword = (password: string) =>
+    this.call<unknown>('PUT', '/api/v1/redis/password', { password });
   apply = (id: string, plan: string) =>
     this.call<T.Job>('POST', `/api/v1/instances/${id}/apply`, { plan });
   updateInfo = (id: string) => this.call<T.UpdateInfo>('GET', `/api/v1/instances/${id}/update`);

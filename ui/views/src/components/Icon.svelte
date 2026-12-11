@@ -18,6 +18,7 @@
     devices: 'M7 3h10v18H7z M11 18h2',
     activity: 'M5 6h14 M5 12h14 M5 18h9',
     settings: 'M4 7h10 M18 7h2 M4 17h4 M12 17h8 M14 5v4 M8 15v4',
+    sliders: 'M6 4v16 M12 4v16 M18 4v16 M4 9h4 M10 15h4 M16 7h4',
     check: 'M5 12l5 5 9-10',
     alert: 'M12 4l9 16H3z M12 10v4 M12 17v.5',
     info: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z M12 11v5 M12 8v.5',

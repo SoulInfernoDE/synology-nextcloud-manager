@@ -256,6 +256,9 @@ pub struct InstanceDetail {
     pub observed: Option<Observed>,
     pub profile: Option<Profile>,
     pub findings: Vec<Finding>,
+    /// The database and cache project carries the manager's marker.
+    #[serde(default)]
+    pub project_managed: bool,
 }
 
 /// What the agent read from the system. Secrets are never part of it: they

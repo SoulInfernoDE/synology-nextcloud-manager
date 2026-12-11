@@ -926,6 +926,10 @@
               }
             ]
           },
+          "project_managed": {
+            "description": "The database and cache project carries the manager's marker.",
+            "type": "boolean"
+          },
           "summary": {
             "$ref": "#/components/schemas/InstanceSummary"
           }

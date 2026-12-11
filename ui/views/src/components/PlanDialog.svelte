@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Job, Plan } from '../api/types';
+  import type { Job, Plan, SettingsArea } from '../api/types';
   import { t } from '../i18n.svelte';
   import { useState } from '../state.svelte';
   import Dialog from './Dialog.svelte';
@@ -9,8 +9,14 @@
   let {
     findings,
     profile,
+    areas,
     onclose,
-  }: { findings: string[]; profile?: Record<string, unknown>; onclose: () => void } = $props();
+  }: {
+    findings: string[];
+    profile?: Record<string, unknown>;
+    areas?: SettingsArea[];
+    onclose: () => void;
+  } = $props();
   const s = useState();
   let plan = $state<Plan | null>(null);
   let job = $state<Job | null>(null);
@@ -22,7 +28,7 @@
   $effect(() => {
     if (!s.selected) return;
     s.api
-      .plan(s.selected, findings, profile)
+      .plan(s.selected, findings, profile, areas)
       .then((p) => (plan = p))
       .catch((e) => (error = s.message(e)));
   });

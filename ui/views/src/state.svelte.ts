@@ -13,6 +13,7 @@ export type Page =
   | 'logs'
   | 'after_update'
   | 'expert'
+  | 'instance_settings'
   | 'install'
   | 'update'
   | 'backups'

@@ -351,6 +351,7 @@ async fn instance(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<Inst
         observed: r.observed.clone(),
         profile: r.profile.clone(),
         findings: r.findings.clone(),
+        project_managed: r.surroundings.project_managed,
     }))
 }
 

@@ -10,6 +10,7 @@
   import DevicesPage from './DevicesPage.svelte';
   import DiagnosticsPage from './DiagnosticsPage.svelte';
   import ExpertPage from './ExpertPage.svelte';
+  import InstanceSettings from './InstanceSettings.svelte';
   import GroupPage from './GroupPage.svelte';
   import HelperSetup from './HelperSetup.svelte';
   import InstallWizard from './InstallWizard.svelte';
@@ -34,6 +35,7 @@
     'security',
     'logs',
     'after_update',
+    'instance_settings',
     'expert',
   ];
   const toolPages: Page[] = ['update', 'backups', 'install', 'diagnostics'];
@@ -46,6 +48,7 @@
     logs: 'nav-logs',
     after_update: 'nav-after-update',
     expert: 'nav-expert',
+    instance_settings: 'nav-instance-settings',
     install: 'nav-install',
     update: 'nav-update',
     backups: 'nav-backups',
@@ -58,6 +61,7 @@
     ...Object.fromEntries(Object.keys(navKey).map((k) => [k, k])),
     update: 'update',
     install: 'install',
+    instance_settings: 'sliders',
   } as Record<Page, string>;
   const badge = $derived.by(() => {
     const map: Partial<Record<Page, number>> = {};
@@ -168,6 +172,7 @@
       {:else if s.page === 'activity'}<ActivityPage />
       {:else if s.page === 'settings'}<SettingsPage />
       {:else if s.page === 'expert'}<ExpertPage />
+      {:else if s.page === 'instance_settings'}<InstanceSettings />
       {:else}<GroupPage group={s.page} />
       {/if}
     {/if}

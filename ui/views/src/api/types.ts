@@ -130,11 +130,42 @@ export interface Observed {
 // The profile is edited as a whole; its shape is defined by the agent.
 export type Profile = Record<string, any>;
 
+export type SettingsArea = 'php' | 'nextcloud' | 'background_jobs' | 'redis';
+
+export type RedisCandidateKind =
+  | 'manager_container'
+  | 'container'
+  | 'package'
+  | 'dsm_internal'
+  | 'virtual_machine_manager'
+  | 'other';
+
+export interface RedisCandidate {
+  kind: RedisCandidateKind;
+  name: string;
+  host: string;
+  port: number;
+  socket: string;
+  usable: boolean;
+  notes: string[];
+  version: string | null;
+  running: boolean;
+  password_set: boolean;
+  maxmemory: number | null;
+  policy: string | null;
+}
+
+export interface RedisSources {
+  candidates: RedisCandidate[];
+  package_installed: boolean;
+}
+
 export interface InstanceDetail {
   summary: InstanceSummary;
   observed: Observed | null;
   profile: Profile | null;
   findings: Finding[];
+  project_managed?: boolean;
 }
 
 export interface Change {
