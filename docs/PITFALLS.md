@@ -73,6 +73,18 @@ paths are DSM defaults; `cloud.example.com` stands for your address.
   MariaDB, MySQL or PostgreSQL. `dbindex` only picks one of Redis's 16
   databases.
 
+## Time zones
+
+- DSM has groups, not cities: "Amsterdam, Berlin, Rome, Stockholm, Vienna"
+  is stored as `timezone="Amsterdam"` and `/etc/localtime` →
+  `Europe/Amsterdam`. Europe/Berlin has the same rules since 1977.
+- Web Station writes `/run/php-fpm/conf.d/timezone.ini` with DSM's zone at
+  boot and loads it after every PHP profile: PHP-FPM always runs in DSM's
+  zone, whatever the profile says. The command line reads its own
+  `timezone.ini`, which a later file can override.
+- Named zones in MariaDB need its time zone tables; `TZ` for the container
+  and `default_time_zone = SYSTEM` need none.
+
 ## Package updates
 
 - DSM runs `preuninst` and `postuninst` of the old package on an update too

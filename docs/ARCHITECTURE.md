@@ -87,6 +87,31 @@ to 5 attempts per 15 minutes.
 
 Jobs are stored on disk and can be resumed from the failed step.
 
+## Target state and recommendations
+
+Each installation has a **target** (its profile): what the user wants. The
+manager computes a **recommendation** for the same installation (the
+suggested template on the installation's structure) and reads the **current**
+values. For every setting of the settings page it reports all three and
+whether the target is applied, whether it is the user's own choice and
+whether the recommendation changed since the target was saved.
+
+- Adopting an installation makes its first target: "as it is" (target =
+  current values) or "with recommendations".
+- Saving a target changes nothing on the NAS; settings whose target is not
+  applied are counted on the overview and applied through the usual plan.
+- Checks compare with the target. When the installation has the user's
+  target and that target differs from the recommendation, the check is a
+  note ("set by you"), not a warning, unless the validation calls the target
+  unsafe or impossible on this NAS.
+- Targets live in the manager's state with the installation, survive package
+  and DSM updates and are what the drift check compares with.
+- Time zones with the same current rules (the POSIX TZ string of the zone
+  file) count as the same, so a target of Europe/Berlin is applied when DSM
+  writes Europe/Amsterdam. Web Station loads DSM's zone after every PHP
+  profile, so PHP's zone must match DSM's; containers get the zone as `TZ`
+  and MariaDB follows it with `default_time_zone = SYSTEM`.
+
 ## Settings page
 
 The settings page edits a copy of the installation's profile and sends it

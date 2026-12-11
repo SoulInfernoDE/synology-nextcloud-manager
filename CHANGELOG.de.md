@@ -11,6 +11,20 @@ Alle Versionen vor 1.0.0 sind Vorabversionen.
   vertrauenswürdige Domains, die Adresse für Links und Hintergrundjobs
   (DSM-Aufgabe, Webcron oder AJAX). Die Datenbankart wird angezeigt; der
   Umzug auf eine andere Art ist geplant.
+- Die Einstellungsseite ist der Sollzustand der Installation: Zu jeder
+  Einstellung zeigt sie den aktuellen Wert, das Soll und die Empfehlung,
+  mit „Empfehlung übernehmen“ pro Einstellung und Gruppe. Speichern ändert
+  nichts; die Übersicht zeigt noch nicht angewendete Einstellungen und
+  wendet sie an. Prüfungen vergleichen mit dem Soll: eine angewendete
+  eigene Wahl ist ein Hinweis („von Ihnen so festgelegt“) statt einer
+  Warnung; eine geänderte Empfehlung wird angezeigt, ohne Ihr Soll zu
+  ändern.
+- Zeitzonen: die Zonengruppe von DSM mit ihren IANA-Zonen; Zonen mit
+  gleichen Regeln gelten als gleich (Europe/Berlin und Europe/Amsterdam);
+  PHP muss die Zone von DSM nutzen, weil Web Station sie erzwingt; Container
+  bekommen die Zone als `TZ`, MariaDB folgt mit `SYSTEM`; die Zeitzone des
+  Nextcloud-Protokolls ist eine eigene Einstellung. Die Zeitzone von DSM
+  selbst wird nie geändert.
 - Die Redis-Aufgaben lassen sich einzeln schalten: Dateisperren, gemeinsamer
   Cache, Anmeldesitzungen und der lokale Cache, mit wählbarer
   Redis-Datenbanknummer.

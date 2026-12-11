@@ -82,6 +82,18 @@ sind Standardwerte von DSM; `cloud.example.com` steht für Ihre Adresse.
   Freigaben bleiben in MariaDB, MySQL oder PostgreSQL. `dbindex` wählt nur
   eine der 16 Datenbanken von Redis.
 
+## Zeitzonen
+
+- DSM kennt Gruppen statt Städte: „Amsterdam, Berlin, Rome, Stockholm,
+  Vienna“ wird als `timezone="Amsterdam"` gespeichert und `/etc/localtime`
+  zeigt auf `Europe/Amsterdam`. Europe/Berlin hat seit 1977 dieselben Regeln.
+- Web Station schreibt beim Start `/run/php-fpm/conf.d/timezone.ini` mit der
+  DSM-Zone und lädt sie nach jedem PHP-Profil: PHP-FPM läuft immer in der
+  Zone von DSM, egal was das Profil sagt. Die Kommandozeile liest ihre
+  eigene `timezone.ini`, die eine spätere Datei überschreiben kann.
+- Benannte Zonen in MariaDB brauchen deren Zeitzonentabellen; `TZ` für den
+  Container und `default_time_zone = SYSTEM` brauchen keine.
+
 ## Paket-Updates
 
 - DSM führt `preuninst` und `postuninst` des alten Pakets auch bei einem

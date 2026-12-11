@@ -83,4 +83,14 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     behält die Aufgabe, und nach einem Neustart von DSM startet der Helfer
     von selbst und jede Installation antwortet mit 200.
 
+12. **Sollzustand und Zeitzonen:** „wie sie ist“ übernommen, ist ein
+    kleinerer PHP-Speicher als empfohlen ein Hinweis („von Ihnen so
+    festgelegt“), ein noch nicht angewendetes Soll zählt die Übersicht, und
+    es bleibt eine Warnung; Europe/Berlin gilt als angewendet, während DSM
+    Europe/Amsterdam schreibt, Europe/London wird mit Begründung abgelehnt,
+    eine unbekannte Zone ebenfalls; Speichern, Anwenden und Rückgängig holen
+    das Soll von vor dem Speichern zurück; eine Zonenänderung bei einer
+    verwalteten Installation schreibt auch `TZ` für die Container und
+    startet sie neu.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

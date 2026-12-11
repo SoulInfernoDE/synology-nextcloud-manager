@@ -34,9 +34,14 @@ einer Schaltfläche zum Rückgängigmachen danach.
 - **Behebt** Befunde mit einem Plan: Sie sehen für jede Datei und jede Einstellung
   einen Vergleich (Diff). Der Manager legt eine Sicherung an und kann den
   ganzen Plan später rückgängig machen.
-- **Einstellungsseite** für alltägliche Einstellungen jeder Installation,
-  auch übernommener: PHP-Grenzen, Zeitzone, Telefonregion, Wartungsfenster,
-  Protokoll, Ordner, vertrauenswürdige Domains und Hintergrundjobs.
+- **Einstellungsseite als Sollzustand** für jede Installation, auch
+  übernommene: Zu jeder Einstellung sehen Sie, wie sie jetzt ist, was Sie
+  möchten und was der Manager empfiehlt. Speichern des Solls ändert nichts;
+  die Übersicht zeigt, was noch nicht angewendet ist, und Prüfungen
+  vergleichen mit Ihrem Soll, sodass eine eigene Wahl ein Hinweis statt
+  einer Warnung ist. PHP-Grenzen, Zeitzone (Zonengruppe von DSM, Berlin und
+  Amsterdam gelten als gleich), Telefonregion, Wartungsfenster, Protokoll,
+  Ordner, vertrauenswürdige Domains und Hintergrundjobs.
 - **Redis nach Wunsch:** Dateisperren, gemeinsamer Cache, Anmeldesitzungen
   und der lokale Cache lassen sich einzeln schalten, mit der
   Redis-Datenbanknummer Ihrer Wahl. Redis läuft in einem Container des

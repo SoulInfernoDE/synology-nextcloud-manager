@@ -75,4 +75,12 @@ PHP 8.4 and Container Manager. Scenarios:
     helper once. An update within 0.2.0 keeps the task, and after a restart
     of DSM the helper starts on its own and every installation answers 200.
 
+12. **Target state and time zones:** adopted "as it is", a smaller PHP
+    memory than recommended is a note ("set by you"), a target not applied
+    yet is counted on the overview and stays a warning; Europe/Berlin counts
+    as applied while DSM writes Europe/Amsterdam, Europe/London is refused
+    with the reason, an unknown zone is refused; save, apply and undo bring
+    back the target from before the save; a zone change on a managed
+    installation also writes `TZ` for the containers and restarts them.
+
 Test addresses use `example.test`; no real system is involved.

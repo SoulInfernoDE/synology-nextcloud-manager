@@ -94,6 +94,34 @@ Passwortprüfung (5 Minuten) über die eigene Anmelde-API von DSM, begrenzt auf
 Aufträge werden auf der Festplatte gespeichert und können ab dem
 fehlgeschlagenen Schritt fortgesetzt werden.
 
+## Sollzustand und Empfehlungen
+
+Jede Installation hat ein **Soll** (ihr Profil): was der Nutzer möchte. Der
+Manager berechnet eine **Empfehlung** für dieselbe Installation (die
+vorgeschlagene Vorlage auf der Struktur der Installation) und liest die
+**aktuellen** Werte. Für jede Einstellung der Einstellungsseite meldet er
+alle drei sowie, ob das Soll angewendet ist, ob es die eigene Wahl des
+Nutzers ist und ob sich die Empfehlung seit dem Speichern geändert hat.
+
+- Die Übernahme einer Installation legt ihr erstes Soll an: „so wie sie
+  ist“ (Soll = aktuelle Werte) oder „mit Empfehlungen“.
+- Speichern des Solls ändert nichts am NAS; Einstellungen, deren Soll nicht
+  angewendet ist, zählt die Übersicht, und sie werden über den üblichen Plan
+  angewendet.
+- Prüfungen vergleichen mit dem Soll. Hat die Installation das Soll des
+  Nutzers und weicht es von der Empfehlung ab, ist die Prüfung ein Hinweis
+  („von Ihnen so festgelegt“) statt einer Warnung, außer die Prüfung des
+  Profils nennt das Soll unsicher oder auf diesem NAS unmöglich.
+- Sollwerte liegen mit der Installation im Zustand des Managers, überstehen
+  Paket- und DSM-Updates und sind das, womit die Abweichungsprüfung
+  vergleicht.
+- Zeitzonen mit gleichen aktuellen Regeln (der POSIX-TZ-Text der
+  Zonendatei) gelten als gleich; ein Soll Europe/Berlin ist also angewendet,
+  wenn DSM Europe/Amsterdam schreibt. Web Station lädt die DSM-Zone nach
+  jedem PHP-Profil, deshalb muss die PHP-Zone zu der von DSM passen;
+  Container bekommen die Zone als `TZ`, und MariaDB folgt ihr mit
+  `default_time_zone = SYSTEM`.
+
 ## Einstellungsseite
 
 Die Einstellungsseite bearbeitet eine Kopie des Profils der Installation und

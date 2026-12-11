@@ -10,6 +10,18 @@ All versions before 1.0.0 are pre-releases.
   limits, time zone, phone region, maintenance window, log, folders, trusted
   domains, the address for links and background jobs (DSM task, webcron or
   AJAX). The database type is shown; moving to another type is planned.
+- The settings page is the installation's target state: for every setting
+  it shows the current value, the target and the recommendation, with
+  "use the recommendation" per setting and per group. Saving changes
+  nothing; the overview shows settings not applied yet and applies them.
+  Checks compare with the target: a choice of your own that is applied is
+  a note ("set by you"), not a warning; a changed recommendation is shown
+  without changing your target.
+- Time zones: DSM's zone group with its IANA zones; zones with the same
+  rules count as the same (Europe/Berlin and Europe/Amsterdam); PHP must
+  use DSM's zone because Web Station enforces it; containers get the zone
+  as `TZ`, MariaDB follows with `SYSTEM`; the time zone of Nextcloud's log
+  is its own setting. DSM's own zone is never changed.
 - Redis roles switch on their own: file locking, shared cache, sign-in
   sessions and the local cache, with a selectable Redis database number.
 - Redis sources: a container of the manager (a project of its own when the

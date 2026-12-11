@@ -30,9 +30,13 @@ preview of every change, a backup before it and an undo button after it.
   Performance, Database, Security, Logs, After DSM updates and Expert.
 - **Fix** with a plan: you see a diff of every file and setting, the manager
   keeps a backup and can undo the whole plan later.
-- **Settings page** for everyday settings of every installation, adopted
-  ones included: PHP limits, time zone, phone region, maintenance window,
-  log, folders, trusted domains and background jobs.
+- **Settings page as target state** for every installation, adopted ones
+  included: for each setting you see what it is now, what you want and what
+  the manager recommends. Saving the target changes nothing; the overview
+  shows what is not applied yet, and checks compare with your target, so a
+  choice of your own is a note, not a warning. PHP limits, time zone (DSM's
+  zone group, Berlin and Amsterdam count as the same), phone region,
+  maintenance window, log, folders, trusted domains and background jobs.
 - **Redis as you like it:** file locking, shared cache, sign-in sessions and
   the local cache switch on their own, with the Redis database number of
   your choice. Redis runs in a container of the manager, as the SynoCommunity
