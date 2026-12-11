@@ -254,7 +254,7 @@ proptest! {
             current.insert(k.to_string(), serde_json::json!("x"));
         }
         current.insert("redis".to_string(), serde_json::json!({"host": "/x.sock", "password": "***"}));
-        for key in ncm_core::config::nextcloud::unwanted_system(&p, &current) {
+        for key in ncm_core::config::nextcloud::unwanted_system(&p, &current, true) {
             prop_assert!(key[0] == "redis" || key[0].starts_with("memcache."), "{key:?}");
         }
         for (key, _, _) in ncm_core::config::nextcloud::cache_system(&p) {

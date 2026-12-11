@@ -270,7 +270,8 @@ pub fn php_setting(key: &str, value: &str) -> Check {
         Kind::Int => p.int.is_match(inner),
         Kind::Size => p.size.is_match(inner),
         Kind::Bool => p.bool.is_match(inner),
-        Kind::Word => p.word.is_match(inner),
+        // Empty means "off" or "default" (Web Station writes `output_buffering =`).
+        Kind::Word => inner.is_empty() || p.word.is_match(inner),
         Kind::Socket => p.socket.is_match(inner),
         Kind::Handler => inner == "files" || inner == "redis",
         Kind::SessionPath => {

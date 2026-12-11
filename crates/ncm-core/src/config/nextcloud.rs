@@ -198,7 +198,9 @@ pub fn cache_system(p: &Profile) -> Vec<(Vec<String>, String, &'static str)> {
 /// System config keys the profile does not want: the cache roles that are
 /// switched off, `redis` without any Redis role and a password Redis no
 /// longer has. Ordered so roles go before the `redis` entry they use.
-pub fn unwanted_system(p: &Profile, current: &BTreeMap<String, serde_json::Value>) -> Vec<Vec<String>> {
+/// `password_set`: the observation's flag for `redis.password` (it never
+/// shows the value, so the key itself is missing there).
+pub fn unwanted_system(p: &Profile, current: &BTreeMap<String, serde_json::Value>, password_set: bool) -> Vec<Vec<String>> {
     let wanted = cache_system(p);
     let has = |k: &str| wanted.iter().any(|(key, _, _)| key.join(".") == k);
     let mut out: Vec<Vec<String>> = Vec::new();
@@ -210,7 +212,7 @@ pub fn unwanted_system(p: &Profile, current: &BTreeMap<String, serde_json::Value
     if let Some(r) = current.get("redis") {
         if !has("redis.host") {
             out.push(vec!["redis".into()]);
-        } else if r.get("password").is_some() && !has("redis.password") {
+        } else if (password_set || r.get("password").is_some()) && !has("redis.password") {
             out.push(vec!["redis".into(), "password".into()]);
         }
     }
@@ -384,7 +386,7 @@ mod tests {
         p.cache.distributed = false;
         let keys: Vec<String> = cache_system(&p).iter().map(|(k, _, _)| k.join(".")).collect();
         assert!(keys.contains(&"memcache.locking".to_string()) && !keys.contains(&"memcache.distributed".to_string()));
-        assert_eq!(unwanted_system(&p, &redis_cfg()), vec![vec!["memcache.distributed".to_string()]]);
+        assert_eq!(unwanted_system(&p, &redis_cfg(), true), vec![vec!["memcache.distributed".to_string()]]);
         p.cache.local_in_redis = true;
         assert!(cache_system(&p).iter().any(|(k, v, _)| k[0] == "memcache.local" && v == REDIS));
     }
@@ -397,7 +399,7 @@ mod tests {
         let wanted = cache_system(&p);
         assert_eq!(wanted.len(), 1);
         assert_eq!(wanted[0].1, APCU);
-        let gone = unwanted_system(&p, &redis_cfg());
+        let gone = unwanted_system(&p, &redis_cfg(), true);
         // Roles first, then the redis entry they used.
         assert_eq!(gone, vec![vec!["memcache.distributed".to_string()], vec!["memcache.locking".to_string()], vec!["redis".to_string()]]);
     }
@@ -407,7 +409,7 @@ mod tests {
         let mut p = Profile::default();
         p.cache.kind = ncm_api::CacheKind::RedisExternal;
         p.cache.external = ncm_api::RedisEndpoint { host: "cache.example.com".into(), port: 6379, socket: String::new(), password: false };
-        assert!(unwanted_system(&p, &redis_cfg()).contains(&vec!["redis".to_string(), "password".to_string()]));
+        assert!(unwanted_system(&p, &redis_cfg(), true).contains(&vec!["redis".to_string(), "password".to_string()]));
         assert!(cache_system(&p).iter().any(|(k, v, _)| k.join(".") == "redis.host" && v == "cache.example.com"));
     }
 
@@ -420,5 +422,17 @@ mod tests {
         assert!(commands(&p).iter().any(|c| c.args == ["background:webcron"]));
         p.nextcloud.background_mode = "evil".into();
         assert_eq!(background_mode(&p), "cron");
+    }
+
+    #[test]
+    fn a_hidden_password_is_still_removed() {
+        // The observation never shows secrets: the key is missing, the flag says it is set.
+        let mut p = Profile::default();
+        p.cache.kind = ncm_api::CacheKind::RedisExternal;
+        p.cache.external = ncm_api::RedisEndpoint { host: "127.0.0.1".into(), port: 6379, socket: String::new(), password: false };
+        let mut current = redis_cfg();
+        current.insert("redis".into(), serde_json::json!({"host": "127.0.0.1", "port": 6379}));
+        assert!(unwanted_system(&p, &current, true).contains(&vec!["redis".to_string(), "password".to_string()]));
+        assert!(!unwanted_system(&p, &current, false).iter().any(|k| k.len() == 2));
     }
 }

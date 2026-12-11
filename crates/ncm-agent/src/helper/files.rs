@@ -173,7 +173,19 @@ pub fn project_writable(project: &Path) -> bool {
     if project.join(PROJECT_MARKER).exists() {
         return true;
     }
-    std::fs::read_dir(project).is_ok_and(|mut d| d.next().is_none())
+    // A folder with nothing but empty folders (left by an earlier attempt)
+    // belongs to nobody yet; a foreign project always has files.
+    only_empty_dirs(project, 0)
+}
+
+fn only_empty_dirs(dir: &Path, depth: usize) -> bool {
+    if depth > 4 {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    entries
+        .filter_map(Result::ok)
+        .all(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()) && only_empty_dirs(&e.path(), depth + 1))
 }
 
 pub fn block_target(file: BlockFile) -> (&'static str, &'static str) {
@@ -390,5 +402,17 @@ mod tests {
     fn backup_ids() {
         assert!(valid_backup_id("plan-abc-1"));
         assert!(!valid_backup_id("../x"));
+    }
+
+    #[test]
+    fn empty_folders_are_no_foreign_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("proj");
+        std::fs::create_dir_all(p.join("sockets/redis")).unwrap();
+        assert!(project_writable(&p));
+        std::fs::write(p.join("compose.yaml"), "services: {}").unwrap();
+        assert!(!project_writable(&p));
+        std::fs::write(p.join(PROJECT_MARKER), "").unwrap();
+        assert!(project_writable(&p));
     }
 }

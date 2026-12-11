@@ -551,6 +551,16 @@ fn backup_config(instance: &ncm_core::protocol::InstanceRef, backup: &str) -> Re
 
 fn restore(backup: &str) -> Result<Value, String> {
     let manifest = files::load_manifest(backup).ok_or("backup-missing")?;
+    // Projects the plan created (their compose file did not exist before)
+    // stop before their files go away.
+    for item in &manifest.items {
+        if let files::Item::File { path, before: None, .. } = item
+            && let Some(project) = path.strip_suffix("/compose.yaml")
+            && Path::new(project).join(files::PROJECT_MARKER).is_file()
+        {
+            let _ = ops::compose(project, ncm_core::protocol::ComposeAction::Down);
+        }
+    }
     let profiles = files::restore_files(&manifest)?;
     for p in &profiles {
         webstation::put_php_profile(p)?;
@@ -571,7 +581,7 @@ fn restore(backup: &str) -> Result<Value, String> {
             let path = Path::new(path);
             sysctl |= path == Path::new("/etc/sysctl.conf");
             for dir in path.ancestors().skip(1).take(2) {
-                if dir.join(files::PROJECT_MARKER).is_file() {
+                if dir.join(files::PROJECT_MARKER).is_file() && dir.join("compose.yaml").is_file() {
                     projects.insert(dir.to_string_lossy().into_owned());
                 }
             }

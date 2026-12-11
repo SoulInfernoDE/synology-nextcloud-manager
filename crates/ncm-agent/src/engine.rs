@@ -107,7 +107,7 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
     if record.kind == InstanceKind::Native {
         let wanted = php::fpm_settings(p);
         let settings: serde_json::Map<String, Value> =
-            o.php_fpm.iter().filter(|(k, _)| wanted.contains_key(*k)).map(|(k, v)| (k.clone(), json!(v))).collect();
+            o.php_fpm.iter().filter(|(k, v)| wanted.contains_key(*k) || page_value(o, k, v)).map(|(k, v)| (k.clone(), json!(v))).collect();
         s.php_profile = Some(json!({
             "profile_name": o.web_service.as_ref().and_then(|w| w.php_profile.clone()).unwrap_or_default(),
             "open_basedir": o.open_basedir.clone().unwrap_or_default(),
@@ -162,6 +162,15 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
         }
     }
     s
+}
+
+/// A value of the settings page the profile does not set, as far as it is
+/// more than PHP's default (sessions in files, empty values).
+fn page_value(o: &Observed, key: &str, value: &str) -> bool {
+    let redis_sessions = o.php_fpm.get("session.save_handler").is_some_and(|h| h == "redis");
+    php::SETTINGS_PAGE_KEYS.contains(&key)
+        && !value.is_empty()
+        && (redis_sessions || !(key.starts_with("session.") || key.starts_with("redis.session.")))
 }
 
 /// Database and cache fixes exist only for containers the manager created;

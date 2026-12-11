@@ -345,4 +345,13 @@ mod tests {
         std::fs::write(dir.path().join("ncmanager.sig"), der.as_bytes()).unwrap();
         assert!(!release_signed(&bin), "signed with another key than the release key");
     }
+
+    #[test]
+    fn upgrades_keep_the_helper_task() {
+        // DSM runs preuninst on upgrades too; only a real removal retires the helper.
+        let script = include_str!("../../../packaging/synology/scripts/preuninst");
+        let guard = script.find("SYNOPKG_PKG_STATUS").expect("upgrade guard");
+        let retire = script.find("retire").expect("retire");
+        assert!(guard < retire && script.contains("\"UPGRADE\" ] && exit 0"));
+    }
 }

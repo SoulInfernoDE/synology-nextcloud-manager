@@ -230,6 +230,10 @@ pub fn build(
             _ => b.warnings.push("plan-fix-not-for-runtime".into()),
         }
     }
+    // Only the first check and nothing to change: nothing to do.
+    if switch && b.steps.iter().all(|s| s.change.title == "change-redis-check") {
+        b.steps.clear();
+    }
     if switch && !b.steps.is_empty() && config::redis::in_use(p) {
         redis_check(&mut b, "change-redis-verify");
     }
@@ -257,6 +261,34 @@ fn redis_source(b: &mut Builder<'_>) {
                 return;
             }
             let project = config::redis::container_project(p);
+            // Nextcloud already uses this Redis: only changed files, then a restart.
+            let current = b.o.system_config.get("redis").and_then(|r| r.get("host")).and_then(|h| h.as_str());
+            let same = config::redis::target(p).is_some_and(|t| current == Some(t.host.as_str()));
+            if same {
+                let before = b.steps.len();
+                let file = |p: &Profile| if own { compose::redis_project_services(p) } else { compose::native_services(p) };
+                b.write_file(
+                    "change-compose",
+                    ManagedFile::Compose { project: project.clone() },
+                    &format!("{project}/compose.yaml"),
+                    file(p),
+                );
+                b.write_file(
+                    "change-redis-config",
+                    ManagedFile::RedisConf { project: project.clone() },
+                    &format!("{project}/conf/redis.conf"),
+                    redis::redis_conf(p, Some("/run/redis")),
+                );
+                if b.steps.len() > before {
+                    b.push(
+                        "change-redis-restart",
+                        &project.clone(),
+                        "restart redis\n".into(),
+                        Request::Compose { project, action: ComposeAction::Restart },
+                    );
+                }
+                return;
+            }
             b.push(
                 "change-secret-redis",
                 "secret:redis_password",
@@ -264,6 +296,13 @@ fn redis_source(b: &mut Builder<'_>) {
                 Request::EnsureSecret { name: config::secret::REDIS.into() },
             );
             if own {
+                // The compose file first: it marks the new folder as the manager's.
+                b.write_file(
+                    "change-compose",
+                    ManagedFile::Compose { project: project.clone() },
+                    &format!("{project}/compose.yaml"),
+                    compose::redis_project_services(p),
+                );
                 for (path, uid, mode) in [
                     (project.clone(), 0, 0o755),
                     (format!("{project}/sockets"), 0, 0o755),
@@ -276,12 +315,6 @@ fn redis_source(b: &mut Builder<'_>) {
                         Request::EnsureFolder { path: path.clone(), uid, gid: uid, mode },
                     );
                 }
-                b.write_file(
-                    "change-compose",
-                    ManagedFile::Compose { project: project.clone() },
-                    &format!("{project}/compose.yaml"),
-                    compose::redis_project_services(p),
-                );
                 b.write_file(
                     "change-compose-env",
                     ManagedFile::ComposeEnv { project: project.clone() },
@@ -375,11 +408,14 @@ fn redis_check(b: &mut Builder<'_>, title: &str) {
 fn cache_config(b: &mut Builder<'_>) {
     let wanted = nextcloud::cache_system(b.p);
     let differences = nextcloud::system_differences(&wanted, &b.o.system_config);
-    // A new Redis gets its password even if the old one had one set.
+    // A new Redis gets its password even if the old one had one set; the
+    // observation shows secrets only as "set", never in the config.
     let moved = differences.iter().any(|(k, _, _)| k == "redis.host" || k == "redis.port");
+    let password_set = b.o.secrets.get("redis.password").copied().unwrap_or(false);
     for (key, value, kind) in &wanted {
         let joined = key.join(".");
-        if differences.iter().any(|(k, _, _)| *k == joined) || (moved && joined == "redis.password") {
+        let differs = differences.iter().any(|(k, _, _)| *k == joined) && !(joined == "redis.password" && password_set);
+        if differs || (moved && joined == "redis.password") {
             let mut args = vec!["config:system:set".to_string()];
             args.extend(key.iter().cloned());
             args.push(format!("--value={value}"));
@@ -387,7 +423,7 @@ fn cache_config(b: &mut Builder<'_>) {
             b.occ("change-nc-cache", args);
         }
     }
-    for key in nextcloud::unwanted_system(b.p, &b.o.system_config) {
+    for key in nextcloud::unwanted_system(b.p, &b.o.system_config, password_set) {
         let mut args = vec!["config:system:delete".to_string()];
         args.extend(key);
         b.occ("change-nc-cache", args);
@@ -433,6 +469,13 @@ fn php_values(b: &mut Builder<'_>) {
             new[key] = v.clone();
         }
     }
+    // Redis needs its extension in PHP-FPM, or every page fails.
+    if config::redis::in_use(b.p)
+        && let Some(serde_json::Value::Array(list)) = new.get_mut("extensions")
+        && !list.iter().any(|e| e == "redis")
+    {
+        list.push(serde_json::json!("redis"));
+    }
     // Settings the page does not show keep their current values.
     if let (Some(serde_json::Value::Object(cur)), Some(serde_json::Value::Object(wanted))) =
         (current.get("php_settings"), new.get_mut("php_settings"))
@@ -443,8 +486,9 @@ fn php_values(b: &mut Builder<'_>) {
             }
         }
     }
-    let before = pretty_profile(&current);
-    let after = pretty_profile(&new);
+    // The observation masks the session password; compare without it.
+    let before = without_session_secret(&pretty_profile(&current));
+    let after = without_session_secret(&pretty_profile(&new));
     if before == after {
         return;
     }
@@ -483,7 +527,11 @@ fn settings_config(b: &mut Builder<'_>) {
         }
     }
     // Emptied folders and removed domains go away.
-    for (key, empty) in [("tempdirectory", b.p.paths.temp.is_empty()), ("cache_path", b.p.nextcloud.cache_path.is_empty())] {
+    for (key, empty) in [
+        ("tempdirectory", b.p.paths.temp.is_empty()),
+        ("cache_path", b.p.nextcloud.cache_path.is_empty()),
+        ("default_phone_region", b.p.nextcloud.default_phone_region.is_empty()),
+    ] {
         if empty && b.o.system_config.contains_key(key) {
             b.occ("change-nc-system", vec!["config:system:delete".into(), key.into()]);
         }
@@ -498,6 +546,19 @@ fn settings_config(b: &mut Builder<'_>) {
     if b.o.background_mode.as_deref() != Some(mode) {
         b.occ("change-nc-cron", vec![format!("background:{mode}")]);
     }
+}
+
+/// `auth=…` of a Redis session path as one neutral word, quotes dropped.
+fn without_session_secret(text: &str) -> String {
+    text.lines()
+        .map(|l| {
+            let Some(i) = l.find("auth=") else { return l.to_string() };
+            let rest = &l[i + 5..];
+            let end = rest.find('&').unwrap_or(rest.len());
+            format!("{}auth=<secret>{}", l[..i].replace('"', ""), rest[end..].replace('"', ""))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The profile fields that matter, one per line, for diffs.
@@ -685,7 +746,7 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
         let t = titles(&steps);
         let at = |x: &str| t.iter().position(|y| y == x).unwrap_or_else(|| panic!("{x} in {t:?}"));
-        assert!(at("change-folder") < at("change-compose") && at("change-redis-start") < at("change-redis-check"));
+        assert!(at("change-compose") < at("change-folder") && at("change-redis-start") < at("change-redis-check"));
         assert!(at("change-redis-check") < at("change-nc-cache") && at("change-nc-cache") < at("change-redis-verify"));
         let compose = steps.iter().find(|s| s.change.title == "change-compose").unwrap();
         assert!(compose.change.diff.contains("nc-redis-redis") && !compose.change.diff.contains("mariadb"));
@@ -725,6 +786,42 @@ mod tests {
             .collect();
         assert_eq!(args, ["memcache.locking", "redis"]);
         assert!(!titles(&steps).iter().any(|t| t.starts_with("change-redis-")));
+    }
+
+    #[test]
+    fn redis_brings_its_php_extension() {
+        let (mut p, o, facts, i, mut s) = setup();
+        s.php_profile = Some(
+            serde_json::json!({"profile_name": "NC", "open_basedir": "/volume1/web/nextcloud", "extensions": ["gd", "intl"], "fpm_settings": {}, "php_settings": {}}),
+        );
+        p.cache.kind = CacheKind::RedisContainer;
+        let (steps, _) = build(&[Fix::SettingsPhp], &p, &o, &facts, &i, &s, "plan1");
+        let profile = steps.iter().find_map(|s| match &s.request {
+            Request::WebStation { call: WebStation::PhpProfile { profile }, .. } => Some(profile.clone()),
+            _ => None,
+        });
+        let ext = profile.unwrap()["extensions"].clone();
+        assert!(ext.as_array().unwrap().iter().any(|e| e == "redis") && ext.as_array().unwrap().iter().any(|e| e == "intl"));
+    }
+
+    #[test]
+    fn unchanged_redis_plans_nothing() {
+        let (mut p, mut o, facts, i, mut s) = setup();
+        p.cache.kind = CacheKind::RedisContainer;
+        s.project_managed = true;
+        for (k, v, _) in nextcloud::cache_system(&p) {
+            if k.len() == 1 {
+                o.system_config.insert(k[0].clone(), serde_json::json!(v));
+            } else {
+                let entry = o.system_config.entry(k[0].clone()).or_insert(serde_json::json!({}));
+                entry[&k[1]] = serde_json::json!(v);
+            }
+        }
+        o.secrets.insert("redis.password".into(), true);
+        s.files.insert(file_key(&ManagedFile::Compose { project: p.paths.project.clone() }), compose::native_services(&p));
+        s.files.insert(file_key(&ManagedFile::RedisConf { project: p.paths.project.clone() }), redis::redis_conf(&p, Some("/run/redis")));
+        let (steps, warnings) = build(&[Fix::RedisSwitch], &p, &o, &facts, &i, &s, "plan1");
+        assert!(steps.is_empty() && warnings.is_empty(), "{:?}", titles(&steps));
     }
 
     #[test]
