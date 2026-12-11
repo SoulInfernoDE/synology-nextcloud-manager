@@ -38,6 +38,7 @@ allow = [
   "Unicode-3.0",
   "MPL-2.0",
   "CC0-1.0",
+  "0BSD",
 ]
 # Mozilla's root certificates as data, used by the system certificate check on Linux.
 exceptions = [{ crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] }]

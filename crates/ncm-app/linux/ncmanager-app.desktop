@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+Comment={{comment}}
+Comment[de]=Nextcloud auf Synology-NAS einrichten, betreiben und pflegen
+Exec={{exec}}
+Icon={{icon}}
+Terminal=false
+Categories={{categories}}
+Keywords=Nextcloud;Synology;NAS;DSM;
+StartupWMClass=ncmanager-app

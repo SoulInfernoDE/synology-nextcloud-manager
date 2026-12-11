@@ -85,7 +85,7 @@ pub struct SoftwareKey(p256::ecdsa::SigningKey);
 
 impl SoftwareKey {
     pub fn generate() -> Self {
-        Self(p256::ecdsa::SigningKey::random(&mut rand_core::OsRng))
+        Self(random_signing_key())
     }
 
     /// The secret scalar, for the key store.
@@ -100,7 +100,7 @@ impl SoftwareKey {
 
 impl Signer for SoftwareKey {
     fn public_key(&self) -> String {
-        URL_SAFE_NO_PAD.encode(self.0.verifying_key().to_encoded_point(false).as_bytes())
+        URL_SAFE_NO_PAD.encode(self.0.verifying_key().to_sec1_point(false).as_bytes())
     }
 
     fn sign(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
@@ -400,6 +400,18 @@ fn api_error(answer: Answer) -> Error {
     let code = answer.body.get("code").and_then(serde_json::Value::as_str).unwrap_or("generic").to_string();
     let message = answer.body.get("message").and_then(serde_json::Value::as_str).unwrap_or("error-generic").to_string();
     Error::Api { status: answer.status, code, message }
+}
+
+/// A new P-256 key from the system's random source.
+pub fn random_signing_key() -> p256::ecdsa::SigningKey {
+    use rand_core::RngCore;
+    loop {
+        let mut bytes = [0u8; 32];
+        rand_core::OsRng.fill_bytes(&mut bytes);
+        if let Ok(key) = p256::ecdsa::SigningKey::from_slice(&bytes) {
+            return key;
+        }
+    }
 }
 
 fn random_nonce() -> String {

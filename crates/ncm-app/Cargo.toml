@@ -1,0 +1,52 @@
+[package]
+name = "ncm-app"
+description = "Manager for Nextcloud for desktop (Linux, Windows, macOS) and Android"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/SoulInfernoDE/synology-nextcloud-manager"
+authors = ["Manager for Nextcloud contributors"]
+publish = false
+default-run = "ncmanager-app"
+
+[[bin]]
+name = "ncmanager-app"
+path = "src/main.rs"
+
+[lib]
+name = "ncm_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Enabled by `tauri build`: serve the bundled UI instead of the Vite dev server.
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ncm-api = { path = "../ncm-api" }
+ncm-client = { path = "../ncm-client" }
+tauri-plugin-ncm-keystore = { path = "../tauri-plugin-ncm-keystore" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tokio = { version = "1", features = ["sync"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["async-secret-service", "tokio", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

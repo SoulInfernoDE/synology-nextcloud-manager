@@ -1,8 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
-# The Tauri app has its own build (it needs the bundled UI and system libraries).
-exclude = ["apps/desktop/src-tauri"]
+members = ["crates/ncm-api", "crates/ncm-core", "crates/ncm-agent", "crates/ncm-client", "crates/ncm-mockdsm"]
+# The Tauri app is built on its own (it needs the bundled UI and the
+# WebView libraries of each platform).
+exclude = ["crates/ncm-app", "crates/tauri-plugin-ncm-keystore"]
 
 [workspace.package]
 version = "0.1.0"
@@ -19,7 +20,7 @@ thiserror = "2"
 sha2 = "0.10"
 base64 = "0.22"
 hex = "0.4"
-p256 = { version = "0.13", features = ["ecdsa", "pem"] }
+p256 = { version = "0.14", features = ["ecdsa", "pem"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 
 [workspace.lints.rust]

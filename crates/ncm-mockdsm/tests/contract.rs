@@ -245,8 +245,8 @@ async fn replayed_requests_are_refused() {
     let c = admin(&mock.base()).await;
     c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
     let offer = c.call("POST", "/api/v1/devices/pairing", None).await.unwrap().body;
-    let key = p256::ecdsa::SigningKey::random(&mut rand_core_shim());
-    let public = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key.verifying_key().to_encoded_point(false).as_bytes());
+    let key = ncm_client::random_signing_key();
+    let public = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key.verifying_key().to_sec1_point(false).as_bytes());
     let window = reqwest_like(mock.base());
     let pair_body = json!({ "code": offer["code"], "name": "Raw", "public_key": public });
     let (status, paired) = window("POST", "/api/v1/pair", Some(pair_body), &[("x-ncm-client", "app"), ("content-type", "application/json")]).await;
@@ -270,7 +270,3 @@ async fn replayed_requests_are_refused() {
     assert_eq!((second, body["code"].as_str()), (401, Some("auth-replay")));
 }
 
-/// p256 wants a rand_core 0.6 RNG; take it from p256's re-export.
-fn rand_core_shim() -> p256::elliptic_curve::rand_core::OsRng {
-    p256::elliptic_curve::rand_core::OsRng
-}

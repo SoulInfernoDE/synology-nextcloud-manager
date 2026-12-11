@@ -363,6 +363,8 @@ connect-code = Kopplungscode
 connect-scan = Scannen Sie den QR-Code, den das Paket auf Ihrem NAS anzeigt.
 connect-button = Verbinden
 connect-pin-changed = Das Zertifikat des NAS hat sich seit der Kopplung geändert. Fahren Sie nur fort, wenn Sie es selbst erneuert haben.
+connect-certificate = Das NAS nutzt ein Zertifikat, das Ihr System nicht kennt (meist das eigene von DSM). Vergleichen Sie diesen Fingerabdruck mit dem in DSM (Systemsteuerung › Sicherheit › Zertifikat) und vertrauen Sie ihm nur, wenn er gleich ist.
+connect-certificate-trust = Er ist gleich: vertrauen
 connect-disconnect = Trennen
 connect-demo = Mit Beispieldaten ausprobieren
 

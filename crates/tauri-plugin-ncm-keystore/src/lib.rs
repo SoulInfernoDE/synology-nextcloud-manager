@@ -1,0 +1,103 @@
+//! The device key of Manager for Nextcloud in the Android Keystore.
+//!
+//! The key (ECDSA P-256) is created inside the Keystore and cannot be
+//! exported; the app only asks for the public key and for signatures.
+//! On other platforms the plugin does nothing (the desktop app keeps its
+//! key in the system keychain).
+
+#![forbid(unsafe_code)]
+
+use serde::{Deserialize, Serialize};
+use tauri::plugin::{Builder, TauriPlugin};
+use tauri::{Manager, Runtime};
+
+#[cfg(target_os = "android")]
+use tauri::plugin::PluginHandle;
+
+/// Public key as X.509 SubjectPublicKeyInfo (DER, base64).
+#[derive(Debug, Deserialize)]
+pub struct PublicKey {
+    pub spki: String,
+}
+
+/// Signature as DER (base64).
+#[derive(Debug, Deserialize)]
+pub struct Signature {
+    pub der: String,
+}
+
+#[derive(Debug, Serialize)]
+struct SignArgs<'a> {
+    data: &'a str,
+}
+
+/// Access to the key in the Keystore.
+pub struct Keystore<R: Runtime> {
+    #[cfg(target_os = "android")]
+    handle: PluginHandle<R>,
+    #[cfg(not(target_os = "android"))]
+    _marker: std::marker::PhantomData<R>,
+}
+
+impl<R: Runtime> Keystore<R> {
+    /// Creates the key if there is none; answers the public key.
+    pub fn public_key(&self) -> Result<PublicKey, String> {
+        #[cfg(target_os = "android")]
+        {
+            self.handle.run_mobile_plugin("publicKey", ()).map_err(|e| e.to_string())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            Err("keystore-android-only".into())
+        }
+    }
+
+    /// Signs `data` (base64) with SHA256withECDSA.
+    pub fn sign(&self, data_b64: &str) -> Result<Signature, String> {
+        #[cfg(target_os = "android")]
+        {
+            self.handle.run_mobile_plugin("sign", SignArgs { data: data_b64 }).map_err(|e| e.to_string())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = SignArgs { data: data_b64 };
+            Err("keystore-android-only".into())
+        }
+    }
+
+    /// Deletes the key (when the device is unpaired).
+    pub fn delete(&self) -> Result<(), String> {
+        #[cfg(target_os = "android")]
+        {
+            self.handle.run_mobile_plugin::<serde_json::Value>("delete", ()).map(|_| ()).map_err(|e| e.to_string())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            Ok(())
+        }
+    }
+}
+
+/// Access from the app: `app.ncm_keystore()`.
+pub trait KeystoreExt<R: Runtime> {
+    fn ncm_keystore(&self) -> &Keystore<R>;
+}
+
+impl<R: Runtime, T: Manager<R>> KeystoreExt<R> for T {
+    fn ncm_keystore(&self) -> &Keystore<R> {
+        self.state::<Keystore<R>>().inner()
+    }
+}
+
+pub fn init<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new("ncm-keystore")
+        .setup(|app, _api| {
+            #[cfg(target_os = "android")]
+            let keystore = Keystore { handle: _api.register_android_plugin("io.github.soulinfernode.ncmanager.keystore", "KeystorePlugin")? };
+            #[cfg(not(target_os = "android"))]
+            let keystore: Keystore<R> = Keystore { _marker: std::marker::PhantomData };
+            app.manage(keystore);
+            Ok(())
+        })
+        .build()
+}

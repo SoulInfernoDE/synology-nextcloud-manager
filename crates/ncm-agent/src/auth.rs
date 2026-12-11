@@ -268,7 +268,7 @@ mod tests {
     use p256::ecdsa::signature::Signer;
 
     fn device(key: &SigningKey, expires_at: u64) -> DeviceStore {
-        let public = URL_SAFE_NO_PAD.encode(key.verifying_key().to_encoded_point(false).as_bytes());
+        let public = URL_SAFE_NO_PAD.encode(key.verifying_key().to_sec1_point(false).as_bytes());
         DeviceStore {
             devices: vec![StoredDevice {
                 device: Device { id: "dev1".into(), name: "Phone".into(), user: "admin".into(), created_at: 0, last_used: None, expires_at },
@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn signatures() {
-        let key = SigningKey::random(&mut rand_core::OsRng);
+        let key = test_key();
         let store = device(&key, 2_000_000_000);
         let now = 1_900_000_000;
         let nonce = "abcdefghijklmnopq";
@@ -296,11 +296,22 @@ mod tests {
         assert_eq!(verify_device(&store, &tampered, now).unwrap_err(), AuthError::BadSignature);
         let old = SignedRequest { body: b"{}", ..tampered };
         assert_eq!(verify_device(&store, &old, now + 1000).unwrap_err(), AuthError::Clock);
-        let other = SigningKey::random(&mut rand_core::OsRng);
+        let other = test_key();
         let forged = sign(&other, now, nonce, b"{}");
         let bad = SignedRequest { signature: &forged, ..old };
         assert_eq!(verify_device(&store, &bad, now).unwrap_err(), AuthError::BadSignature);
         assert_eq!(verify_device(&device(&key, 10), &ok_req(&sig, now, nonce), now).unwrap_err(), AuthError::Expired);
+    }
+
+    fn test_key() -> SigningKey {
+        use rand_core::RngCore;
+        loop {
+            let mut b = [0u8; 32];
+            rand_core::OsRng.fill_bytes(&mut b);
+            if let Ok(k) = SigningKey::from_slice(&b) {
+                return k;
+            }
+        }
     }
 
     fn ok_req<'a>(sig: &'a str, now: u64, nonce: &'a str) -> SignedRequest<'a> {

@@ -363,6 +363,8 @@ connect-code = Pairing code
 connect-scan = Scan the QR code shown in the package on your NAS.
 connect-button = Connect
 connect-pin-changed = The certificate of the NAS has changed since pairing. Only continue if you renewed it yourself.
+connect-certificate = The NAS uses a certificate your system does not know (usually DSM's own). Compare this fingerprint with the one in DSM (Control Panel › Security › Certificate) and trust it only if it is the same.
+connect-certificate-trust = It is the same: trust it
 connect-disconnect = Disconnect
 connect-demo = Try with sample data
 

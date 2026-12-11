@@ -1,7 +1,8 @@
 # Rust
 /target/
-/apps/desktop/src-tauri/target/
-/apps/desktop/src-tauri/gen/schemas/
+/crates/ncm-app/target/
+/crates/ncm-app/gen/
+/crates/tauri-plugin-ncm-keystore/target/
 
 # Node
 node_modules/

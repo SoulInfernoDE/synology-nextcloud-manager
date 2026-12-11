@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Manager for Nextcloud",
+  "mainBinaryName": "ncmanager-app",
+  "identifier": "io.github.soulinfernode.ncmanager",
+  "build": {
+    "devUrl": "http://localhost:5180",
+    "frontendDist": "../../ui/app/dist",
+    "beforeDevCommand": { "script": "npm run dev -w ui/app -- --port 5180 --strictPort", "cwd": "../.." },
+    "beforeBuildCommand": { "script": "npm run build -w ui/app", "cwd": "../.." }
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Manager for Nextcloud",
+        "width": 1180,
+        "height": 800,
+        "minWidth": 360,
+        "minHeight": 480,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost",
+      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:5180"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "rpm", "appimage", "dmg", "msi", "nsis"],
+    "category": "Utility",
+    "shortDescription": "Set up, run and maintain Nextcloud on Synology NAS",
+    "longDescription": "Checks, fixes with preview and undo, guided updates and installation of Nextcloud on Synology DSM, through the Manager for Nextcloud package on the NAS. Independent project, not affiliated with Synology Inc. or Nextcloud GmbH.",
+    "license": "GPL-3.0-or-later",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
+    "linux": {
+      "deb": { "desktopTemplate": "linux/ncmanager-app.desktop" },
+      "rpm": { "desktopTemplate": "linux/ncmanager-app.desktop" }
+    },
+    "android": { "minSdkVersion": 26 }
+  }
+}

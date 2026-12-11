@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from '@ncmanager/views';
-  import { connectAccount, connectPairing, type Connection } from './tauri';
+  import { connectAccount, connectPairing, trustCertificate, type Connection } from './tauri';
 
   let { onconnected, ondemo }: { onconnected: (c: Connection) => void; ondemo: () => void } = $props();
   let mode = $state<'account' | 'pair'>('account');
@@ -12,6 +12,7 @@
   let name = $state('');
   let busy = $state(false);
   let error = $state<string | null>(null);
+  let fingerprint = $state<string | null>(null);
 
   async function submit(e: Event) {
     e.preventDefault();
@@ -23,7 +24,11 @@
       onconnected(c);
     } catch (err) {
       const key = typeof err === 'string' ? err : String(err);
-      error = t(key.startsWith('error-') ? key : 'error-network');
+      if (key.startsWith('certificate:')) {
+        fingerprint = key.slice('certificate:'.length);
+      } else {
+        error = t(key.startsWith('error-') || key.startsWith('connect-') ? key : 'error-network');
+      }
     } finally {
       busy = false;
     }
@@ -47,6 +52,13 @@
       <label class="field">{t('connect-code')}<textarea rows="4" bind:value={payload} required></textarea></label>
       <label class="field">{t('devices-title')}<input type="text" bind:value={name} placeholder="Laptop" /></label>
     {/if}
+    {#if fingerprint}
+      <div class="notice warn" role="alert">
+        <p>{t('connect-certificate')}</p>
+        <code class="fp">{fingerprint.match(/.{1,2}/g)?.join(':').toUpperCase()}</code>
+        <div class="row"><button type="button" class="btn" onclick={async () => { await trustCertificate(url.trim(), fingerprint!); fingerprint = null; }}>{t('connect-certificate-trust')}</button></div>
+      </div>
+    {/if}
     {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
     <div class="row spread">
       <button type="button" class="btn ghost" onclick={ondemo}>{t('connect-demo')}</button>
@@ -65,5 +77,10 @@
   }
   form {
     width: min(460px, 100%);
+  }
+  .fp {
+    display: block;
+    word-break: break-all;
+    margin: 6px 0;
   }
 </style>

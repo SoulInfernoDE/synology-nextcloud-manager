@@ -18,8 +18,10 @@
     "format:check": "prettier --check .",
     "i18n": "node tools/check-i18n.mjs",
     "licenses": "node tools/check-npm-licenses.mjs",
-    "app:dev": "cd apps/desktop/src-tauri && tauri dev",
-    "app:build": "cd apps/desktop/src-tauri && tauri build"
+    "app:dev": "cd crates/ncm-app && tauri dev",
+    "app:build": "cd crates/ncm-app && tauri build",
+    "android:init": "cd crates/ncm-app && tauri android init --ci",
+    "android:build": "cd crates/ncm-app && tauri android build --apk --ci"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.2",
