@@ -234,6 +234,38 @@ async fn settings_page_switches_redis_and_undoes_it() {
     conforms("Profile", &adopted.body);
     assert_eq!(adopted.body["cache"]["kind"], "apcu_only");
 
+    // The target state: adopted as it is, the small PHP memory is the
+    // user's choice; after a check that is a note, not a warning.
+    let check = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+    wait_job(&c, check.body["id"].as_str().unwrap()).await;
+    let report = c.call("GET", &format!("/api/v1/instances/{id}/settings"), None).await.unwrap();
+    assert_eq!(report.status, 200, "{report:?}");
+    conforms("SettingsReport", &report.body);
+    let mem = report.body["settings"].as_array().unwrap().iter().find(|x| x["key"] == "php.memory_limit").unwrap().clone();
+    assert_eq!((mem["applied"].as_bool(), mem["own_choice"].as_bool()), (Some(true), Some(true)), "{mem}");
+    let detail = c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body;
+    let f = detail["findings"].as_array().unwrap().iter().find(|f| f["id"] == "perf.php_memory").unwrap().clone();
+    assert_eq!((f["severity"].as_str(), f["own_choice"].as_bool()), (Some("info"), Some(true)), "{f}");
+    // A target that is not applied yet is counted, and stays a warning.
+    let mut want = adopted.body.clone();
+    want["php"]["memory_limit"] = json!("2G");
+    let saved = c.call("PUT", &format!("/api/v1/instances/{id}/profile"), Some(want)).await.unwrap();
+    assert_eq!(saved.body["ok"], true, "{saved:?}");
+    let report = c.call("GET", &format!("/api/v1/instances/{id}/settings"), None).await.unwrap().body;
+    assert!(report["not_applied"].as_u64().unwrap() >= 1);
+    let check = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+    wait_job(&c, check.body["id"].as_str().unwrap()).await;
+    let detail = c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body;
+    let f = detail["findings"].as_array().unwrap().iter().find(|f| f["id"] == "perf.php_memory").unwrap().clone();
+    assert_eq!(f["own_choice"], false, "{f}");
+    assert_ne!(f["severity"], "ok");
+    // An unknown time zone is refused by the NAS-side check.
+    let mut bad = adopted.body.clone();
+    bad["php"]["timezone"] = json!("Mars/Olympus_Mons");
+    let v = c.call("POST", "/api/v1/validate", Some(bad)).await.unwrap().body;
+    assert_eq!(v["ok"], false, "{v}");
+    c.call("PUT", &format!("/api/v1/instances/{id}/profile"), Some(adopted.body.clone())).await.unwrap();
+
     // Redis on the NAS: DSM's own is shown but never usable.
     let redis = c.call("GET", "/api/v1/redis", None).await.unwrap();
     assert_eq!(redis.status, 200);

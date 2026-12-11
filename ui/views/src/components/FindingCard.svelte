@@ -28,6 +28,7 @@
           >{/if}
       </p>
     {/if}
+    {#if finding.own_choice}<p class="small muted">{t('finding-own-choice')}</p>{/if}
     {#if open}<p class="why">{t(why, finding.args)}</p>{/if}
     <div class="row">
       {#if finding.severity !== 'ok'}

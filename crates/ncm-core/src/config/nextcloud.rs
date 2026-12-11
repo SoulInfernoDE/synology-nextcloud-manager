@@ -133,6 +133,9 @@ pub fn wanted_system(p: &Profile) -> Vec<(Vec<String>, String, &'static str)> {
     if !p.nextcloud.cache_path.is_empty() {
         set(&["cache_path"], p.nextcloud.cache_path.clone(), "string");
     }
+    if !p.nextcloud.log_timezone.is_empty() {
+        set(&["logtimezone"], p.nextcloud.log_timezone.clone(), "string");
+    }
     for (key, value, kind) in cache_system(p) {
         let refs: Vec<&str> = key.iter().map(String::as_str).collect();
         set(&refs, value, kind);

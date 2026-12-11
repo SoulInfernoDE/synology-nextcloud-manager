@@ -123,6 +123,9 @@ impl Nas {
                 apache24: true,
                 interfaces: vec!["eth0".into()],
                 volumes: vec![],
+                timezone_label: "(GMT+01:00) Amsterdam, Berlin, Rome, Stockholm, Vienna".into(),
+                timezone_group: vec!["Europe/Berlin".into(), "Europe/Amsterdam".into()],
+                timezone_rules: Default::default(),
             },
             observed: o,
             ..Self::default()

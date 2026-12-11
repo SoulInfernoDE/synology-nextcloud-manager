@@ -72,6 +72,8 @@ fn schemas() -> Map<String, Value> {
     collect::<DriftReport>(&mut list);
     collect::<Profile>(&mut list);
     collect::<SettingsArea>(&mut list);
+    collect::<SettingState>(&mut list);
+    collect::<SettingsReport>(&mut list);
     collect::<RedisSources>(&mut list);
     collect::<RedisCandidate>(&mut list);
     collect::<RedisCandidateKind>(&mut list);
@@ -103,6 +105,7 @@ const ROUTES: &[Route] = &[
         false,
     ),
     ("get", "/api/v1/instances/{id}/profile", "The wanted state", None, "Profile", false),
+    ("get", "/api/v1/instances/{id}/settings", "Current value, target and recommendation of each setting", None, "SettingsReport", false),
     ("put", "/api/v1/instances/{id}/profile", "Save the wanted state (validated)", Some("Profile"), "Validation", false),
     ("post", "/api/v1/instances/{id}/plan", "Compute the changes for findings or a profile", Some("PlanRequest"), "Plan", false),
     ("post", "/api/v1/instances/{id}/apply", "Apply a plan (job)", Some("ApplyRequest"), "Job", true),

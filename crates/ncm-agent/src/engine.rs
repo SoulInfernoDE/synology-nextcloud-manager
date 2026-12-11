@@ -36,6 +36,41 @@ pub fn facts(app: &App) -> SystemFacts {
 }
 
 /// The profile checks compare against: the user's, or what is there.
+/// The manager's recommendation for this installation: the suggested
+/// template on the installation's structure.
+pub fn recommended_profile(record: &InstanceRecord, observed: &Observed, facts: &SystemFacts) -> Profile {
+    ncm_core::adopt::with_template(observed, record.kind, facts, ncm_core::templates::suggested(facts))
+}
+
+/// The facts with the rules of every time zone the comparison touches.
+pub fn zone_facts(facts: &SystemFacts, target: &Profile, o: &Observed) -> SystemFacts {
+    let fpm = o.php_fpm.get("date.timezone").cloned().unwrap_or_default();
+    let cli = o.php_cli.get("date.timezone").cloned().unwrap_or_default();
+    let log = o.system_config.get("logtimezone").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    crate::zones::with_rules(facts.clone(), &[&target.php.timezone, &target.nextcloud.log_timezone, &fpm, &cli, &log, "UTC"])
+}
+
+/// Targets, current values and recommendations of an installation.
+pub fn settings_report(app: &App, id: &str) -> Result<ncm_api::SettingsReport, ApiError> {
+    let record = app.store.read(|s| s.instances.get(id).cloned()).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
+    let observed = record.observed.clone().ok_or_else(|| ApiError::new("not-checked", "error-not-checked"))?;
+    let target = record.profile.clone().ok_or_else(|| ApiError::new("not-adopted", "error-not-adopted"))?;
+    let facts = app.store.read(|s| s.system.clone());
+    let recommended = recommended_profile(&record, &observed, &facts);
+    let zf = zone_facts(&facts, &target, &observed);
+    let settings = ncm_core::settings::states(&observed, &target, &recommended, &zf, &record.recommended_seen);
+    let not_applied = u32::try_from(settings.iter().filter(|s| !s.applied).count()).unwrap_or(0);
+    Ok(ncm_api::SettingsReport { settings, not_applied, recommended })
+}
+
+/// Remembers the recommendations at the time a target is saved.
+pub fn remember_recommendations(record: &mut InstanceRecord, facts: &SystemFacts) {
+    if let (Some(target), Some(observed)) = (record.profile.clone(), record.observed.clone()) {
+        let recommended = recommended_profile(record, &observed, facts);
+        record.recommended_seen = ncm_core::settings::recommendations(&target, &recommended, facts);
+    }
+}
+
 pub fn effective_profile(record: &InstanceRecord, observed: &Observed, facts: &SystemFacts) -> Profile {
     record
         .profile
@@ -49,7 +84,7 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     if record.kind == InstanceKind::Aio {
         return Ok(Vec::new());
     }
-    let facts = app.store.read(|s| s.system.clone());
+    let facts = facts(app);
     let value = app.ask(&Request::Observe { instance: record.reference(), deep }).map_err(|e| helper_error(&e))?;
     let mut observed: Observed =
         serde_json::from_value(value).map_err(|e| ApiError::new("helper-protocol", "error-helper").with("detail", e.to_string()))?;
@@ -70,9 +105,23 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     }
     let profile = effective_profile(&record, &observed, &facts);
     let surroundings = surroundings(app, &record, &observed, &profile);
-    let mut rated = rules::check(&observed, &profile, &facts);
+    let zf = zone_facts(&facts, &profile, &observed);
+    let mut rated = rules::check(&observed, &profile, &zf);
     limit_fixes(&mut rated, &profile, &surroundings);
-    let findings = rules::findings(&rated);
+    let mut findings = rules::findings(&rated);
+    // Checks follow the user's target: a target the user chose on purpose
+    // and that is applied is a note, unless the target is unsafe.
+    if record.profile.is_some() {
+        let recommended = recommended_profile(&record, &observed, &facts);
+        let states = ncm_core::settings::states(&observed, &profile, &recommended, &zf, &record.recommended_seen);
+        let unsafe_keys: Vec<String> = ncm_core::validate::validate(&profile, &facts)
+            .issues
+            .into_iter()
+            .filter(|i| i.severity == ncm_api::Severity::Critical)
+            .map(|i| i.field)
+            .collect();
+        ncm_core::settings::soften(&mut findings, &states, &unsafe_keys);
+    }
     app.store.write(|s| {
         if let Some(r) = s.instances.get_mut(id) {
             if r.php.is_empty()
@@ -209,7 +258,7 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     let profile =
         request.profile.clone().or_else(|| record.profile.clone()).ok_or_else(|| ApiError::new("no-profile", "error-no-profile"))?;
     if let Some(p) = &request.profile {
-        let v = ncm_core::validate::validate(p, &facts);
+        let v = crate::server::full_validation(p, &facts);
         if !v.ok {
             return Err(ApiError::new("invalid-profile", "error-invalid-profile"));
         }
@@ -222,7 +271,17 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
         let mut list = Vec::new();
         for area in &request.areas {
             match area {
-                SettingsArea::Php if native => list.extend([Fix::SettingsPhp, Fix::PhpCli]),
+                SettingsArea::Php if native => {
+                    list.extend([Fix::SettingsPhp, Fix::PhpCli]);
+                    // One time zone for the database and cache containers too.
+                    let before = record.profile.as_ref().map(ncm_core::config::compose::zone).unwrap_or_default();
+                    if ncm_core::config::compose::zone(&profile) != before
+                        && profile.database.kind == ncm_api::DatabaseKind::MariadbContainer
+                        && surroundings.project_managed
+                    {
+                        list.push(Fix::DbConfig);
+                    }
+                }
                 SettingsArea::Php => {}
                 SettingsArea::Nextcloud => list.push(Fix::SettingsNextcloud),
                 SettingsArea::BackgroundJobs => list.extend([Fix::SettingsNextcloud, Fix::CronTask]),
@@ -373,6 +432,7 @@ fn discover(run: &Run) -> Outcome {
                 findings: Vec::new(),
                 checked_at: None,
                 profile_history: Default::default(),
+                recommended_seen: Default::default(),
             });
             if !f.instance.php.is_empty() {
                 entry.php.clone_from(&f.instance.php);
@@ -824,6 +884,7 @@ fn install(run: &Run, r: &InstallRequest) -> Outcome {
                 findings: Vec::new(),
                 checked_at: None,
                 profile_history: Default::default(),
+                recommended_seen: Default::default(),
             },
         );
     });
@@ -1038,6 +1099,7 @@ pub fn adopt(app: &App, id: &str, template: Option<ncm_api::TemplateId>) -> Resu
         };
         r.profile = Some(profile.clone());
         r.adopted = true;
+        remember_recommendations(r, &facts);
         Ok(profile)
     })
 }

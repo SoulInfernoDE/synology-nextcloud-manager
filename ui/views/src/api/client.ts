@@ -65,6 +65,8 @@ export class Api {
       areas: areas ?? [],
     });
   redis = () => this.call<T.RedisSources>('GET', '/api/v1/redis');
+  settingsReport = (id: string) =>
+    this.call<T.SettingsReport>('GET', `/api/v1/instances/${id}/settings`);
   redisPassword = (password: string) =>
     this.call<unknown>('PUT', '/api/v1/redis/password', { password });
   apply = (id: string, plan: string) =>

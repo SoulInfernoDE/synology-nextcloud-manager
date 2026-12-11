@@ -106,6 +106,7 @@ impl Ctx<'_> {
                 wanted,
                 fixable: fix.is_some(),
                 needs_step_up: fix.is_some_and(Fix::dangerous),
+                own_choice: false,
             },
             fix,
         });
@@ -162,9 +163,12 @@ fn performance(c: &mut Ctx<'_>) {
         ),
     }
     if c.p.cache.kind != CacheKind::ApcuOnly {
+        // Only the roles the user wants Redis for.
         let locking = c.sys("memcache.locking");
         let distributed = c.sys("memcache.distributed");
-        if locking.as_deref().is_some_and(|v| v.contains("Redis")) && distributed.as_deref().is_some_and(|v| v.contains("Redis")) {
+        let has = |v: &Option<String>| v.as_deref().is_some_and(|v| v.contains("Redis"));
+        let wanted = c.p.cache.locking || c.p.cache.distributed;
+        if !wanted || ((!c.p.cache.locking || has(&locking)) && (!c.p.cache.distributed || has(&distributed))) {
             c.ok("perf.memcache_redis", g);
         } else {
             c.add(
@@ -305,10 +309,25 @@ fn performance(c: &mut Ctx<'_>) {
             c.ok("perf.cli_memory", g);
         }
     }
+    if crate::config::redis::sessions(c.p) {
+        match c.fpm("session.save_handler") {
+            Some("redis") => c.ok("perf.redis_sessions", g),
+            current => c.add(
+                "perf.redis_sessions",
+                g,
+                Severity::Warning,
+                current.map(str::to_string),
+                Some("redis".into()),
+                Some(Fix::PhpProfile),
+                &[],
+            ),
+        }
+    }
     let tz = if c.p.php.timezone.is_empty() { c.facts.timezone.clone() } else { c.p.php.timezone.clone() };
     if !tz.is_empty() {
         match c.fpm("date.timezone") {
-            Some(v) if v == tz => c.ok("perf.timezone", g),
+            // Zones with the same rules today (Berlin and Amsterdam) are the same.
+            Some(v) if crate::tz::same(v, &tz, c.facts) => c.ok("perf.timezone", g),
             current => c.add("perf.timezone", g, Severity::Info, current.map(str::to_string), Some(tz.clone()), Some(Fix::PhpProfile), &[]),
         }
     }

@@ -1,0 +1,486 @@
+//! The settings page as target state: for each setting what the
+//! installation has (observed), what the user wants (the profile, the
+//! target) and what the manager recommends for this installation.
+//!
+//! Saving a target changes nothing on the NAS; a setting whose target the
+//! installation does not have yet counts as "not applied" until a plan
+//! brings it there. A target that differs from the recommendation is the
+//! user's choice: checks then show a note, not a warning.
+
+use std::collections::BTreeMap;
+
+use ncm_api::{Observed, Profile, RuntimeKind, SettingState, SettingsArea, SystemFacts};
+
+use crate::config::{nextcloud, redis};
+use crate::units::parse_size;
+
+#[derive(Clone, Copy)]
+enum Cmp {
+    Text,
+    Size,
+    Number,
+    Zone,
+    List,
+}
+
+struct Def {
+    key: &'static str,
+    area: SettingsArea,
+    native_only: bool,
+    cmp: Cmp,
+    target: fn(&Profile, &SystemFacts) -> Option<String>,
+    current: fn(&Observed, &SystemFacts) -> Option<String>,
+}
+
+fn sys(o: &Observed, key: &str) -> Option<String> {
+    o.system_config.get(key).map(|v| match v {
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    })
+}
+
+fn fpm(o: &Observed, key: &str) -> Option<String> {
+    o.php_fpm.get(key).cloned()
+}
+
+fn redis_in(o: &Observed, key: &str) -> Option<String> {
+    Some(sys(o, key).is_some_and(|v| v.contains("Redis")).to_string())
+}
+
+fn zone(p: &Profile, f: &SystemFacts) -> Option<String> {
+    Some(if p.php.timezone.is_empty() { f.timezone.clone() } else { p.php.timezone.clone() })
+}
+
+fn redis_source(p: &Profile) -> String {
+    match redis::target(p).filter(|_| redis::in_use(p)) {
+        Some(t) if t.is_socket() => t.host,
+        Some(t) => format!("{}:{}", t.host, t.port),
+        None => "none".into(),
+    }
+}
+
+fn observed_redis_source(o: &Observed) -> String {
+    let uses =
+        ["memcache.local", "memcache.distributed", "memcache.locking"].iter().any(|k| sys(o, k).is_some_and(|v| v.contains("Redis")))
+            || fpm(o, "session.save_handler").is_some_and(|h| h == "redis");
+    let redis = o.system_config.get("redis");
+    let host = redis.and_then(|r| r.get("host")).and_then(|h| h.as_str()).unwrap_or_default();
+    if !uses || host.is_empty() {
+        return "none".into();
+    }
+    if host.starts_with('/') {
+        host.to_string()
+    } else {
+        let port = redis.and_then(|r| r.get("port")).map(|p| p.as_str().map_or_else(|| p.to_string(), str::to_string)).unwrap_or_default();
+        format!("{host}:{port}")
+    }
+}
+
+const DEFS: &[Def] = &[
+    // PHP (Web Station only)
+    Def {
+        key: "php.memory_limit",
+        area: SettingsArea::Php,
+        native_only: true,
+        cmp: Cmp::Size,
+        target: |p, _| Some(p.php.memory_limit.clone()),
+        current: |o, _| fpm(o, "memory_limit"),
+    },
+    Def {
+        key: "php.upload_max_filesize",
+        area: SettingsArea::Php,
+        native_only: true,
+        cmp: Cmp::Size,
+        target: |p, _| Some(p.php.upload_max_filesize.clone()),
+        current: |o, _| fpm(o, "upload_max_filesize"),
+    },
+    Def {
+        key: "php.post_max_size",
+        area: SettingsArea::Php,
+        native_only: true,
+        cmp: Cmp::Size,
+        target: |p, _| Some(p.php.post_max_size.clone()),
+        current: |o, _| fpm(o, "post_max_size"),
+    },
+    Def {
+        key: "php.max_execution_time",
+        area: SettingsArea::Php,
+        native_only: true,
+        cmp: Cmp::Number,
+        target: |p, _| Some(p.php.max_execution_time.to_string()),
+        current: |o, _| fpm(o, "max_execution_time"),
+    },
+    Def {
+        key: "php.opcache_memory_mb",
+        area: SettingsArea::Php,
+        native_only: true,
+        cmp: Cmp::Number,
+        target: |p, _| Some(p.php.opcache_memory_mb.to_string()),
+        current: |o, _| fpm(o, "opcache.memory_consumption"),
+    },
+    Def {
+        key: "php.opcache_interned_strings_mb",
+        area: SettingsArea::Php,
+        native_only: true,
+        cmp: Cmp::Number,
+        target: |p, _| Some(p.php.opcache_interned_strings_mb.to_string()),
+        current: |o, _| fpm(o, "opcache.interned_strings_buffer"),
+    },
+    Def {
+        key: "php.timezone",
+        area: SettingsArea::Php,
+        native_only: true,
+        cmp: Cmp::Zone,
+        target: zone,
+        current: |o, _| fpm(o, "date.timezone"),
+    },
+    Def {
+        key: "php.cli_memory_limit",
+        area: SettingsArea::Php,
+        native_only: true,
+        cmp: Cmp::Size,
+        target: |p, _| Some(p.php.cli_memory_limit.clone()),
+        current: |o, _| o.php_cli.get("memory_limit").cloned(),
+    },
+    // Nextcloud
+    Def {
+        key: "nextcloud.default_phone_region",
+        area: SettingsArea::Nextcloud,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| Some(p.nextcloud.default_phone_region.clone()),
+        current: |o, _| Some(sys(o, "default_phone_region").unwrap_or_default()),
+    },
+    Def {
+        key: "nextcloud.maintenance_window_start",
+        area: SettingsArea::Nextcloud,
+        native_only: false,
+        cmp: Cmp::Number,
+        target: |p, _| Some(p.nextcloud.maintenance_window_start.to_string()),
+        current: |o, _| sys(o, "maintenance_window_start"),
+    },
+    Def {
+        key: "nextcloud.loglevel",
+        area: SettingsArea::Nextcloud,
+        native_only: false,
+        cmp: Cmp::Number,
+        target: |p, _| Some(p.nextcloud.loglevel.to_string()),
+        current: |o, _| Some(sys(o, "loglevel").unwrap_or_else(|| "2".into())),
+    },
+    Def {
+        key: "nextcloud.log_rotate_size",
+        area: SettingsArea::Nextcloud,
+        native_only: false,
+        cmp: Cmp::Number,
+        target: |p, _| Some(p.nextcloud.log_rotate_size.to_string()),
+        current: |o, _| Some(sys(o, "log_rotate_size").unwrap_or_else(|| "104857600".into())),
+    },
+    Def {
+        key: "nextcloud.log_timezone",
+        area: SettingsArea::Nextcloud,
+        native_only: false,
+        cmp: Cmp::Zone,
+        target: |p, _| Some(if p.nextcloud.log_timezone.is_empty() { "UTC".into() } else { p.nextcloud.log_timezone.clone() }),
+        current: |o, _| Some(sys(o, "logtimezone").unwrap_or_else(|| "UTC".into())),
+    },
+    Def {
+        key: "paths.temp",
+        area: SettingsArea::Nextcloud,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| Some(p.paths.temp.clone()),
+        current: |o, _| Some(sys(o, "tempdirectory").unwrap_or_default()),
+    },
+    Def {
+        key: "nextcloud.cache_path",
+        area: SettingsArea::Nextcloud,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| Some(p.nextcloud.cache_path.clone()),
+        current: |o, _| Some(sys(o, "cache_path").unwrap_or_default()),
+    },
+    Def {
+        key: "nextcloud.overwrite_cli_url",
+        area: SettingsArea::Nextcloud,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| {
+            Some(if p.nextcloud.overwrite_cli_url.is_empty() && !p.hostname.is_empty() {
+                format!("https://{}", p.hostname)
+            } else {
+                p.nextcloud.overwrite_cli_url.clone()
+            })
+        },
+        current: |o, _| sys(o, "overwrite.cli.url"),
+    },
+    Def {
+        key: "nextcloud.trusted_domains",
+        area: SettingsArea::Nextcloud,
+        native_only: false,
+        cmp: Cmp::List,
+        target: |p, _| Some(nextcloud::trusted_domains(p).join("\n")),
+        current: |o, _| {
+            o.system_config
+                .get("trusted_domains")
+                .and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join("\n"))
+        },
+    },
+    // Background jobs
+    Def {
+        key: "nextcloud.background_mode",
+        area: SettingsArea::BackgroundJobs,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| Some(nextcloud::background_mode(p).to_string()),
+        current: |o, _| o.background_mode.clone(),
+    },
+    Def {
+        key: "cron.interval_minutes",
+        area: SettingsArea::BackgroundJobs,
+        native_only: false,
+        cmp: Cmp::Number,
+        target: |p, _| (nextcloud::background_mode(p) == "cron").then(|| p.cron.interval_minutes.to_string()),
+        current: |o, _| o.cron_task.as_ref().filter(|t| t.enabled).map(|t| t.interval_minutes.to_string()),
+    },
+    // Redis
+    Def {
+        key: "cache.kind",
+        area: SettingsArea::Redis,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| Some(redis_source(p)),
+        current: |o, _| Some(observed_redis_source(o)),
+    },
+    Def {
+        key: "cache.locking",
+        area: SettingsArea::Redis,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| Some((redis::in_use(p) && p.cache.locking).to_string()),
+        current: |o, _| redis_in(o, "memcache.locking"),
+    },
+    Def {
+        key: "cache.distributed",
+        area: SettingsArea::Redis,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| Some((redis::in_use(p) && p.cache.distributed).to_string()),
+        current: |o, _| redis_in(o, "memcache.distributed"),
+    },
+    Def {
+        key: "cache.local_in_redis",
+        area: SettingsArea::Redis,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| Some((redis::in_use(p) && p.cache.local_in_redis).to_string()),
+        current: |o, _| redis_in(o, "memcache.local"),
+    },
+    Def {
+        key: "php.sessions_in_redis",
+        area: SettingsArea::Redis,
+        native_only: true,
+        cmp: Cmp::Text,
+        target: |p, _| Some(redis::sessions(p).to_string()),
+        current: |o, _| Some(fpm(o, "session.save_handler").is_some_and(|h| h == "redis").to_string()),
+    },
+    Def {
+        key: "cache.dbindex",
+        area: SettingsArea::Redis,
+        native_only: false,
+        cmp: Cmp::Number,
+        target: |p, _| redis::in_use(p).then(|| p.cache.dbindex.to_string()),
+        current: |o, _| {
+            o.system_config.get("redis").and_then(|r| r.get("dbindex")).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))
+        },
+    },
+];
+
+fn equal(cmp: Cmp, a: &str, b: &str, facts: &SystemFacts) -> bool {
+    match cmp {
+        Cmp::Text => a == b,
+        Cmp::Size => a.eq_ignore_ascii_case(b) || (parse_size(a).is_some() && parse_size(a) == parse_size(b)),
+        Cmp::Number => a == b || a.parse::<f64>().ok().zip(b.parse::<f64>().ok()).is_some_and(|(x, y)| (x - y).abs() < f64::EPSILON),
+        Cmp::Zone => crate::tz::same(a, b, facts),
+        Cmp::List => {
+            fn set(s: &str) -> Vec<&str> {
+                let mut v: Vec<&str> = s.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+                v.sort_unstable();
+                v
+            }
+            set(a) == set(b)
+        }
+    }
+}
+
+/// The settings of an installation. `seen` holds the recommendations at the
+/// time the target was saved (for "recommendation changed").
+pub fn states(
+    o: &Observed,
+    target: &Profile,
+    recommended: &Profile,
+    facts: &SystemFacts,
+    seen: &BTreeMap<String, String>,
+) -> Vec<SettingState> {
+    let native = target.runtime.kind == RuntimeKind::Native;
+    let mut out = Vec::new();
+    for d in DEFS {
+        if d.native_only && !native {
+            continue;
+        }
+        let Some(want) = (d.target)(target, facts) else { continue };
+        let rec = (d.target)(recommended, facts).unwrap_or_default();
+        let current = (d.current)(o, facts);
+        let applied = current.as_deref().is_some_and(|c| equal(d.cmp, c, &want, facts));
+        out.push(SettingState {
+            key: d.key.into(),
+            area: d.area,
+            own_choice: !equal(d.cmp, &want, &rec, facts),
+            recommendation_changed: seen.get(d.key).is_some_and(|s| !equal(d.cmp, s, &rec, facts)),
+            current,
+            target: want,
+            recommended: rec,
+            applied,
+        });
+    }
+    out
+}
+
+/// The recommendations as they are now, to store with a saved target.
+pub fn recommendations(target: &Profile, recommended: &Profile, facts: &SystemFacts) -> BTreeMap<String, String> {
+    DEFS.iter()
+        .filter_map(|d| (d.target)(recommended, facts).or_else(|| (d.target)(target, facts)).map(|v| (d.key.to_string(), v)))
+        .collect()
+}
+
+/// Checks whose subject is a setting of the page. When the installation has
+/// the user's target and that target is the user's own choice, the check
+/// becomes a calm note.
+pub const FINDING_SETTINGS: &[(&str, &[&str])] = &[
+    ("perf.php_memory", &["php.memory_limit"]),
+    ("perf.opcache_memory", &["php.opcache_memory_mb"]),
+    ("perf.opcache_interned", &["php.opcache_interned_strings_mb"]),
+    ("perf.cli_memory", &["php.cli_memory_limit"]),
+    ("perf.timezone", &["php.timezone"]),
+    ("perf.memcache_redis", &["cache.locking", "cache.distributed"]),
+    ("perf.memcache_local", &["cache.local_in_redis"]),
+    ("perf.redis_sessions", &["php.sessions_in_redis"]),
+    ("logs.loglevel", &["nextcloud.loglevel"]),
+    ("upd.background_mode", &["nextcloud.background_mode"]),
+];
+
+/// Turns warnings about settings the user chose on purpose (and that are
+/// applied) into notes. `unsafe_keys` are targets the validation calls
+/// critical: those stay warnings.
+pub fn soften(findings: &mut [ncm_api::Finding], states: &[SettingState], unsafe_keys: &[String]) {
+    for f in findings.iter_mut() {
+        let Some((_, keys)) = FINDING_SETTINGS.iter().find(|(id, _)| *id == f.id) else { continue };
+        let related: Vec<&SettingState> = states.iter().filter(|s| keys.contains(&s.key.as_str())).collect();
+        if related.is_empty() || related.iter().any(|s| !s.applied || unsafe_keys.contains(&s.key)) {
+            continue;
+        }
+        if related.iter().any(|s| s.own_choice) && f.severity > ncm_api::Severity::Info {
+            f.severity = ncm_api::Severity::Info;
+            f.own_choice = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ncm_api::{CacheKind, Finding, Group, Severity};
+    use serde_json::json;
+
+    fn observed() -> Observed {
+        let mut o = Observed { installed: true, ..Observed::default() };
+        o.php_fpm.insert("memory_limit".into(), "256M".into());
+        o.php_fpm.insert("date.timezone".into(), "Europe/Amsterdam".into());
+        o.system_config.insert("memcache.local".into(), json!("\\OC\\Memcache\\APCu"));
+        o.background_mode = Some("cron".into());
+        o
+    }
+
+    fn facts() -> SystemFacts {
+        let mut f = SystemFacts { timezone: "Europe/Amsterdam".into(), ..SystemFacts::default() };
+        for z in ["Europe/Amsterdam", "Europe/Berlin"] {
+            f.timezone_rules.insert(z.into(), "CET-1CEST,M3.5.0,M10.5.0/3".into());
+        }
+        f
+    }
+
+    fn state<'a>(s: &'a [SettingState], key: &str) -> &'a SettingState {
+        s.iter().find(|x| x.key == key).unwrap()
+    }
+
+    #[test]
+    fn own_choice_applied_is_a_note() {
+        let mut target = Profile::default();
+        target.php.memory_limit = "256M".into();
+        let recommended = Profile::default();
+        let s = states(&observed(), &target, &recommended, &facts(), &BTreeMap::new());
+        let mem = state(&s, "php.memory_limit");
+        assert!(mem.applied && mem.own_choice && mem.recommended == "1G");
+        let mut findings = vec![Finding {
+            id: "perf.php_memory".into(),
+            group: Group::Performance,
+            severity: Severity::Warning,
+            title: String::new(),
+            args: BTreeMap::new(),
+            current: None,
+            wanted: None,
+            fixable: true,
+            needs_step_up: true,
+            own_choice: false,
+        }];
+        soften(&mut findings, &s, &[]);
+        assert_eq!((findings[0].severity, findings[0].own_choice), (Severity::Info, true));
+        // Unsafe targets stay warnings.
+        findings[0].severity = Severity::Warning;
+        findings[0].own_choice = false;
+        soften(&mut findings, &s, &["php.memory_limit".into()]);
+        assert_eq!(findings[0].severity, Severity::Warning);
+    }
+
+    #[test]
+    fn a_target_not_applied_counts() {
+        let mut target = Profile::default();
+        target.php.memory_limit = "2G".into();
+        let s = states(&observed(), &target, &Profile::default(), &facts(), &BTreeMap::new());
+        assert!(!state(&s, "php.memory_limit").applied);
+    }
+
+    #[test]
+    fn apcu_only_target_has_no_redis_to_apply() {
+        let mut target = Profile::default();
+        target.cache.kind = CacheKind::ApcuOnly;
+        target.php.sessions_in_redis = false;
+        let s = states(&observed(), &target, &Profile::default(), &facts(), &BTreeMap::new());
+        for key in ["cache.kind", "cache.locking", "cache.distributed", "php.sessions_in_redis"] {
+            assert!(state(&s, key).applied, "{key}");
+        }
+        assert!(state(&s, "cache.kind").own_choice);
+        // A target with Redis sessions is not applied while PHP keeps files.
+        let s = states(&observed(), &Profile::default(), &Profile::default(), &facts(), &BTreeMap::new());
+        assert!(!state(&s, "php.sessions_in_redis").applied);
+    }
+
+    #[test]
+    fn berlin_target_matches_amsterdam_on_dsm() {
+        let mut target = Profile::default();
+        target.php.timezone = "Europe/Berlin".into();
+        let s = states(&observed(), &target, &Profile::default(), &facts(), &BTreeMap::new());
+        let tz = state(&s, "php.timezone");
+        assert!(tz.applied && !tz.own_choice, "{tz:?}");
+    }
+
+    #[test]
+    fn changed_recommendations_are_noticed() {
+        let target = Profile::default();
+        let mut seen = recommendations(&target, &Profile::default(), &facts());
+        seen.insert("php.memory_limit".into(), "512M".into());
+        let s = states(&observed(), &target, &Profile::default(), &facts(), &seen);
+        assert!(state(&s, "php.memory_limit").recommendation_changed);
+        assert!(!state(&s, "php.upload_max_filesize").recommendation_changed);
+    }
+}

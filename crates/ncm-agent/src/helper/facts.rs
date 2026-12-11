@@ -75,6 +75,7 @@ pub fn facts() -> SystemFacts {
             VolumeInfo { path: v, filesystem: filesystem.unwrap_or_default(), free_bytes, total_bytes, ssd: false }
         })
         .collect();
+    let (timezone_label, timezone_group) = dsm_zone_group(&timezone);
     let model = std::fs::read_to_string("/proc/sys/kernel/syno_hw_version").unwrap_or_default().trim().to_string();
     SystemFacts {
         dsm_version,
@@ -90,5 +91,27 @@ pub fn facts() -> SystemFacts {
         apache24: installed("Apache2.4"),
         interfaces,
         volumes,
+        timezone_label,
+        timezone_group,
+        timezone_rules: Default::default(),
     }
+}
+
+/// DSM's time zone group: its label and the IANA zones of its cities.
+fn dsm_zone_group(primary: &str) -> (String, Vec<String>) {
+    let key = std::fs::read_to_string("/etc/synoinfo.conf")
+        .unwrap_or_default()
+        .lines()
+        .find_map(|l| l.strip_prefix("timezone=").map(|v| v.trim_matches('"').to_string()))
+        .unwrap_or_default();
+    let table: serde_json::Value = std::fs::read_to_string("/usr/share/zoneinfo/Timezone/synotztable.json")
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let label = table.get(&key).and_then(|e| e.get("uistring")).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    if primary.is_empty() {
+        return (label, Vec::new());
+    }
+    let zones = ncm_core::tz::group_zones(&label, primary, crate::zones::exists);
+    (label, zones)
 }

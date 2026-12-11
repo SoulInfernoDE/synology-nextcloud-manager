@@ -31,6 +31,8 @@ export interface SystemFacts {
   memory_mb: number;
   cpu_cores: number;
   timezone: string;
+  timezone_label?: string;
+  timezone_group?: string[];
   php_versions: string[];
   web_station: boolean;
   container_manager: boolean;
@@ -90,6 +92,7 @@ export interface Finding {
   wanted: string | null;
   fixable: boolean;
   needs_step_up: boolean;
+  own_choice?: boolean;
 }
 
 export interface LogGroup {
@@ -131,6 +134,23 @@ export interface Observed {
 export type Profile = Record<string, any>;
 
 export type SettingsArea = 'php' | 'nextcloud' | 'background_jobs' | 'redis';
+
+export interface SettingState {
+  key: string;
+  area: SettingsArea;
+  current: string | null;
+  target: string;
+  recommended: string;
+  applied: boolean;
+  own_choice: boolean;
+  recommendation_changed: boolean;
+}
+
+export interface SettingsReport {
+  settings: SettingState[];
+  not_applied: number;
+  recommended: Profile;
+}
 
 export type RedisCandidateKind =
   | 'manager_container'

@@ -262,6 +262,8 @@ pub struct NextcloudSettings {
     pub overwrite_cli_url: String,
     /// `cache_path` for per-user cache files; empty = in the data folder.
     pub cache_path: String,
+    /// Time zone of the log (`logtimezone`); empty = Nextcloud's default (UTC).
+    pub log_timezone: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -519,6 +521,7 @@ impl Default for NextcloudSettings {
             background_mode: "cron".into(),
             overwrite_cli_url: String::new(),
             cache_path: String::new(),
+            log_timezone: String::new(),
         }
     }
 }

@@ -33,8 +33,10 @@ pub fn server_cnf(p: &Profile, socket_path: Option<&str>) -> String {
     } else {
         line("slow_query_log", "0".into());
     }
-    if !d.timezone.is_empty() {
-        line("default_time_zone", format!("'{}'", d.timezone.replace('\'', "")));
+    // Named zones need MariaDB's time zone tables; the container gets `TZ`
+    // instead and MariaDB follows the system zone (with its summer time).
+    if !super::compose::zone(p).is_empty() {
+        line("default_time_zone", "SYSTEM".into());
     }
     if let Some(socket) = socket_path {
         line("socket", socket.to_string());
@@ -86,5 +88,19 @@ mod tests {
         assert!(c.contains("binlog_format = ROW"));
         assert!(c.contains("binlog_expire_logs_seconds = 604800"));
         assert!(!c.contains("skip_networking"));
+    }
+
+    #[test]
+    fn one_zone_through_the_container() {
+        let mut p = Profile::default();
+        p.php.timezone = "Europe/Berlin".into();
+        let cnf = server_cnf(&p, Some("/run/mysqld/mysqld.sock"));
+        assert!(cnf.contains("default_time_zone = SYSTEM"), "{cnf}");
+        crate::config::guard::managed_file(&crate::protocol::ManagedFile::MariadbCnf { project: "/volume1/docker/x".into() }, &cnf)
+            .unwrap();
+        let compose = crate::config::compose::native_services(&p);
+        assert_eq!(compose.matches("TZ: \"Europe/Berlin\"").count(), 2, "{compose}");
+        crate::config::guard::managed_file(&crate::protocol::ManagedFile::Compose { project: "/volume1/docker/x".into() }, &compose)
+            .unwrap();
     }
 }

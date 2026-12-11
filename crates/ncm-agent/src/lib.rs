@@ -16,6 +16,7 @@ pub mod safe_fs;
 pub mod server;
 pub mod state;
 pub mod task_script;
+pub mod zones;
 
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;

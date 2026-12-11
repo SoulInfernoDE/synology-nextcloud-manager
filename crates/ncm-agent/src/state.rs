@@ -84,6 +84,9 @@ pub struct InstanceRecord {
     /// The profile before a plan changed it, by plan id (for undo).
     #[serde(default)]
     pub profile_history: std::collections::BTreeMap<String, Profile>,
+    /// The manager's recommendations when the target was last saved.
+    #[serde(default)]
+    pub recommended_seen: std::collections::BTreeMap<String, String>,
 }
 
 impl InstanceRecord {

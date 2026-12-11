@@ -56,6 +56,12 @@ pub fn redis_env_file() -> String {
     format!("# Passwords for the containers. Readable by root only.\nREDIS_PASSWORD={}\n", secret(names::REDIS))
 }
 
+/// The one time zone of the installation for its containers: the
+/// database's own, else the PHP zone.
+pub fn zone(p: &Profile) -> String {
+    if p.database.timezone.is_empty() { p.php.timezone.clone() } else { p.database.timezone.clone() }
+}
+
 /// Project name from the folder, as Container Manager does.
 pub fn project_name(p: &Profile) -> String {
     folder_name(&p.paths.project)
@@ -80,8 +86,8 @@ fn mariadb_service(p: &Profile, socket_only: bool) -> String {
         q(&p.database.name),
         q(&p.database.user)
     ));
-    if !p.database.timezone.is_empty() {
-        s.push_str(&format!("      TZ: {}\n", q(&p.database.timezone)));
+    if !zone(p).is_empty() {
+        s.push_str(&format!("      TZ: {}\n", q(&zone(p))));
     }
     s.push_str("    volumes:\n");
     s.push_str(&format!("      - {}\n", q(&format!("{}:/var/lib/mysql", p.paths.database))));
@@ -109,6 +115,9 @@ fn redis_service(p: &Profile, socket_only: bool, project: &str) -> String {
         q(&p.cache.image),
     );
     s.push_str("    command: [\"redis-server\", \"/usr/local/etc/redis/redis.conf\"]\n");
+    if !zone(p).is_empty() {
+        s.push_str(&format!("    environment:\n      TZ: {}\n", q(&zone(p))));
+    }
     s.push_str("    env_file: .env\n    volumes:\n      - ./conf/redis.conf:/usr/local/etc/redis/redis.conf:ro\n");
     if socket_only {
         s.push_str(&format!("      - {}\n", q(&format!("{}:/run/redis", super::redis::socket_dir(p)))));

@@ -512,6 +512,7 @@ fn settings_config(b: &mut Builder<'_>) {
         "log_rotate_size",
         "tempdirectory",
         "cache_path",
+        "logtimezone",
     ];
     let wanted: Vec<_> =
         nextcloud::wanted_system(b.p).into_iter().filter(|(k, _, _)| KEYS.contains(&k[0].as_str()) || k[0] == "trusted_domains").collect();
@@ -531,6 +532,7 @@ fn settings_config(b: &mut Builder<'_>) {
         ("tempdirectory", b.p.paths.temp.is_empty()),
         ("cache_path", b.p.nextcloud.cache_path.is_empty()),
         ("default_phone_region", b.p.nextcloud.default_phone_region.is_empty()),
+        ("logtimezone", b.p.nextcloud.log_timezone.is_empty()),
     ] {
         if empty && b.o.system_config.contains_key(key) {
             b.occ("change-nc-system", vec!["config:system:delete".into(), key.into()]);
@@ -646,12 +648,18 @@ fn db_config(b: &mut Builder<'_>) {
                 &format!("{project}/conf/mariadb.cnf"),
                 cnf,
             );
-            b.push(
-                "change-db-restart",
-                &project,
-                "restart mariadb\n".into(),
-                Request::Compose { project: project.clone(), action: ComposeAction::Restart },
-            );
+            // The container's time zone lives in the compose file.
+            let before = b.steps.len();
+            if b.p.runtime.kind == RuntimeKind::Native {
+                b.write_file(
+                    "change-compose",
+                    ManagedFile::Compose { project: project.clone() },
+                    &format!("{project}/compose.yaml"),
+                    compose::native_services(b.p),
+                );
+            }
+            let action = if b.steps.len() > before { ComposeAction::Up } else { ComposeAction::Restart };
+            b.push("change-db-restart", &project, "restart mariadb\n".into(), Request::Compose { project: project.clone(), action });
         }
         DatabaseKind::Mariadb10Package => {
             let cnf = mariadb::server_cnf(b.p, None).replace("[mysqld]\n", "").replace("[client]\n", "");

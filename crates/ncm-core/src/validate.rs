@@ -136,6 +136,9 @@ pub fn validate(p: &Profile, facts: &SystemFacts) -> Validation {
     if !p.php.timezone.is_empty() && !valid_timezone(&p.php.timezone) {
         i.error("php.timezone", "valid-timezone", &[]);
     }
+    if !p.nextcloud.log_timezone.is_empty() && !valid_timezone(&p.nextcloud.log_timezone) {
+        i.error("nextcloud.log_timezone", "valid-timezone", &[]);
+    }
 
     // Database
     let pool = parse_size(&p.database.buffer_pool_size);

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Group, Job } from '../api/types';
+  import type { Group, Job, SettingsArea, SettingsReport } from '../api/types';
   import Icon from '../components/Icon.svelte';
   import JobProgress from '../components/JobProgress.svelte';
   import PlanDialog from '../components/PlanDialog.svelte';
@@ -8,6 +8,23 @@
 
   const s = useState();
   let job = $state<Job | null>(null);
+  let report = $state<SettingsReport | null>(null);
+  let applyOpen = $state(false);
+  const pendingAreas = $derived([
+    ...new Set((report?.settings ?? []).filter((x) => !x.applied).map((x) => x.area)),
+  ] as SettingsArea[]);
+
+  // The settings whose target is not applied yet (adopted installations).
+  $effect(() => {
+    const id = s.detail?.summary.id;
+    const adopted = s.current?.adopted;
+    report = null;
+    if (id && adopted)
+      s.api
+        .settingsReport(id)
+        .then((r) => (report = r))
+        .catch(() => (report = null));
+  });
   let planOpen = $state(false);
   let error = $state<string | null>(null);
   const groups: Group[] = ['performance', 'database', 'security', 'logs', 'after_update'];
@@ -119,6 +136,19 @@
       </div>
     </section>
 
+    {#if report && report.not_applied > 0}
+      <div class="notice warn row spread">
+        <span>{t('settings-not-applied', { count: report.not_applied })}</span>
+        <span class="row">
+          <button class="btn small" onclick={() => (s.page = 'instance_settings')}
+            >{t('settings-open')}</button
+          >
+          <button class="btn small primary" onclick={() => (applyOpen = true)}
+            >{t('settings-apply')}</button
+          >
+        </span>
+      </div>
+    {/if}
     {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
     {#if job}
       <section class="card">
@@ -151,6 +181,17 @@
   {/if}
 </div>
 
+{#if applyOpen && s.detail?.profile}
+  <PlanDialog
+    findings={[]}
+    profile={s.detail.profile}
+    areas={pendingAreas}
+    onclose={async () => {
+      applyOpen = false;
+      await s.refresh();
+    }}
+  />
+{/if}
 {#if planOpen}<PlanDialog
     findings={fixable.map((f) => f.id)}
     onclose={() => (planOpen = false)}

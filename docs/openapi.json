@@ -653,6 +653,10 @@
             "description": "Fixing needs the password again.",
             "type": "boolean"
           },
+          "own_choice": {
+            "description": "The installation is as the user set it, which differs from the\nmanager's recommendation: a note, not a warning.",
+            "type": "boolean"
+          },
           "severity": {
             "$ref": "#/components/schemas/Severity"
           },
@@ -1266,6 +1270,11 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "log_timezone": {
+            "default": "",
+            "description": "Time zone of the log (`logtimezone`); empty = Nextcloud's default (UTC).",
+            "type": "string"
           },
           "loglevel": {
             "default": 2,
@@ -2155,6 +2164,7 @@
               "default_locale": "",
               "default_phone_region": "",
               "log_rotate_size": 104857600,
+              "log_timezone": "",
               "loglevel": 2,
               "mail": null,
               "maintenance_window_start": 1,
@@ -2621,6 +2631,55 @@
         ],
         "type": "object"
       },
+      "SettingState": {
+        "description": "One setting of the settings page: what the installation has, what the\nuser wants, what the manager recommends.",
+        "properties": {
+          "applied": {
+            "description": "The installation has the target.",
+            "type": "boolean"
+          },
+          "area": {
+            "$ref": "#/components/schemas/SettingsArea"
+          },
+          "current": {
+            "description": "Observed value; `None` when it cannot be read.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "Path in the profile, e.g. `php.memory_limit`.",
+            "type": "string"
+          },
+          "own_choice": {
+            "description": "The target differs from the recommendation.",
+            "type": "boolean"
+          },
+          "recommendation_changed": {
+            "description": "The recommendation changed since the target was saved.",
+            "type": "boolean"
+          },
+          "recommended": {
+            "description": "The manager's recommendation for this installation.",
+            "type": "string"
+          },
+          "target": {
+            "description": "The user's target.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "area",
+          "target",
+          "recommended",
+          "applied",
+          "own_choice",
+          "recommendation_changed"
+        ],
+        "type": "object"
+      },
       "Settings": {
         "description": "Settings of the manager itself.",
         "properties": {
@@ -2657,6 +2716,33 @@
           "redis"
         ],
         "type": "string"
+      },
+      "SettingsReport": {
+        "description": "Targets, current values and recommendations (`GET …/settings`).",
+        "properties": {
+          "not_applied": {
+            "description": "Settings whose target is not applied yet.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "recommended": {
+            "$ref": "#/components/schemas/Profile",
+            "description": "The recommended profile (for \"back to the recommendation\")."
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingState"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "settings",
+          "not_applied",
+          "recommended"
+        ],
+        "type": "object"
       },
       "SetupCheck": {
         "properties": {
@@ -2814,6 +2900,27 @@
           },
           "timezone": {
             "type": "string"
+          },
+          "timezone_group": {
+            "description": "IANA zones of that group, e.g. `Europe/Berlin`, `Europe/Vienna`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "timezone_label": {
+            "description": "DSM's name for its time zone group, e.g.\n`(GMT+01:00) Amsterdam, Berlin, Rome, Stockholm, Vienna`.",
+            "type": "string"
+          },
+          "timezone_rules": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Current rules (POSIX TZ string) of the zones involved, filled in by\nthe agent; zones with the same rule are treated as the same.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
           },
           "volumes": {
             "items": {
@@ -3984,6 +4091,43 @@
         },
         "summary": "Restore a backup (job)",
         "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/instances/{id}/settings": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Current value, target and recommendation of each setting"
       }
     },
     "/api/v1/instances/{id}/update": {

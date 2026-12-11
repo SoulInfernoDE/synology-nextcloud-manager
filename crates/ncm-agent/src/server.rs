@@ -80,6 +80,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/instances/{id}/check", post(check))
         .route("/api/v1/instances/{id}/adopt", post(adopt))
         .route("/api/v1/instances/{id}/profile", get(get_profile).put(put_profile))
+        .route("/api/v1/instances/{id}/settings", get(instance_settings))
         .route("/api/v1/instances/{id}/plan", post(plan))
         .route("/api/v1/instances/{id}/apply", post(apply))
         .route("/api/v1/instances/{id}/update", get(update_info).post(update))
@@ -329,7 +330,36 @@ async fn templates(State(app): State<Arc<App>>) -> R<Vec<ncm_api::TemplateInfo>>
 
 async fn validate(State(app): State<Arc<App>>, Json(profile): Json<Profile>) -> R<Validation> {
     let facts = app.store.read(|s| s.system.clone());
-    Ok(Json(ncm_core::validate::validate(&profile, &facts)))
+    Ok(Json(full_validation(&profile, &facts)))
+}
+
+/// The profile checks plus what only the NAS can tell: whether the time
+/// zones exist in its time zone files.
+pub fn full_validation(profile: &Profile, facts: &ncm_api::SystemFacts) -> Validation {
+    let mut v = ncm_core::validate::validate(profile, facts);
+    for (field, zone) in [("php.timezone", &profile.php.timezone), ("nextcloud.log_timezone", &profile.nextcloud.log_timezone)] {
+        if !zone.is_empty() && zone != "UTC" && !crate::zones::exists(zone) {
+            v.ok = false;
+            v.issues.push(ncm_api::ValidationIssue {
+                field: field.into(),
+                severity: ncm_api::Severity::Critical,
+                message: "valid-timezone-unknown".into(),
+                args: [("zone".to_string(), zone.clone())].into_iter().collect(),
+            });
+        }
+    }
+    v
+}
+
+/// Targets, current values and recommendations of the settings page.
+async fn instance_settings(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<ncm_api::SettingsReport> {
+    known(&app, &id)?;
+    let app2 = Arc::clone(&app);
+    tokio::task::spawn_blocking(move || crate::engine::settings_report(&app2, &id))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
+        .map(Json)
+        .map_err(Failure::from)
 }
 
 // -------------------------------------------------------------- instances
@@ -404,13 +434,14 @@ async fn put_profile(
         return Err(fail(StatusCode::BAD_REQUEST, "not-adopted"));
     }
     let facts = app.store.read(|s| s.system.clone());
-    let v = ncm_core::validate::validate(&profile, &facts);
+    let v = full_validation(&profile, &facts);
     if v.ok {
         let mut p = profile;
         p.template = ncm_api::TemplateId::Custom;
         app.store.write(|s| {
             if let Some(r) = s.instances.get_mut(&id) {
                 r.profile = Some(p);
+                crate::engine::remember_recommendations(r, &facts);
             }
         });
         record(&app, &caller, "profile", &id, "saved");

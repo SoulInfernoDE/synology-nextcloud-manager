@@ -689,10 +689,7 @@ finding-upd-nc-config-why = Diese Einstellungen haben sich geändert: { $keys }.
 
 nav-instance-settings = Einstellungen
 settings-page-title = Einstellungen dieser Installation
-settings-page-text = Hier ändern Sie alltägliche Einstellungen. Es ändert sich nichts, bevor Sie die Vorschau gesehen und bestätigt haben; jede Änderung lässt sich rückgängig machen.
-settings-review = Änderungen anzeigen
 settings-reset = Verwerfen
-settings-nothing-changed = Es wurde nichts geändert.
 settings-redis-title = Cache und Dateisperren (Redis)
 settings-redis-text = Redis hält oft gebrauchte Daten im Arbeitsspeicher und verhindert, dass zwei Personen dieselbe Datei gleichzeitig ändern. Das macht { -nc } schneller, vor allem mit mehreren Personen und den Apps für Desktop und Telefon.
 settings-redis-source = Wo Redis läuft
@@ -756,7 +753,7 @@ settings-php-time = Längste Laufzeit (Sekunden)
 settings-php-opcache = Speicher für übersetztes PHP (MB)
 settings-php-interned = Speicher für PHP-Zeichenketten (MB)
 settings-php-timezone = Zeitzone
-settings-php-timezone-hint = Leer = die Zeitzone von { -dsm }.
+settings-php-timezone-hint = Leer = die Zeitzone von { -dsm }: { $label }. Die Zeitzone von { -dsm } selbst bleibt, wie sie ist; Sie ändern sie in der Systemsteuerung › Regionale Optionen.
 settings-php-cli-memory = Arbeitsspeicher für occ und Hintergrundjobs
 settings-nc-title = { -nc }
 settings-nc-region = Telefonregion
@@ -816,3 +813,34 @@ change-cron-disable = { -dsm }-Aufgabe für Hintergrundjobs ausschalten
 error-redis-password-invalid = Das Passwort darf nur Buchstaben, Ziffern und - . _ ~ enthalten.
 error-helper-protocol = Der Helfer hat eine Antwort gegeben, die der Manager nicht versteht.
 audit-redis-password = Passwort des externen Redis gespeichert
+
+## Sollzustand
+
+settings-page-text = Legen Sie hier fest, was diese Installation haben soll. Speichern ändert nichts auf dem NAS; „Anwenden“ zeigt zuerst die Vorschau, und jede Änderung lässt sich rückgängig machen.
+settings-save = Soll speichern
+settings-save-apply = Speichern und anwenden
+settings-saved = Gespeichert. Die Installation hat bereits jeden Sollwert.
+settings-saved-pending = Gespeichert. { $count ->
+    [one] Eine Einstellung ist
+   *[other] { $count } Einstellungen sind
+} noch nicht angewendet.
+settings-not-applied = { $count ->
+    [one] Eine Einstellung ist noch nicht angewendet.
+   *[other] { $count } Einstellungen sind noch nicht angewendet.
+}
+settings-open = Einstellungen zeigen
+settings-apply = Anwenden
+settings-now = Jetzt
+settings-pending = Nicht angewendet
+settings-own-choice = Ihre Wahl
+settings-recommended = Empfohlen
+settings-use-recommendation = Empfehlung übernehmen
+settings-use-recommendations = Empfehlungen übernehmen
+settings-recommendation-changed = Die Empfehlung hat sich geändert
+settings-empty = (leer)
+settings-nc-log-timezone = Zeitzone des Protokolls
+settings-nc-log-timezone-hint = Leer = UTC, wie { -nc } es vorgibt.
+finding-own-choice = Weicht von der Empfehlung ab; von Ihnen so festgelegt.
+finding-perf-redis-sessions = Anmeldesitzungen liegen nicht in Redis
+finding-perf-redis-sessions-why = Sie möchten die Anmeldesitzungen in Redis, aber PHP hält sie noch in Dateien.
+valid-timezone-unknown = Die Zeitzone { $zone } gibt es auf diesem NAS nicht.

@@ -136,6 +136,17 @@ pub struct SystemFacts {
     /// Network interfaces, e.g. `eth0`, `ovs_eth0`, `bond0`.
     pub interfaces: Vec<String>,
     pub volumes: Vec<VolumeInfo>,
+    /// DSM's name for its time zone group, e.g.
+    /// `(GMT+01:00) Amsterdam, Berlin, Rome, Stockholm, Vienna`.
+    #[serde(default)]
+    pub timezone_label: String,
+    /// IANA zones of that group, e.g. `Europe/Berlin`, `Europe/Vienna`.
+    #[serde(default)]
+    pub timezone_group: Vec<String>,
+    /// Current rules (POSIX TZ string) of the zones involved, filled in by
+    /// the agent; zones with the same rule are treated as the same.
+    #[serde(default)]
+    pub timezone_rules: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -247,6 +258,10 @@ pub struct Finding {
     pub fixable: bool,
     /// Fixing needs the password again.
     pub needs_step_up: bool,
+    /// The installation is as the user set it, which differs from the
+    /// manager's recommendation: a note, not a warning.
+    #[serde(default)]
+    pub own_choice: bool,
 }
 
 /// Detail of one installation.
@@ -565,6 +580,37 @@ pub enum SettingsArea {
     BackgroundJobs,
     /// Redis: source and roles (cache, locking, sessions).
     Redis,
+}
+
+/// One setting of the settings page: what the installation has, what the
+/// user wants, what the manager recommends.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingState {
+    /// Path in the profile, e.g. `php.memory_limit`.
+    pub key: String,
+    pub area: SettingsArea,
+    /// Observed value; `None` when it cannot be read.
+    pub current: Option<String>,
+    /// The user's target.
+    pub target: String,
+    /// The manager's recommendation for this installation.
+    pub recommended: String,
+    /// The installation has the target.
+    pub applied: bool,
+    /// The target differs from the recommendation.
+    pub own_choice: bool,
+    /// The recommendation changed since the target was saved.
+    pub recommendation_changed: bool,
+}
+
+/// Targets, current values and recommendations (`GET …/settings`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SettingsReport {
+    pub settings: Vec<SettingState>,
+    /// Settings whose target is not applied yet.
+    pub not_applied: u32,
+    /// The recommended profile (for "back to the recommendation").
+    pub recommended: Profile,
 }
 
 /// A Redis the manager found on the NAS.

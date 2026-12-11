@@ -1,13 +1,20 @@
 <script lang="ts">
-  import type { Profile, RedisSources, SettingsArea, ValidationIssue } from '../api/types';
+  import type {
+    Profile,
+    RedisSources,
+    SettingsArea,
+    SettingsReport,
+    ValidationIssue,
+  } from '../api/types';
   import PlanDialog from '../components/PlanDialog.svelte';
   import { t } from '../i18n.svelte';
   import { useState } from '../state.svelte';
   import { untrack } from 'svelte';
 
-  // Everyday settings of one installation. The page edits a copy of the
-  // profile; "Show changes" plans only the areas that changed, through the
-  // same preview, backup, password and undo as every other fix.
+  // The target state of one installation: for every setting what it has
+  // now, what the user wants and what the manager recommends. Saving the
+  // target changes nothing; applying runs the usual plan with preview,
+  // backup, password and undo.
 
   const s = useState();
   const clone = (p: Profile | null | undefined): Profile => JSON.parse(JSON.stringify(p ?? {}));
@@ -17,6 +24,14 @@
   let issues = $state<ValidationIssue[]>([]);
   let error = $state<string | null>(null);
   let externalPassword = $state('');
+  let message = $state<string | null>(null);
+  let report = $state<SettingsReport | null>(null);
+  const byKey = $derived(Object.fromEntries((report?.settings ?? []).map((x) => [x.key, x])));
+  const zones = $derived(
+    [
+      ...new Set([...(s.info?.system.timezone_group ?? []), s.info?.system.timezone ?? '', 'UTC']),
+    ].filter(Boolean),
+  );
   let plan = $state<{ profile: Profile; areas: SettingsArea[] } | null>(null);
   let domains = $state(
     ((s.detail?.profile?.nextcloud?.trusted_domains as string[]) ?? []).join('\n'),
@@ -40,6 +55,7 @@
       shownId = id;
       untrack(reset);
     }
+    untrack(loadReport);
   });
 
   $effect(() => {
@@ -72,59 +88,18 @@
     if (kind !== 'redis_container') p.cache.project = original.cache?.project ?? '';
   }
 
-  // Which settings areas differ from the stored profile.
-  function areas(next: Profile): SettingsArea[] {
-    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-    const pick = (x: Profile, paths: string[]) =>
-      paths.map((path) => path.split('.').reduce<any>((n, k) => n?.[k], x));
-    const out: SettingsArea[] = [];
-    const php = [
-      'php.memory_limit',
-      'php.upload_max_filesize',
-      'php.post_max_size',
-      'php.max_execution_time',
-      'php.max_input_time',
-      'php.opcache_memory_mb',
-      'php.opcache_interned_strings_mb',
-      'php.timezone',
-      'php.cli_memory_limit',
-    ];
-    const nc = [
-      'nextcloud.default_phone_region',
-      'nextcloud.maintenance_window_start',
-      'nextcloud.loglevel',
-      'nextcloud.log_rotate_size',
-      'nextcloud.cache_path',
-      'nextcloud.overwrite_cli_url',
-      'nextcloud.trusted_domains',
-      'paths.temp',
-    ];
-    const jobs = ['nextcloud.background_mode', 'cron.interval_minutes'];
-    const redis = ['cache', 'php.sessions_in_redis', 'php.extensions'];
-    if (!same(pick(original, php), pick(next, php))) out.push('php');
-    if (!same(pick(original, nc), pick(next, nc))) out.push('nextcloud');
-    if (!same(pick(original, jobs), pick(next, jobs))) out.push('background_jobs');
-    if (!same(pick(original, redis), pick(next, redis))) out.push('redis');
-    return out;
-  }
-
-  async function review() {
+  // The target: saving it changes nothing on the NAS; "apply" plans the
+  // settings whose target the installation does not have yet.
+  async function save(andApply: boolean) {
     error = null;
+    message = null;
     const next = clone(p);
     next.nextcloud.trusted_domains = domains
       .split('\n')
       .map((d) => d.trim())
       .filter(Boolean);
     next.nextcloud.log_rotate_size = Number(next.nextcloud.log_rotate_size) || 0;
-    const changed = areas(next);
-    if (changed.length === 0) {
-      error = t('settings-nothing-changed');
-      return;
-    }
     try {
-      const v = await s.api.validate(next);
-      issues = v.issues;
-      if (!v.ok) return;
       if (
         next.cache.kind === 'redis_external' &&
         next.cache.external.password &&
@@ -134,16 +109,77 @@
         await s.api.redisPassword(externalPassword);
         externalPassword = '';
       }
-      plan = { profile: next, areas: changed };
+      const v = await s.api.saveProfile(s.selected!, next);
+      issues = v.issues;
+      if (!v.ok) return;
+      await s.loadDetail();
+      reset();
+      const r = await loadReport();
+      if (!r) return;
+      if (andApply && r.not_applied > 0) {
+        const areas = [...new Set(r.settings.filter((x) => !x.applied).map((x) => x.area))];
+        plan = { profile: clone(s.detail?.profile), areas };
+      } else {
+        message = r.not_applied
+          ? t('settings-saved-pending', { count: r.not_applied })
+          : t('settings-saved');
+      }
     } catch (e) {
       error = s.message(e);
     }
   }
 
+  async function loadReport(): Promise<SettingsReport | null> {
+    if (!s.selected) return null;
+    try {
+      report = await s.api.settingsReport(s.selected);
+    } catch {
+      report = null;
+    }
+    return report;
+  }
+
+  const at = (obj: any, path: string) => path.split('.').reduce<any>((n, k) => n?.[k], obj);
+  function put(obj: any, path: string, value: unknown) {
+    const parts = path.split('.');
+    let node = obj;
+    for (const k of parts.slice(0, -1)) node = node[k];
+    node[parts[parts.length - 1]] = JSON.parse(JSON.stringify(value ?? null));
+  }
+
+  // Back to the manager's recommendation, for one setting or a group.
+  function useRecommendation(key: string) {
+    const rec = report?.recommended;
+    if (!rec) return;
+    if (key === 'cache.kind') {
+      for (const k of ['cache.kind', 'cache.project', 'cache.external']) put(p, k, at(rec, k));
+      if (p.cache.kind !== 'apcu_only' && !p.php.extensions.includes('redis'))
+        p.php.extensions = [...p.php.extensions, 'redis'];
+    } else if (key === 'nextcloud.trusted_domains') {
+      domains = ((at(rec, key) as string[]) ?? []).join('\n');
+    } else {
+      put(p, key, at(rec, key));
+    }
+  }
+  function useRecommendations(area: SettingsArea) {
+    for (const x of report?.settings ?? [])
+      if (x.area === area && x.own_choice) useRecommendation(x.key);
+  }
+
+  const shown = (v: string | null | undefined) => {
+    if (v === null || v === undefined) return t('unknown');
+    if (v === 'true') return t('yes');
+    if (v === 'false') return t('no');
+    if (v === 'none') return t('settings-redis-none');
+    if (v === '') return t('settings-empty');
+    return v.replace(/\n/g, ', ');
+  };
+
   async function closed() {
     plan = null;
     await s.loadDetail();
     reset();
+    await loadReport();
   }
 
   const policies = [
@@ -166,7 +202,14 @@
   {:else}
     <!-- Redis -->
     <section class="card stack" aria-labelledby="redis-h">
-      <h2 id="redis-h">{t('settings-redis-title')}</h2>
+      <div class="row spread">
+        <h2 id="redis-h">{t('settings-redis-title')}</h2>
+        {#if report?.settings.some((x) => x.area === 'redis' && x.own_choice)}
+          <button class="btn ghost small" onclick={() => useRecommendations('redis')}
+            >{t('settings-use-recommendations')}</button
+          >
+        {/if}
+      </div>
       <p class="muted">{t('settings-redis-text')}</p>
       <fieldset class="stack">
         <legend>{t('settings-redis-source')}</legend>
@@ -226,6 +269,7 @@
           ></label
         >
       </fieldset>
+      {@render meta('cache.kind')}
 
       {#if p.cache.kind === 'redis_container' && native && !projectManaged}
         <label class="field"
@@ -290,14 +334,14 @@
             <span
               ><strong>{t('settings-redis-locking')}</strong>
               <span class="muted small">{t('settings-redis-locking-text')}</span></span
-            ></label
+            >{@render meta('cache.locking')}</label
           >
           <label class="check"
             ><input type="checkbox" bind:checked={p.cache.distributed} />
             <span
               ><strong>{t('settings-redis-distributed')}</strong>
               <span class="muted small">{t('settings-redis-distributed-text')}</span></span
-            ></label
+            >{@render meta('cache.distributed')}</label
           >
           {#if native}
             <label class="check"
@@ -305,7 +349,7 @@
               <span
                 ><strong>{t('settings-redis-sessions')}</strong>
                 <span class="muted small">{t('settings-redis-sessions-text')}</span></span
-              ></label
+              >{@render meta('php.sessions_in_redis')}</label
             >
           {/if}
           <label class="check"
@@ -313,14 +357,16 @@
             <span
               ><strong>{t('settings-redis-local')}</strong>
               <span class="muted small">{t('settings-redis-local-text')}</span></span
-            ></label
+            >{@render meta('cache.local_in_redis')}</label
           >
         </fieldset>
         <div class="grid-2">
           <label class="field"
             >{t('settings-redis-dbindex')}<select bind:value={p.cache.dbindex}>
               {#each databases as d (d)}<option value={d}>{d}</option>{/each}
-            </select><span class="hint">{t('settings-redis-dbindex-hint')}</span></label
+            </select><span class="hint">{t('settings-redis-dbindex-hint')}</span>{@render meta(
+              'cache.dbindex',
+            )}</label
           >
           {#if p.php.sessions_in_redis && native}
             <label class="field"
@@ -366,53 +412,73 @@
     <!-- PHP -->
     {#if native}
       <section class="card stack" aria-labelledby="php-h">
-        <h2 id="php-h">{t('settings-php-title')}</h2>
+        <div class="row spread">
+          <h2 id="php-h">{t('settings-php-title')}</h2>
+          {#if report?.settings.some((x) => x.area === 'php' && x.own_choice)}
+            <button class="btn ghost small" onclick={() => useRecommendations('php')}
+              >{t('settings-use-recommendations')}</button
+            >
+          {/if}
+        </div>
         <div class="grid-2">
           <label class="field"
-            >{t('settings-php-memory')}<input type="text" bind:value={p.php.memory_limit} /></label
+            >{t('settings-php-memory')}<input
+              type="text"
+              bind:value={p.php.memory_limit}
+            />{@render meta('php.memory_limit')}</label
           >
           <label class="field"
             >{t('settings-php-upload')}<input
               type="text"
               bind:value={p.php.upload_max_filesize}
-            /><span class="hint">{t('settings-php-upload-hint')}</span></label
+            /><span class="hint">{t('settings-php-upload-hint')}</span>{@render meta(
+              'php.upload_max_filesize',
+            )}</label
           >
           <label class="field"
-            >{t('settings-php-post')}<input type="text" bind:value={p.php.post_max_size} /></label
+            >{t('settings-php-post')}<input
+              type="text"
+              bind:value={p.php.post_max_size}
+            />{@render meta('php.post_max_size')}</label
           >
           <label class="field"
             >{t('settings-php-time')}<input
               type="number"
               min="30"
               bind:value={p.php.max_execution_time}
-            /></label
+            />{@render meta('php.max_execution_time')}</label
           >
           <label class="field"
             >{t('settings-php-opcache')}<input
               type="number"
               min="64"
               bind:value={p.php.opcache_memory_mb}
-            /></label
+            />{@render meta('php.opcache_memory_mb')}</label
           >
           <label class="field"
             >{t('settings-php-interned')}<input
               type="number"
               min="8"
               bind:value={p.php.opcache_interned_strings_mb}
-            /></label
+            />{@render meta('php.opcache_interned_strings_mb')}</label
           >
           <label class="field"
             >{t('settings-php-timezone')}<input
               type="text"
               bind:value={p.php.timezone}
+              list="ncm-zones"
               placeholder="Europe/Berlin"
-            /><span class="hint">{t('settings-php-timezone-hint')}</span></label
+            /><span class="hint"
+              >{t('settings-php-timezone-hint', {
+                label: s.info?.system.timezone_label || s.info?.system.timezone || '',
+              })}</span
+            >{@render meta('php.timezone')}</label
           >
           <label class="field"
             >{t('settings-php-cli-memory')}<input
               type="text"
               bind:value={p.php.cli_memory_limit}
-            /></label
+            />{@render meta('php.cli_memory_limit')}</label
           >
         </div>
       </section>
@@ -420,7 +486,14 @@
 
     <!-- Nextcloud -->
     <section class="card stack" aria-labelledby="nc-h">
-      <h2 id="nc-h">{t('settings-nc-title')}</h2>
+      <div class="row spread">
+        <h2 id="nc-h">{t('settings-nc-title')}</h2>
+        {#if report?.settings.some((x) => x.area === 'nextcloud' && x.own_choice)}
+          <button class="btn ghost small" onclick={() => useRecommendations('nextcloud')}
+            >{t('settings-use-recommendations')}</button
+          >
+        {/if}
+      </div>
       <div class="grid-2">
         <label class="field"
           >{t('settings-nc-region')}<input
@@ -428,7 +501,9 @@
             maxlength="2"
             bind:value={p.nextcloud.default_phone_region}
             placeholder="DE"
-          /><span class="hint">{t('settings-nc-region-hint')}</span></label
+          /><span class="hint">{t('settings-nc-region-hint')}</span>{@render meta(
+            'nextcloud.default_phone_region',
+          )}</label
         >
         <label class="field"
           >{t('settings-nc-window')}<input
@@ -436,50 +511,75 @@
             min="0"
             max="23"
             bind:value={p.nextcloud.maintenance_window_start}
-          /><span class="hint">{t('settings-nc-window-hint')}</span></label
+          /><span class="hint">{t('settings-nc-window-hint')}</span>{@render meta(
+            'nextcloud.maintenance_window_start',
+          )}</label
         >
         <label class="field"
           >{t('settings-nc-loglevel')}<select bind:value={p.nextcloud.loglevel}>
             {#each [0, 1, 2, 3, 4] as l (l)}<option value={l}>{t(`settings-loglevel-${l}`)}</option
               >{/each}
-          </select></label
+          </select>{@render meta('nextcloud.loglevel')}</label
         >
         <label class="field"
           >{t('settings-nc-rotate')}<input
             type="number"
             min="0"
             bind:value={p.nextcloud.log_rotate_size}
-          /><span class="hint">{t('settings-nc-rotate-hint')}</span></label
+          /><span class="hint">{t('settings-nc-rotate-hint')}</span>{@render meta(
+            'nextcloud.log_rotate_size',
+          )}</label
+        >
+        <label class="field"
+          >{t('settings-nc-log-timezone')}<input
+            type="text"
+            list="ncm-zones"
+            bind:value={p.nextcloud.log_timezone}
+            placeholder="UTC"
+          /><span class="hint">{t('settings-nc-log-timezone-hint')}</span>{@render meta(
+            'nextcloud.log_timezone',
+          )}</label
         >
         <label class="field"
           >{t('settings-nc-temp')}<input type="text" bind:value={p.paths.temp} /><span class="hint"
             >{t('settings-nc-temp-hint')}</span
-          ></label
+          >{@render meta('paths.temp')}</label
         >
         <label class="field"
           >{t('settings-nc-cache-path')}<input
             type="text"
             bind:value={p.nextcloud.cache_path}
-          /><span class="hint">{t('settings-nc-cache-path-hint')}</span></label
+          /><span class="hint">{t('settings-nc-cache-path-hint')}</span>{@render meta(
+            'nextcloud.cache_path',
+          )}</label
         >
         <label class="field"
           >{t('settings-nc-url')}<input
             type="text"
             bind:value={p.nextcloud.overwrite_cli_url}
             placeholder="https://cloud.example.com"
-          /><span class="hint">{t('settings-nc-url-hint')}</span></label
+          /><span class="hint">{t('settings-nc-url-hint')}</span>{@render meta(
+            'nextcloud.overwrite_cli_url',
+          )}</label
         >
         <label class="field"
           >{t('settings-nc-domains')}<textarea rows="3" bind:value={domains}></textarea><span
             class="hint">{t('settings-nc-domains-hint')}</span
-          ></label
+          >{@render meta('nextcloud.trusted_domains')}</label
         >
       </div>
     </section>
 
     <!-- Background jobs -->
     <section class="card stack" aria-labelledby="jobs-h">
-      <h2 id="jobs-h">{t('settings-jobs-title')}</h2>
+      <div class="row spread">
+        <h2 id="jobs-h">{t('settings-jobs-title')}</h2>
+        {#if report?.settings.some((x) => x.area === 'background_jobs' && x.own_choice)}
+          <button class="btn ghost small" onclick={() => useRecommendations('background_jobs')}
+            >{t('settings-use-recommendations')}</button
+          >
+        {/if}
+      </div>
       <fieldset class="stack">
         <legend class="visually-hidden">{t('settings-jobs-title')}</legend>
         {#each ['cron', 'webcron', 'ajax'] as mode (mode)}
@@ -497,6 +597,7 @@
           >
         {/each}
       </fieldset>
+      {@render meta('nextcloud.background_mode')}
       {#if p.nextcloud.background_mode === 'cron'}
         <label class="field narrow"
           >{t('settings-jobs-interval')}<input
@@ -504,7 +605,7 @@
             min="1"
             max="60"
             bind:value={p.cron.interval_minutes}
-          /></label
+          />{@render meta('cron.interval_minutes')}</label
         >
       {/if}
     </section>
@@ -529,13 +630,43 @@
         </ul>
       </div>
     {/if}
+    {#if message}<p class="notice good" role="status">{message}</p>{/if}
     {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
+    <datalist id="ncm-zones">
+      {#each zones as z (z)}<option value={z}></option>{/each}
+    </datalist>
     <div class="row">
-      <button class="btn primary" onclick={review}>{t('settings-review')}</button>
+      <button class="btn primary" onclick={() => save(true)}>{t('settings-save-apply')}</button>
+      <button class="btn" onclick={() => save(false)}>{t('settings-save')}</button>
       <button class="btn" onclick={reset}>{t('settings-reset')}</button>
     </div>
   {/if}
 </div>
+
+{#snippet meta(key: string)}
+  {@const x = byKey[key]}
+  {#if x}
+    <span class="meta small">
+      <span class="muted">{t('settings-now')}: <code>{shown(x.current)}</code></span>
+      {#if !x.applied}<span class="badge warning">{t('settings-pending')}</span>{/if}
+      {#if x.own_choice}
+        <span class="badge info">{t('settings-own-choice')}</span>
+        <span class="muted">{t('settings-recommended')}: <code>{shown(x.recommended)}</code></span>
+        <button
+          type="button"
+          class="btn ghost small"
+          onclick={(e) => {
+            e.preventDefault();
+            useRecommendation(key);
+          }}>{t('settings-use-recommendation')}</button
+        >
+      {/if}
+      {#if x.recommendation_changed}<span class="badge info"
+          >{t('settings-recommendation-changed')}</span
+        >{/if}
+    </span>
+  {/if}
+{/snippet}
 
 {#if plan}
   <PlanDialog findings={[]} profile={plan.profile} areas={plan.areas} onclose={closed} />
@@ -591,6 +722,16 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-items: center;
+    font-weight: 400;
+  }
+  .check .meta {
+    grid-column: 2;
   }
   .narrow {
     max-width: 240px;
