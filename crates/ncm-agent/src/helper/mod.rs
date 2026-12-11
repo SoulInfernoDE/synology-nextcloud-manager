@@ -364,17 +364,34 @@ fn web_station(call: WebStation, backup: &str) -> Result<Value, String> {
     }
 }
 
+/// Whether a folder may be given to `uid:gid`: root, the container accounts
+/// of the generated compose files, or DSM's `http` as `/etc/passwd` has it.
+fn folder_owner_allowed(uid: u32, gid: u32, http: Option<(u32, u32)>) -> bool {
+    use ncm_core::config::compose::{MARIADB_UID, REDIS_UID, WWW_DATA_UID};
+    uid == gid && ([0, WWW_DATA_UID, MARIADB_UID, REDIS_UID].contains(&uid) || http == Some((uid, gid)))
+}
+
+/// Creates a folder for `uid:gid` with `mode`. Owner, mode and ACL are only
+/// set on a folder this request created; an existing folder is accepted
+/// when it already belongs to `uid:gid` and left as it is, otherwise refused.
 fn ensure_folder(path: &str, uid: u32, gid: u32, mode: u32) -> Result<Value, String> {
+    if !folder_owner_allowed(uid, gid, sys::user("http")) || !protocol::FOLDER_MODES.contains(&mode) {
+        return Err("owner-refused".into());
+    }
     let real = files::resolve(Path::new(path)).map_err(|e| e.to_string())?;
     let s = real.to_string_lossy().into_owned();
-    if !ncm_core::validate::valid_volume_path(&s) || s.split('/').count() < 3 {
+    if !protocol::valid_folder_request(&s, uid, gid, mode) {
         return Err("path-refused".into());
     }
-    let existed = real.exists();
+    match std::fs::symlink_metadata(&real) {
+        Ok(meta) => return existing_folder(&s, &meta, uid, gid),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
     // A folder right below a volume becomes a shared folder, so Hyper Backup,
     // File Station and snapshots see it.
     let parts: Vec<&str> = s.split('/').filter(|p| !p.is_empty()).collect();
-    if !existed && parts.len() == 2 {
+    if parts.len() == 2 {
         let out =
             exec::Run::new("/usr/syno/sbin/synoshare", ["--add", parts[1], "Nextcloud (Manager for Nextcloud)", &s, "", "", "", "1", "0"])
                 .timeout(120)
@@ -382,24 +399,60 @@ fn ensure_folder(path: &str, uid: u32, gid: u32, mode: u32) -> Result<Value, Str
         if !out.ok() {
             return Err(format!("share-failed: {}", out.text()));
         }
+        if !real.exists() {
+            std::fs::create_dir(&real).map_err(|e| e.to_string())?;
+        }
+    } else {
+        if let Some(parent) = real.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        // Fails if something appeared in the meantime: only a new folder is ours.
+        std::fs::create_dir(&real).map_err(|e| format!("folder-exists: {e}"))?;
     }
-    std::fs::create_dir_all(&real).map_err(|e| e.to_string())?;
-    // Folders made below a share inherit an ACL; the containers need plain modes.
+    let dir = open_dir_nofollow(&real)?;
+    let before = rustix::fs::fstat(&dir).map_err(|e| e.to_string())?;
+    // Folders made below a share inherit an ACL; the containers need plain
+    // modes. Only this request's new folder (or new share) is touched.
     let _ = exec::Run::new("/usr/syno/bin/synoacltool", ["-del", &s]).timeout(30).run();
-    rustix::fs::chown(&real, Some(rustix::fs::Uid::from_raw(uid)), Some(rustix::fs::Gid::from_raw(gid))).map_err(|e| e.to_string())?;
-    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())?;
-    Ok(json!({ "path": s, "created": !existed }))
+    if !same_folder(&real, &before) {
+        return Err("folder-replaced".into());
+    }
+    rustix::fs::fchown(&dir, Some(rustix::fs::Uid::from_raw(uid)), Some(rustix::fs::Gid::from_raw(gid))).map_err(|e| e.to_string())?;
+    rustix::fs::fchmod(&dir, rustix::fs::Mode::from_raw_mode(mode)).map_err(|e| e.to_string())?;
+    Ok(json!({ "path": s, "created": true }))
+}
+
+/// An existing folder is fine only when it already has the wanted owner.
+fn existing_folder(path: &str, meta: &std::fs::Metadata, uid: u32, gid: u32) -> Result<Value, String> {
+    use std::os::unix::fs::MetadataExt;
+    if !meta.file_type().is_dir() {
+        return Err(format!("folder-not-directory: {path}"));
+    }
+    if (meta.uid(), meta.gid()) != (uid, gid) {
+        return Err(format!("folder-owner-mismatch: {path} belongs to {}:{}, expected {uid}:{gid}", meta.uid(), meta.gid()));
+    }
+    Ok(json!({ "path": path, "created": false }))
+}
+
+fn open_dir_nofollow(path: &Path) -> Result<rustix::fd::OwnedFd, String> {
+    use rustix::fs::{Mode, OFlags};
+    rustix::fs::open(path, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())
+        .map_err(|e| format!("folder-open: {e}"))
+}
+
+/// The path still names the folder that was opened (no link swapped in).
+fn same_folder(path: &Path, opened: &rustix::fs::Stat) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir() && m.dev() == opened.st_dev && m.ino() == opened.st_ino)
 }
 
 fn backup_config(instance: &ncm_core::protocol::InstanceRef, backup: &str) -> Result<Value, String> {
     if instance.kind != ncm_api::InstanceKind::Native {
         return Ok(json!({ "skipped": true }));
     }
-    let real = std::fs::canonicalize(&instance.path).map_err(|e| e.to_string())?;
-    if !ncm_core::validate::valid_volume_path(&real.to_string_lossy()) || !real.join("occ").is_file() {
-        return Err("path-refused".into());
-    }
-    files::backup_file(backup, &real.join("config/config.php"))?;
+    // The same checks as before `occ` runs: no links, config.php of `http`.
+    let (real, _) = observe::native_target(&instance.path).map_err(|e| format!("path-refused: {e}"))?;
+    files::backup_file(backup, &Path::new(&real).join("config/config.php"))?;
     Ok(json!({}))
 }
 
@@ -417,4 +470,61 @@ fn restore(backup: &str) -> Result<Value, String> {
         .then(|| exec::Run::new("/usr/syno/bin/synosystemctl", ["reload", "nginx"]).timeout(60).run());
     let _ = exec::Run::new("/usr/syno/bin/synosystemctl", ["reload", "pkg-apache24"]).timeout(60).run();
     Ok(json!({ "items": manifest.items.len(), "profiles": profiles.len() }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_owners_are_fixed() {
+        let http = Some((1023, 1023));
+        assert!(folder_owner_allowed(0, 0, http));
+        assert!(folder_owner_allowed(33, 33, http));
+        assert!(folder_owner_allowed(999, 999, http));
+        assert!(folder_owner_allowed(1023, 1023, http));
+        // http only as /etc/passwd has it
+        assert!(!folder_owner_allowed(1023, 1023, None));
+        assert!(!folder_owner_allowed(1024, 1024, http));
+        // the package's own account or a root group
+        assert!(!folder_owner_allowed(1026, 1026, http));
+        assert!(!folder_owner_allowed(1023, 0, http));
+    }
+
+    #[test]
+    fn existing_folders_are_never_changed() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let meta = std::fs::symlink_metadata(dir.path()).unwrap();
+        let path = dir.path().to_string_lossy().into_owned();
+        // Same owner: accepted as it is.
+        let ok = existing_folder(&path, &meta, meta.uid(), meta.gid()).unwrap();
+        assert_eq!(ok["created"], false);
+        // Another owner: refused with a clear code, nothing changes.
+        let err = existing_folder(&path, &meta, meta.uid() + 1, meta.gid() + 1).unwrap_err();
+        assert!(err.starts_with("folder-owner-mismatch: "), "{err}");
+        assert_eq!(std::fs::metadata(dir.path()).unwrap().uid(), meta.uid());
+        // A file or a link is no folder.
+        std::fs::write(dir.path().join("f"), "").unwrap();
+        std::os::unix::fs::symlink(dir.path(), dir.path().join("l")).unwrap();
+        for name in ["f", "l"] {
+            let m = std::fs::symlink_metadata(dir.path().join(name)).unwrap();
+            assert!(existing_folder(&path, &m, m.uid(), m.gid()).unwrap_err().starts_with("folder-not-directory"));
+        }
+    }
+
+    #[test]
+    fn opened_folders_are_checked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a");
+        std::fs::create_dir(&a).unwrap();
+        let fd = open_dir_nofollow(&a).unwrap();
+        let st = rustix::fs::fstat(&fd).unwrap();
+        assert!(same_folder(&a, &st));
+        // Swapped for a link to another folder after it was opened.
+        std::fs::remove_dir(&a).unwrap();
+        std::os::unix::fs::symlink(dir.path(), &a).unwrap();
+        assert!(!same_folder(&a, &st));
+        assert!(open_dir_nofollow(&a).is_err());
+    }
 }

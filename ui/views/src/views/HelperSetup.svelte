@@ -8,6 +8,8 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let done = $state(false);
+  /** Hash of an unsigned program the user was warned about. */
+  let unsigned = $state<string | null>(null);
   const helperState = $derived(s.info?.helper.state ?? 'missing');
   const can = $derived(!!s.api.transport.createHelperTask);
 
@@ -18,8 +20,15 @@
     error = null;
     try {
       const task = await s.api.helperTask();
+      // An unsigned program is trusted by its hash alone: warn first and
+      // go on only when the same program is confirmed a second time.
+      if (!task.signed && unsigned !== task.trusted_sha256) {
+        unsigned = task.trusted_sha256;
+        return;
+      }
       await s.api.transport.createHelperTask(task, password, otp || undefined);
       password = '';
+      unsigned = null;
       done = true;
       await s.load();
     } catch (err) {
@@ -61,10 +70,20 @@
           bind:value={otp}
         /></label
       >
+      {#if unsigned}<p class="notice bad unsigned" role="alert">
+          {t('helper-unsigned', { hash: unsigned })}
+        </p>{/if}
       {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
       <div>
-        <button class="btn primary" type="submit" disabled={busy || !password}
-          >{busy ? t('working') : t('action-setup-helper')}</button
+        <button
+          class="btn {unsigned ? 'danger' : 'primary'}"
+          type="submit"
+          disabled={busy || !password}
+          >{busy
+            ? t('working')
+            : unsigned
+              ? t('action-setup-helper-unsigned')
+              : t('action-setup-helper')}</button
         >
       </div>
     </form>
@@ -76,5 +95,8 @@
 <style>
   .helper {
     border-top: 4px solid var(--ncm-warn);
+  }
+  .unsigned {
+    overflow-wrap: anywhere;
   }
 </style>

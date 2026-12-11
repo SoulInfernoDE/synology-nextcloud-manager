@@ -297,6 +297,13 @@ pub fn valid_volume_path(path: &str) -> bool {
     re.is_match(path) && !path.split('/').any(|part| part == ".." || part == ".") && !path.contains("//") && !path.ends_with('/')
 }
 
+/// A volume path the root helper may create folders in: like
+/// [`valid_volume_path`], but no component may start with `@` (DSM's system
+/// folders such as `@appstore`, `@docker`) or `#` (`#recycle`, `#snapshot`).
+pub fn valid_managed_path(path: &str) -> bool {
+    valid_volume_path(path) && path.split('/').skip(2).all(|part| !part.starts_with(['@', '#']) && part != "." && part != "..")
+}
+
 /// `inner` is `outer` or below it.
 pub fn is_inside(inner: &str, outer: &str) -> bool {
     let outer = outer.trim_end_matches('/');
@@ -373,6 +380,20 @@ mod tests {
         assert!(!valid_volume_path("/volume1/web/"));
         assert!(!valid_volume_path("/volume1/a:b"));
         assert!(!valid_volume_path("/volume1/a\nb"));
+    }
+
+    #[test]
+    fn managed_paths_avoid_system_folders() {
+        assert!(valid_managed_path("/volume1/docker/nextcloud"));
+        assert!(valid_managed_path("/volume1/nc-data"));
+        assert!(valid_managed_path("/volume1/web/nc@home"));
+        assert!(!valid_managed_path("/volume1/@appstore/SomePackage"));
+        assert!(!valid_managed_path("/volume1/@docker"));
+        assert!(!valid_managed_path("/volume1/docker/@eaDir"));
+        assert!(!valid_managed_path("/volume1/#recycle/x"));
+        assert!(!valid_managed_path("/volume1/docker/../@appstore"));
+        assert!(!valid_managed_path("/volume1/docker/./x"));
+        assert!(!valid_managed_path("/etc/x"));
     }
 
     #[test]

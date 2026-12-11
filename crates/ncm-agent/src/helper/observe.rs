@@ -104,29 +104,110 @@ fn after_marker(text: &str) -> Option<Value> {
     serde_json::from_str(json.trim()).ok()
 }
 
-/// Owner of `config/config.php` (before the installation: of the `config`
-/// folder): `occ` runs as this account, never as root.
+/// Checks a native webroot (already resolved) before PHP runs in it and
+/// answers the account to run as: `http`, never root or another user.
+///
+/// Symbolic links are not followed: `config`, `config/config.php` and `occ`
+/// must be real entries. `config.php` (before the installation: the `config`
+/// folder) must belong to `http`; `occ` to root or `http` (Nextcloud's own
+/// layout or the hardened `root:http` one), so no other account can put code
+/// there that runs as `http`.
+pub fn check_webroot(real: &Path, http: (u32, u32)) -> Result<(u32, u32), String> {
+    if http.0 == 0 || http.1 == 0 {
+        return Err("owner-http".into());
+    }
+    let config = std::fs::symlink_metadata(real.join("config")).map_err(|_| "config-missing".to_string())?;
+    if !config.file_type().is_dir() {
+        return Err("config-not-folder".into());
+    }
+    let owner = match std::fs::symlink_metadata(real.join("config/config.php")) {
+        Ok(m) if m.file_type().is_file() => m.uid(),
+        Ok(_) => return Err("config-not-file".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => config.uid(),
+        Err(e) => return Err(format!("config: {e}")),
+    };
+    if owner != http.0 {
+        return Err("owner-not-http".into());
+    }
+    let occ = std::fs::symlink_metadata(real.join("occ")).map_err(|_| "occ-missing".to_string())?;
+    if !occ.file_type().is_file() || !(occ.uid() == 0 || occ.uid() == http.0) {
+        return Err("occ-owner".into());
+    }
+    Ok(http)
+}
+
+/// The resolved webroot of a native installation and the account `occ`
+/// runs as (see [`check_webroot`]).
+pub fn native_target(webroot: &str) -> Result<(String, (u32, u32)), String> {
+    let real = std::fs::canonicalize(webroot).map_err(|e| format!("webroot: {e}"))?;
+    let real_s = real.to_string_lossy().into_owned();
+    if !ncm_core::validate::valid_volume_path(&real_s) {
+        return Err("path-refused".into());
+    }
+    let http = sys::user("http").ok_or("no-http-user")?;
+    let owner = check_webroot(&real, http)?;
+    Ok((real_s, owner))
+}
+
+/// Account to run PHP as in a native installation (always `http`), if the
+/// webroot passes [`check_webroot`].
 pub fn owner(webroot: &str) -> Option<(u32, u32)> {
-    let meta =
-        std::fs::metadata(format!("{webroot}/config/config.php")).or_else(|_| std::fs::metadata(format!("{webroot}/config"))).ok()?;
-    (meta.uid() != 0).then_some((meta.uid(), meta.gid()))
+    native_target(webroot).ok().map(|(_, o)| o)
+}
+
+/// A container instance names a container that belongs to its folder: the
+/// compose project folder or the folder mounted as `/var/www/html`. So the
+/// agent cannot point `docker exec` at any other container.
+pub fn check_container(i: &InstanceRef) -> Result<(), String> {
+    if !ncm_core::protocol::valid_container(&i.container) {
+        return Err("container-refused".into());
+    }
+    let out = Run::new("/usr/local/bin/docker", ["inspect", "--type", "container", &i.container]).timeout(30).run();
+    let c = serde_json::from_str::<Value>(&out.stdout).ok().and_then(|v| v.get(0).cloned()).ok_or("container-missing")?;
+    if container_belongs(&c, &i.path) { Ok(()) } else { Err("container-refused".into()) }
+}
+
+/// Whether `docker inspect` output `c` shows a container of `path`.
+pub fn container_belongs(c: &Value, path: &str) -> bool {
+    let same = |p: &str| {
+        p == path || {
+            let a = std::fs::canonicalize(p).ok();
+            a.is_some() && a == std::fs::canonicalize(path).ok()
+        }
+    };
+    let working_dir = c.pointer("/Config/Labels/com.docker.compose.project.working_dir").and_then(Value::as_str);
+    let html = c.get("Mounts").and_then(Value::as_array).and_then(|m| {
+        m.iter()
+            .find(|m| m.get("Destination").and_then(Value::as_str) == Some("/var/www/html"))
+            .and_then(|m| m.get("Source"))
+            .and_then(Value::as_str)
+    });
+    working_dir.is_some_and(same) || html.is_some_and(same)
+}
+
+fn refused(reason: String) -> super::exec::Output {
+    super::exec::Output { stderr: format!("owner: {reason}"), ..Default::default() }
 }
 
 /// Runs PHP code in the installation as its owner.
 pub fn php_code(i: &InstanceRef, code: &str, timeout: u64) -> super::exec::Output {
     match i.kind {
         InstanceKind::Native => {
-            let Some((uid, gid)) = owner(&i.path) else { return super::exec::Output { stderr: "owner".into(), ..Default::default() } };
+            let (root, (uid, gid)) = match native_target(&i.path) {
+                Ok(t) => t,
+                Err(e) => return refused(e),
+            };
             let bin = php::php_binary(&i.php);
-            Run::new(&bin, ["-d", "memory_limit=1G", "-d", "apc.enable_cli=1", "-r", code])
-                .cwd(&i.path)
-                .user(uid, gid)
+            Run::new(&bin, ["-d", "memory_limit=1G", "-d", "apc.enable_cli=1", "-r", code]).cwd(&root).user(uid, gid).timeout(timeout).run()
+        }
+        _ => {
+            if let Err(e) = check_container(i) {
+                return refused(e);
+            }
+            Run::new("/usr/local/bin/docker", ["exec", "-u", "www-data", "-w", "/var/www/html", &i.container, "php", "-r", code])
                 .timeout(timeout)
                 .run()
         }
-        _ => Run::new("/usr/local/bin/docker", ["exec", "-u", "www-data", "-w", "/var/www/html", &i.container, "php", "-r", code])
-            .timeout(timeout)
-            .run(),
     }
 }
 
@@ -134,20 +215,26 @@ pub fn php_code(i: &InstanceRef, code: &str, timeout: u64) -> super::exec::Outpu
 pub fn occ(i: &InstanceRef, args: &[String], timeout: u64) -> super::exec::Output {
     match i.kind {
         InstanceKind::Native => {
-            let Some((uid, gid)) = owner(&i.path) else { return super::exec::Output { stderr: "owner".into(), ..Default::default() } };
+            let (root, (uid, gid)) = match native_target(&i.path) {
+                Ok(t) => t,
+                Err(e) => return refused(e),
+            };
             let bin = php::php_binary(&i.php);
             let mut full = vec![
                 "-d".to_string(),
                 "memory_limit=1G".into(),
                 "-d".into(),
                 "apc.enable_cli=1".into(),
-                format!("{}/occ", i.path),
+                format!("{root}/occ"),
                 "--no-interaction".into(),
             ];
             full.extend(args.iter().cloned());
-            Run::new(&bin, full).cwd(&i.path).user(uid, gid).timeout(timeout).run()
+            Run::new(&bin, full).cwd(&root).user(uid, gid).timeout(timeout).run()
         }
         _ => {
+            if let Err(e) = check_container(i) {
+                return refused(e);
+            }
             let mut full = vec![
                 "exec".to_string(),
                 "-u".into(),
@@ -534,5 +621,81 @@ pub fn cron_info(task: &tasks::Task) -> CronTaskInfo {
         command: task.command.clone(),
         interval_minutes: task.interval_minutes,
         mail_on_error: task.mail_on_error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HTTP: (u32, u32) = (1023, 1023);
+
+    fn me() -> (u32, u32) {
+        (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw())
+    }
+
+    /// A webroot owned by the test's own account, which stands in for `http`.
+    fn webroot() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("occ"), "<?php").unwrap();
+        std::fs::create_dir(dir.path().join("config")).unwrap();
+        std::fs::write(dir.path().join("config/config.php"), "<?php $CONFIG = [];").unwrap();
+        dir
+    }
+
+    #[test]
+    fn webroot_of_http_is_accepted() {
+        let dir = webroot();
+        let me = me();
+        if me.0 == 0 {
+            return;
+        }
+        assert_eq!(check_webroot(dir.path(), me), Ok(me));
+        // Before the installation: the config folder decides.
+        std::fs::remove_file(dir.path().join("config/config.php")).unwrap();
+        assert_eq!(check_webroot(dir.path(), me), Ok(me));
+    }
+
+    #[test]
+    fn other_owners_and_links_are_refused() {
+        let dir = webroot();
+        let me = me();
+        if me.0 == 0 {
+            return;
+        }
+        // config.php of another account than http
+        assert_eq!(check_webroot(dir.path(), HTTP), Err("owner-not-http".into()));
+        // http must never be root
+        assert_eq!(check_webroot(dir.path(), (0, 0)), Err("owner-http".into()));
+        assert_eq!(check_webroot(dir.path(), (me.0, 0)), Err("owner-http".into()));
+        // config.php as a link to a file of another account
+        let other = tempfile::tempdir().unwrap();
+        std::fs::write(other.path().join("config.php"), "<?php").unwrap();
+        std::fs::remove_file(dir.path().join("config/config.php")).unwrap();
+        std::os::unix::fs::symlink(other.path().join("config.php"), dir.path().join("config/config.php")).unwrap();
+        assert_eq!(check_webroot(dir.path(), me), Err("config-not-file".into()));
+        // config folder as a link
+        std::fs::remove_dir_all(dir.path().join("config")).unwrap();
+        std::os::unix::fs::symlink(other.path(), dir.path().join("config")).unwrap();
+        assert_eq!(check_webroot(dir.path(), me), Err("config-not-folder".into()));
+        // occ as a link
+        std::fs::remove_file(dir.path().join("config")).unwrap();
+        std::fs::create_dir(dir.path().join("config")).unwrap();
+        assert_eq!(check_webroot(dir.path(), me), Ok(me));
+        std::fs::remove_file(dir.path().join("occ")).unwrap();
+        std::os::unix::fs::symlink(other.path().join("config.php"), dir.path().join("occ")).unwrap();
+        assert_eq!(check_webroot(dir.path(), me), Err("occ-owner".into()));
+    }
+
+    #[test]
+    fn containers_must_belong_to_the_instance() {
+        let c = serde_json::json!({
+            "Config": { "Labels": { "com.docker.compose.project.working_dir": "/volume1/docker/nc" } },
+            "Mounts": [ { "Source": "/volume1/docker/nc/html", "Destination": "/var/www/html" } ]
+        });
+        assert!(container_belongs(&c, "/volume1/docker/nc"));
+        assert!(container_belongs(&c, "/volume1/docker/nc/html"));
+        assert!(!container_belongs(&c, "/volume1/docker/other"));
+        assert!(!container_belongs(&serde_json::json!({ "Config": {} }), "/volume1/docker/nc"));
     }
 }

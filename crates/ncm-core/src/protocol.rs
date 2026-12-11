@@ -11,8 +11,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::compose::{MARIADB_UID, REDIS_UID, WWW_DATA_UID};
 use crate::config::nextcloud::ALLOWED_COMMANDS;
-use crate::validate::{is_inside, valid_volume_path};
+use crate::validate::{is_inside, valid_managed_path, valid_volume_path};
 
 /// Version of the protocol; the agent refuses a helper with another one.
 pub const VERSION: u32 = 1;
@@ -158,7 +159,10 @@ pub enum Request {
     RemoveEaDir {
         instance: InstanceRef,
     },
-    /// Create a folder (as shared folder below a volume if `share`).
+    /// Create a folder (as shared folder right below a volume). Only new
+    /// folders get owner and mode; an existing folder must already belong
+    /// to `uid:gid`. Owners and modes are limited to [`FOLDER_OWNERS`] and
+    /// [`FOLDER_MODES`].
     EnsureFolder {
         path: String,
         uid: u32,
@@ -269,6 +273,21 @@ pub enum Refused {
     Name(String),
 }
 
+/// uid of DSM's `http` account (and gid of its group).
+pub const DSM_HTTP_UID: u32 = 1023;
+
+/// Owners (uid, same gid) a folder made by [`Request::EnsureFolder`] may get:
+/// root, DSM's `http` and the accounts of the container images.
+pub const FOLDER_OWNERS: &[u32] = &[0, DSM_HTTP_UID, WWW_DATA_UID, MARIADB_UID, REDIS_UID];
+
+/// Modes a folder made by [`Request::EnsureFolder`] may get.
+pub const FOLDER_MODES: &[u32] = &[0o700, 0o750, 0o755];
+
+/// Whether [`Request::EnsureFolder`] may create `path` for `uid:gid` with `mode`.
+pub fn valid_folder_request(path: &str, uid: u32, gid: u32, mode: u32) -> bool {
+    valid_managed_path(path) && path.split('/').count() >= 3 && uid == gid && FOLDER_OWNERS.contains(&uid) && FOLDER_MODES.contains(&mode)
+}
+
 /// Folders below which project folders of the manager may live.
 pub fn valid_project(path: &str) -> bool {
     valid_volume_path(path) && path.split('/').count() >= 4
@@ -311,8 +330,8 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             Ok(())
         }
         Request::ReadFile { file } | Request::WriteFile { file, .. } => check_file(file),
-        Request::EnsureFolder { path, mode, .. } => {
-            if !valid_volume_path(path) || path.split('/').count() < 3 || *mode > 0o777 {
+        Request::EnsureFolder { path, uid, gid, mode } => {
+            if !valid_folder_request(path, *uid, *gid, *mode) {
                 return Err(Refused::Path(path.clone()));
             }
             Ok(())
@@ -531,6 +550,25 @@ mod tests {
         assert!(precheck(&Request::Compose { project: "/volume1".into(), action: ComposeAction::Up }).is_err());
         assert!(precheck(&Request::Compose { project: "/volume1/docker/nc".into(), action: ComposeAction::Up }).is_ok());
         assert!(precheck(&Request::EnsureSecret { name: "shadow".into() }).is_err());
+    }
+
+    #[test]
+    fn folders_only_for_fixed_owners_and_places() {
+        let ok = |path: &str, uid: u32, mode: u32| precheck(&Request::EnsureFolder { path: path.into(), uid, gid: uid, mode }).is_ok();
+        assert!(ok("/volume1/docker/nextcloud-db", 0, 0o755));
+        assert!(ok("/volume1/nextcloud-data", DSM_HTTP_UID, 0o750));
+        assert!(ok("/volume1/docker/nextcloud-db/mariadb", MARIADB_UID, 0o750));
+        assert!(ok("/volume1/docker/nc/html", WWW_DATA_UID, 0o750));
+        // DSM's system folders, the recycle bin, the volume itself
+        assert!(!ok("/volume1/@appstore/SomePackage", DSM_HTTP_UID, 0o755));
+        assert!(!ok("/volume1/@appconf/x", 0, 0o755));
+        assert!(!ok("/volume1/#recycle/x", 0, 0o755));
+        assert!(!ok("/volume1", 0, 0o755));
+        // Any other account (e.g. the package's own) or mode
+        assert!(!ok("/volume1/docker/x", 1026, 0o755));
+        assert!(!ok("/volume1/docker/x", 0, 0o777));
+        assert!(!ok("/volume1/docker/x", 0, 0o4755));
+        assert!(precheck(&Request::EnsureFolder { path: "/volume1/docker/x".into(), uid: 0, gid: 1026, mode: 0o755 }).is_err());
     }
 
     #[test]

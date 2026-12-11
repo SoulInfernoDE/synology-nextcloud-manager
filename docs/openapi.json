@@ -766,6 +766,10 @@
             "description": "The script DSM stores in the task; it only reads data of the package.",
             "type": "string"
           },
+          "signed": {
+            "description": "Whether the program carries a valid release signature. The task\nprefers the signature; approving an unsigned program by its hash\ntrusts whatever the package account put there, so the UI warns.",
+            "type": "boolean"
+          },
           "task_name": {
             "type": "string"
           },

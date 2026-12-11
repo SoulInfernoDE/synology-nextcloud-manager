@@ -265,8 +265,8 @@ impl Client {
             Auth::Device { id, signer } => {
                 let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                 let nonce = random_nonce();
-                let signed_path = path.split('?').next().unwrap_or(path);
-                let text = ncm_api::canonical_request(method, signed_path, time, &nonce, &hex::encode(Sha256::digest(&bytes)));
+                // Path with query, exactly as sent.
+                let text = ncm_api::canonical_request(method, path, time, &nonce, &hex::encode(Sha256::digest(&bytes)));
                 let signature = URL_SAFE_NO_PAD.encode(signer.sign(text.as_bytes())?);
                 req = req
                     .header(headers::DEVICE, id)

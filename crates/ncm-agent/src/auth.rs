@@ -311,6 +311,24 @@ mod tests {
         assert_eq!(verify_device(&device(&key, 10), &ok_req(&sig, now, nonce), now).unwrap_err(), AuthError::Expired);
     }
 
+    #[test]
+    fn signatures_cover_the_query() {
+        let key = test_key();
+        let store = device(&key, 2_000_000_000);
+        let now = 1_900_000_000;
+        let nonce = "abcdefghijklmnopq";
+        let path = "/api/v1/instances/x/adopt?template=lean";
+        let text = ncm_api::canonical_request("POST", path, now, nonce, &hex::encode(Sha256::digest(b"{}")));
+        let sig: Signature = key.sign(text.as_bytes());
+        let sig = URL_SAFE_NO_PAD.encode(sig.to_bytes());
+        let req = SignedRequest { device: "dev1", time: now, nonce, signature: &sig, method: "POST", path, body: b"{}" };
+        assert!(verify_device(&store, &req, now).is_ok());
+        for other in ["/api/v1/instances/x/adopt", "/api/v1/instances/x/adopt?template=many_users"] {
+            let changed = SignedRequest { path: other, ..req };
+            assert_eq!(verify_device(&store, &changed, now).unwrap_err(), AuthError::BadSignature, "{other}");
+        }
+    }
+
     fn test_key() -> SigningKey {
         use rand_core::RngCore;
         loop {
