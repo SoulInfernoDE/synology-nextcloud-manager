@@ -1,0 +1,142 @@
+<h1 align="center">Manager for Nextcloud für Synology DSM</h1>
+<p align="center">
+  <img src="assets/logo.svg" width="128" alt="Logo von Manager for Nextcloud: eine Wolke mit einem Zahnrad und einem Häkchen">
+</p>
+<p align="center">
+  <a href="README.md">English</a>
+</p>
+
+*Unabhängiges Projekt. Nicht verbunden mit der Synology Inc. oder der
+Nextcloud GmbH und nicht von ihnen unterstützt. „Nextcloud“ ist eine Marke der
+Nextcloud GmbH, „Synology“ und „DSM“ sind Marken der Synology Inc.*
+
+Ein Paket für Synology DSM 7.2 und neuer, das **Nextcloud einrichtet, betreibt
+und pflegt**, auch für Menschen, die keine Administratoren sind. Es prüft eine
+Installation, erklärt jeden Befund in einfachen Worten und behebt ihn mit
+einem Klick: mit einer Vorschau jeder Änderung, einer Sicherung davor und
+einer Schaltfläche zum Rückgängigmachen danach.
+
+> **Stand: Vorabversion 0.1.x.** Getestet auf einem virtuellen DSM 7.4 mit
+> frischen Installationen. Bitte legen Sie eine Sicherung an, bevor Sie den
+> Manager eine bestehende Installation ändern lassen.
+
+## Was er kann
+
+- **Installiert** Nextcloud mit einem Assistenten, entweder
+  - **mit Web Station** (empfohlen): Apache oder nginx mit PHP-FPM, dazu
+    MariaDB und Redis in Container Manager, nur über lokale Sockets verbunden,
+    oder
+  - **ganz in Container Manager** mit dem offiziellen Image.
+- **Übernimmt** eine bestehende Installation, so wie sie ist oder mit den
+  empfohlenen Werten.
+- **Übersicht mit Ampel** und Befundkarten in den Gruppen Leistung, Datenbank,
+  Sicherheit, Protokolle, Nach DSM-Updates und Experte.
+- **Behebt** Befunde mit einem Plan: Sie sehen für jede Datei und jede Einstellung
+  einen Vergleich (Diff). Der Manager legt eine Sicherung an und kann den
+  ganzen Plan später rückgängig machen.
+- **Aktualisiert** Nextcloud Hauptversion für Hauptversion, mit
+  Wartungsmodus, Datenbanksicherung, Anpassung der Rechte, Reparaturschritten
+  und Dateiprüfung.
+- **Abweichungsprüfung:** Nach einem Update von DSM oder einem PHP-Paket
+  bemerkt der Manager zurückgesetzte Einstellungen und bietet an, sie
+  wiederherzustellen.
+- **Diagnosebericht** mit unkenntlich gemachten Namen, Adressen und
+  Geheimnissen, bereit zum Anhängen an einen Forumsbeitrag.
+- **Apps für Desktop und Android** (Linux, Windows, macOS, Android), die sich
+  per QR-Code mit dem NAS koppeln und es aus der Ferne über den eigenen
+  HTTPS-Port von DSM nutzen.
+- **Einbettbar:** ein OpenAPI-3.1-Dokument, ein Rust-Client-Crate und ein
+  Paket mit Svelte-Komponenten, damit andere Apps dieselben Seiten zeigen
+  können.
+- Englisch und Deutsch; jeder Text kommt aus einem Sprachkatalog.
+
+## Bildschirmfotos
+
+| Übersicht | Befund mit Vorschau |
+|---|---|
+| ![Übersicht mit Ampel](docs/screenshots/de/overview.png) | ![Plan mit Vergleich](docs/screenshots/de/plan.png) |
+| **Installationsassistent** | **Rückgängig** |
+| ![Installationsassistent](docs/screenshots/de/install.png) | ![Änderungen und Rückgängig](docs/screenshots/de/backups.png) |
+
+## Voraussetzungen
+
+- Synology DSM 7.2 oder neuer auf x86_64, aarch64 (ARMv8) oder armv7.
+- Für den Weg mit Web Station: **Web Station**, ein Paket **PHP 8.3 oder 8.4**
+  und **Container Manager** (für MariaDB und Redis).
+- Für den Weg mit Containern: **Container Manager**.
+- Ein Hostname mit einem DNS-Eintrag, der auf das NAS zeigt, und ein
+  Zertifikat in DSM (zum Beispiel über die Let's-Encrypt-Funktion von DSM).
+
+## Installation
+
+1. Laden Sie `NCManager-<version>-<build>-noarch.spk` von den
+   [Releases](https://github.com/SoulInfernoDE/synology-nextcloud-manager/releases)
+   herunter. Wenn Sie möchten, prüfen Sie die Datei mit `SHA256SUMS.txt`
+   (siehe [Releases und Signaturen](docs/RELEASING.de.md#download-prüfen)).
+2. Öffnen Sie in DSM **Paket-Zentrum › Manuelle Installation** und wählen Sie
+   die Datei. DSM warnt, dass das Paket nicht von Synology signiert ist; bei
+   Paketen von Drittanbietern ist das normal.
+3. Öffnen Sie **Manager for Nextcloud** im Hauptmenü.
+4. Beim ersten Mal bittet der Manager Sie, **dem Manager Änderungen zu
+   erlauben**: DSM fragt einmal nach Ihrem Passwort und legt eine
+   Startaufgabe an, die einen kleinen Helfer als root startet. Der Helfer
+   nimmt nur Aufträge aus einer festen Liste an und prüft vor jedem Start die
+   Programmdatei des Pakets (Prüfsumme oder Release-Signatur).
+
+Der Manager läuft als eigener Paketbenutzer und nie als root. Nur Mitglieder
+der Gruppe `administrators` können ihn nutzen.
+
+## Apps
+
+Die Apps für Desktop und Android verbinden sich auf einem von zwei Wegen:
+
+- **Kopplung:** Öffnen Sie im DSM-Fenster *Geräte und Fernzugriff*, schalten
+  Sie den Fernzugriff ein und lassen Sie sich einen Kopplungscode zeigen.
+  Scannen Sie ihn mit dem Telefon oder geben Sie ihn am Computer ein. Die App
+  erzeugt auf dem Gerät einen Schlüssel (Android Keystore oder der
+  Schlüsselbund des Systems) und signiert damit jede Anfrage.
+- **DSM-Konto:** Melden Sie sich mit Ihrem DSM-Administratorkonto und dem
+  Code der 2-Faktor-Authentifizierung an.
+
+Beide Wege nutzen den HTTPS-Port von DSM und binden dessen Zertifikat fest
+(Pinning). Der Fernzugriff ist aus, bis Sie ihn einschalten, und gekoppelte
+Geräte verfallen, wenn sie nicht genutzt werden.
+
+## Dokumentation
+
+- [Architektur](docs/ARCHITECTURE.de.md)
+- [Sicherheit und Bedrohungsmodell](docs/SECURITY.de.md)
+- [Fehlerarten (FMEA)](docs/FMEA.de.md)
+- [Stolperfallen unter DSM](docs/PITFALLS.de.md)
+- [API und Einbettung](docs/API.de.md)
+- [Tests](docs/TESTING.de.md)
+- [Barrierefreiheit](docs/ACCESSIBILITY.de.md)
+- [Releases und Signaturen](docs/RELEASING.de.md)
+
+## Bauen
+
+Voraussetzungen: Rust (siehe `rust-toolchain.toml`), Node.js (siehe `.nvmrc`)
+und `rust-lld` für die statischen musl-Builds.
+
+```bash
+npm ci
+npm run build                               # web interface (ui/app)
+tools/build-binaries.sh target/spk-bin      # agent for x86_64, aarch64, armv7 (musl)
+packaging/build-spk.sh target/spk-bin dist  # dist/NCManager-<version>-<build>-noarch.spk
+```
+
+Die Apps werden mit Tauri 2 gebaut: `npm run app:build` für den Desktop und
+`npm run android:build` für Android. Die CI-Workflows in `.github/workflows`
+zeigen den vollständigen Aufbau.
+
+Tests:
+
+```bash
+cargo test --workspace
+npm run check
+node tools/check-i18n.mjs
+```
+
+## Lizenz
+
+GPL-3.0-or-later, siehe [LICENSE](LICENSE).

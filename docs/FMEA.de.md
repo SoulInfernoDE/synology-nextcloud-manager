@@ -1,0 +1,77 @@
+# Fehlermöglichkeits- und Einflussanalyse (FMEA)
+
+[English](FMEA.md)
+
+Skala 1–10 für **B**edeutung, **A**uftreten und **E**ntdeckung (10 = wird
+nicht entdeckt). RPZ (Risikoprioritätszahl) = B × A × E, bewertet nach den
+genannten Maßnahmen. Die Werte beschreiben ein typisches NAS mit DSM 7.2 und
+einer Nextcloud-Installation.
+
+## Installation
+
+| ID | Fehlerart | Folge | Ursache | Maßnahmen | B | A | E | RPZ |
+|---|---|---|---|---|---|---|---|---|
+| I1 | Download von Nextcloud beschädigt oder ausgetauscht | Fremder Code läuft als Webserver | Netzwerkfehler, Spiegelserver kompromittiert | SHA-256 aus der offiziellen Prüfsummendatei wird vor dem Entpacken geprüft; bei Abweichung stoppt der Auftrag | 9 | 2 | 2 | 36 |
+| I2 | Installation bricht mittendrin ab | Halb installierte Instanz, Ordner bleiben zurück | Netzwerk weg, Festplatte voll, Container-Pull schlägt fehl | Aufträge werden je Schritt gespeichert und können ab dem fehlgeschlagenen Schritt fortgesetzt werden; die Übersicht zeigt „nicht vollständig installiert“ | 5 | 4 | 2 | 40 |
+| I3 | Datenordner im Web-Root | Dateien über HTTP erreichbar | Benutzer wählt einen falschen Pfad | Die Prüfung lehnt Daten im Programmordner ab; die Webserver-Regeln sperren `data/` zusätzlich | 9 | 2 | 2 | 36 |
+| I4 | Datenordner nicht in einem freigegebenen Ordner | Hyper Backup sieht ihn nicht | Neuer Ordner direkt auf einem Volume | Ein neuer Ordner direkt auf einem Volume wird als freigegebener Ordner angelegt | 6 | 3 | 3 | 54 |
+| I5 | Fremdes Docker-Projekt geändert | Eine andere App geht kaputt | Gleiche Ordner- oder Containernamen | Markierungsdatei `.ncmanager-project`; Lösungen für Datenbank und Redis nur für markierte Projekte | 8 | 2 | 2 | 32 |
+| I6 | Administratorpasswort bleibt auf der Festplatte | Konto wird übernommen | In einem Auftrag zum Fortsetzen gespeichert | Installationsaufträge speichern das Passwort nie; der Docker-Weg behält das erste Passwort nur als Geheimnis, das nur root lesen kann | 8 | 1 | 3 | 24 |
+| I7 | Datenbankpasswort in der Prozessliste sichtbar | Lokale Benutzer könnten es lesen | `occ maintenance:install` erwartet es als Argument | Nur für die Sekunden der ersten Installation sichtbar; DSM hat standardmäßig keine nicht vertrauenswürdigen Shell-Benutzer. Bekannte Grenze | 6 | 2 | 6 | 72 |
+
+## Prüfungen und Lösungen
+
+| ID | Fehlerart | Folge | Ursache | Maßnahmen | B | A | E | RPZ |
+|---|---|---|---|---|---|---|---|---|
+| F1 | Webserver-Konfiguration lädt nach einer Änderung nicht | Nextcloud und andere Webdienste ausgefallen | Syntaxfehler, widersprüchliche Direktive | `httpd -t` / `nginx -t` vor dem Neuladen; ein fehlgeschlagener Test stellt die alte Datei wieder her | 9 | 2 | 1 | 18 |
+| F2 | Wert im PHP-Profil legt FPM lahm | Nextcloud antwortet mit 502 | Web Station schreibt Werte ohne Anführungszeichen (`&` in einem Wert) | Werte werden in Anführungszeichen gesetzt; eine FastCGI-Probe nach der Änderung; Rückgängig stellt das Profil wieder her | 8 | 2 | 2 | 32 |
+| F3 | Einstellung in config.php nach occ falsch | Fehlerseite von Nextcloud | Falscher Wert, Erweiterung fehlt im CLI-PHP | `BackupConfig` vor occ-Schritten; das CLI-PHP bekommt APCu und Redis vor den Cache-Einstellungen | 8 | 2 | 2 | 32 |
+| F4 | Rückgängig unvollständig | Alter Zustand lässt sich nicht wiederherstellen | Ein geänderter Bereich fehlt in der Sicherung | Jede Schrittart schreibt ihr Ziel zuerst in das Manifest; Tests decken Profil, ini, Webserver-Block, sysctl und config.php ab | 7 | 2 | 3 | 42 |
+| F5 | Plan auf ein inzwischen geändertes System angewendet | Lösung überschreibt neuere Änderungen von Hand | Zeit zwischen Vorschau und Anwenden | Pläne verfallen nach einer Stunde; Schritte ersetzen ganze verwaltete Blöcke oder einzelne Werte, Änderungen von Hand außerhalb davon bleiben also erhalten; Rückgängig stellt den Zustand vor dem Anwenden wieder her | 6 | 3 | 4 | 72 |
+| F6 | Falsche Instanz geändert | Eine andere Installation verändert | Mehrere Installationen auf einem NAS | Jede Anfrage trägt die Instanz-ID; Pfade kommen aus der gespeicherten Instanz, nicht vom Client | 8 | 1 | 2 | 16 |
+| F7 | Korrektur der Rechte sperrt Nextcloud aus | 403 oder Fehler beim Update | Falscher Eigentümer, falscher Modus | root:http mit 750/640, Daten gehören http; der Update-Ablauf lockert die Rechte für den Updater und zieht sie danach wieder an | 7 | 2 | 2 | 28 |
+| F8 | Empfehlungen zu groß für das NAS | Speicherknappheit, Auslagern | Vorlage berücksichtigt den Arbeitsspeicher nicht | Vorlagen richten sich nach dem eingebauten Arbeitsspeicher; die Prüfung begrenzt Worker und Caches | 6 | 3 | 3 | 54 |
+
+## Updates und Abweichungen
+
+| ID | Fehlerart | Folge | Ursache | Maßnahmen | B | A | E | RPZ |
+|---|---|---|---|---|---|---|---|---|
+| U1 | Update von Nextcloud schlägt fehl | Instanz bleibt im Wartungsmodus | Fehler im Updater, inkompatible App | Zuerst Datenbanksicherung, nur eine Hauptversion auf einmal, Befund zum Wartungsmodus mit Lösung | 8 | 3 | 2 | 48 |
+| U2 | PHP-Version zu alt für die nächste Hauptversion | Update legt die Seite lahm | Paket nicht aktualisiert | Hindernis wird vor dem Start des Updates gezeigt | 7 | 3 | 1 | 21 |
+| U3 | DSM-Update setzt PHP-Profil oder Webserver-Dateien zurück | Langsamere oder kaputte Seite | DSM schreibt seine Konfiguration neu | Abweichungsprüfung nach Zeitplan und nach dem Start; der Befund bietet an, die Werte erneut anzuwenden | 6 | 5 | 2 | 60 |
+| U4 | `@eaDir`-Ordner im Programmordner | Integritätsprüfung schlägt fehl | Indizierung durch DSM | Befund und Entfernen im Update-Ablauf | 4 | 6 | 2 | 48 |
+| U5 | Update des Managers ersetzt die Programmdatei des Helfers | Helfer läuft mit altem Code oder startet nicht | Paket-Update | Helfer beendet sich bei einer neuen Programmdatei; das Aufgabenskript nimmt signierte Releases automatisch an, andere Builds brauchen eine neue Freigabe | 5 | 4 | 2 | 40 |
+
+## Zugriff und Sicherheit
+
+| ID | Fehlerart | Folge | Ursache | Maßnahmen | B | A | E | RPZ |
+|---|---|---|---|---|---|---|---|---|
+| S1 | Nicht-Administrator nutzt den Manager | Änderungen durch Unbefugte | Sitzung eines normalen DSM-Benutzers | Das Gateway prüft bei jeder Anfrage die Gruppe `administrators` | 9 | 1 | 2 | 18 |
+| S2 | Seitenübergreifende Anfrage von einer anderen Seite | Änderung ohne Wissen des Benutzers | Browser sendet DSM-Cookies mit | Prüfung des Origin, eigener Client-Header, SynoToken, Passwortbestätigung für Änderungen | 9 | 1 | 2 | 18 |
+| S3 | Gestohlenes Telefon wird benutzt | Änderungen aus der Ferne | Gekoppeltes Gerät verloren | Geräteschlüssel im Android Keystore, Widerruf im DSM-Fenster, Ablauf bei Nichtnutzung, Passwortbestätigung für Änderungen | 8 | 2 | 3 | 48 |
+| S4 | Wiederholung einer signierten Anfrage | Änderung wird wiederholt | Mitgeschnittener Datenverkehr | Nonce-Zwischenspeicher, Zeitfenster ±300 s, TLS mit Zertifikats-Pinning | 7 | 1 | 2 | 14 |
+| S5 | Paketbenutzer kompromittiert | root-Zugriff | Fehler im Agenten | Der Helfer nimmt nur typisierte Anfragen mit geprüften Pfaden und Werten an; keine Shell, keine freien Befehle | 10 | 2 | 4 | 80 |
+| S6 | Geheimnisse in einem Diagnosebericht | Passwörter oder Adressen veröffentlicht | Benutzer veröffentlicht den Bericht | Geheimnisse, Benutzernamen, Hostnamen und private Adressen werden vor dem Kürzen unkenntlich gemacht; Canary-Tests | 8 | 2 | 3 | 48 |
+| S7 | Kopplungscode erraten | Fremdes Gerät gekoppelt | Kurzer Code | Einmalcode, 10 Minuten gültig, begrenzte Versuche, nur bei eingeschaltetem Fernzugriff | 8 | 1 | 2 | 16 |
+
+## Betrieb
+
+| ID | Fehlerart | Folge | Ursache | Maßnahmen | B | A | E | RPZ |
+|---|---|---|---|---|---|---|---|---|
+| O1 | Helfer läuft nach einem Neustart nicht | Manager kann nur Daten anzeigen | Aufgabe deaktiviert oder Programmdatei abgelehnt | Die Übersicht zeigt den Zustand des Helfers und wie man ihn repariert | 4 | 3 | 1 | 12 |
+| O2 | Agent stürzt ab | Fenster zeigt einen Fehler | Programmfehler | DSM startet den Paketdienst neu; der Zustand wird atomar geschrieben | 4 | 2 | 2 | 16 |
+| O3 | Zustandsdatei beschädigt | Einstellungen verloren | Stromausfall beim Schreiben | In eine temporäre Datei schreiben, fsync, umbenennen | 5 | 1 | 3 | 15 |
+| O4 | Paket entfernt | Nextcloud läuft ohne den Manager weiter | Deinstallation | `retire` entfernt die Startaufgabe und den Helfer; Nextcloud, seine Daten und seine Aufgabe für Hintergrundjobs bleiben, es läuft also weiter | 3 | 3 | 2 | 18 |
+
+## Größte verbleibende Risiken
+
+1. **S5 (80):** Der root-Helfer ist das größte Angriffsziel. Er wird klein und
+   typisiert gehalten, und seine Eingabeprüfungen sind durch Property-Tests
+   abgedeckt.
+2. **I7 (72):** Das Datenbankpasswort ist während der ersten Installation
+   kurz sichtbar.
+3. **F5 (72):** Eine Änderung von Hand in einem verwalteten Block zwischen
+   Vorschau und Anwenden wird überschrieben. Rückgängig bringt sie zurück.
+4. **U3 (60):** DSM-Updates verändern die Umgebung immer wieder; die
+   Abweichungsprüfung findet das, muss aber für neue DSM-Versionen aktuell
+   gehalten werden.

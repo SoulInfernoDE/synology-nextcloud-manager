@@ -1,0 +1,59 @@
+# Testing
+
+[Deutsch](TESTING.de.md)
+
+## Automatic tests
+
+```bash
+cargo test --workspace          # unit, property and contract tests
+cargo clippy --workspace --all-targets -- -D warnings
+cargo deny check                # advisories, licenses, sources
+npm run check                   # svelte-check without warnings
+npm audit
+npm run licenses                # licenses of the npm packages
+node tools/check-i18n.mjs       # catalogs complete and every key used exists
+```
+
+| Area | Where | What |
+|---|---|---|
+| Rules, plans, generators | `crates/ncm-core/src/**` | Unit tests for every finding, plan step and generated file (Apache, nginx, PHP, compose, cron, sysctl, occ) |
+| Property tests | `crates/ncm-core/tests/fuzz.rs` | Parsers never panic; masking hides mails, addresses and host names even after shortening; managed blocks are idempotent; the helper refuses paths outside volumes, occ commands outside the list and cron tasks that run anything but `cron.php`; generated nginx rules keep the deny rules |
+| Agent | `crates/ncm-agent/src/**` | Authentication, signatures, replay cache, rate limits, step-up, jobs, state files, OpenAPI document up to date |
+| API contract | `crates/ncm-mockdsm/tests/contract.rs` | The real agent against a mock NAS (helper and DSM password check simulated); every answer is validated against `docs/openapi.json` |
+| API fuzzing | `contract.rs::api_fuzzing` | 600 random requests (methods, paths, bodies, headers) against the gateway; no 5xx, every error is an `ApiError` |
+
+The contract tests cover sign-in rules (admin, non-admin, 2-step code,
+attempt limits), the gateway checks (origin, client header, open routes),
+the check → plan → apply → undo cycle, pairing and signed requests, and
+replayed or revoked devices.
+
+## End-to-end on a virtual DSM
+
+Every release is tested on a virtual DSM 7.4 (x86_64) with Web Station,
+PHP 8.4 and Container Manager. Scenarios:
+
+1. **Install the package** and allow the helper (password confirmation,
+   boot task). Install a newer signed build: the helper takes it without a
+   new approval.
+2. **Adopt an existing native installation** (Apache) with the recommended
+   values, apply all fixes, check the web server answers (`status.php` 200,
+   `config/` 404), then **undo** and compare.
+3. **Drift:** delete the CLI ini, the sysctl block and the Apache block as a
+   DSM update would; the drift check finds all three and the re-apply fixes
+   them.
+4. **New native installation with nginx:** wizard, download with checksum,
+   resume after a failed step. Afterwards `config/`, `lib/`, `3rdparty/`,
+   `occ`, `console.php`, `.htaccess`, `composer.json`, `build/`,
+   `templates/` and `data/` answer 404, WebDAV 401, the login page 200, and
+   all security headers plus HSTS are present.
+5. **New installation in Container Manager** behind DSM's reverse proxy:
+   status, login, WebDAV and `config/` as above.
+6. **Update** Nextcloud by one minor version with database dump; all steps
+   done, instance back out of maintenance mode.
+7. **Diagnostic report:** download through the DSM window, check that no
+   name, address, mail or secret of the test system is in it.
+8. **Remote access:** HTTPS with certificate pinning, DSM sign-in, step-up,
+   pairing, signed requests; a used pairing code and a revoked device are
+   refused.
+
+Test addresses use `example.test`; no real system is involved.

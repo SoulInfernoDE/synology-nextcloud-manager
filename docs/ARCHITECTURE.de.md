@@ -1,0 +1,143 @@
+# Architektur
+
+[English](ARCHITECTURE.md)
+
+## Bestandteile
+
+```
+ DSM window (Svelte)          Desktop / Android app (Tauri 2)
+        │  SynoToken                    │  signed requests (ECDSA P-256)
+        ▼                               ▼
+ /webman/3rdparty/NCManager/api.cgi  ◄──┘  (DSM's own HTTPS port)
+        │  ncmanager cgi: checks origin, client header, DSM session, admin group
+        ▼
+ agent.sock (0600, peer uid checked)
+        │
+ ncmanager serve  ── runs as package user NCManager
+   engine: check · plan · apply · undo · install · update · drift
+        │  typed line-JSON requests
+        ▼
+ /run/ncm-helper/helper.sock (0660 root:NCManager)
+        │
+ ncmanager helper ── runs as root, started by a DSM boot task
+   Web Station API · files · PHP profiles · Apache/nginx · Docker compose ·
+   occ · sysctl · scheduled tasks · backups
+```
+
+Eine statische Programmdatei (`ncmanager`, musl) übernimmt alle Rollen:
+`serve`, `cgi`, `helper`, `retire`, `task-script`, `openapi`, `call` und
+`version`. Das SPK enthält eine Programmdatei je Prozessorfamilie (x86_64,
+aarch64, armv7) und wählt beim Start die passende aus.
+
+### Crates und Pakete
+
+| Pfad | Zweck |
+|---|---|
+| `crates/ncm-api` | API-Typen (serde, utoipa), Header-Namen, das Signaturverfahren |
+| `crates/ncm-core` | Reine Logik ohne Ein- und Ausgabe: Regeln, Pläne, Konfigurationsgeneratoren, Prüfung von Eingaben, Unkenntlichmachen, Helfer-Protokoll |
+| `crates/ncm-agent` | Die Programmdatei: HTTP-Server, CGI-Gateway, Engine, Aufträge, root-Helfer |
+| `crates/ncm-client` | Rust-Client für andere Programme (Anmeldung, Kopplung, signierte Anfragen, Pinning) |
+| `crates/ncm-mockdsm` | Ein nachgebildetes NAS für Vertragstests |
+| `crates/ncm-app` | Tauri-2-App für Desktop und Android |
+| `crates/tauri-plugin-ncm-keystore` | Schlüssel im Android Keystore für die App |
+| `ui/views` | `@ncmanager/views`: alle Seiten als Svelte-5-Komponenten |
+| `ui/app` | Der App-Rahmen für das DSM-Fenster und die Tauri-App |
+| `locales/<lang>/manager.ftl` | Fluent-Kataloge, Englisch ist Basis und Rückfallsprache |
+| `packaging/synology` | SPK-Steuerdateien, Skripte, Einbindung in DSM |
+
+## Anfragen
+
+**DSM-Fenster.** Der Browser sendet das SynoToken und `x-ncm-client:
+dsm-window`. `api.cgi` startet `ncmanager cgi`. Dieses
+
+1. lehnt Anfragen ab, deren `Origin` nicht zum DSM-Host passt,
+2. fragt `authenticate.cgi` von DSM, wer angemeldet ist,
+3. prüft, ob der Benutzer in `administrators` ist,
+4. leitet die Anfrage mit Gateway-Headern an `agent.sock` weiter
+   (`x-ncm-gw-user`, `-admin`, `-remote`, `-lang`, `-url`).
+
+Das CGI antwortet immer mit HTTP 200; der echte Status steht in
+`x-ncm-status`, weil DSM die Fehlerseiten von Drittanbieter-CGIs ersetzt.
+
+**Apps.** Ein gekoppeltes Gerät signiert
+`NCM1\nMETHOD\npath\ntime\nnonce\nsha256(body)` mit seinem Schlüssel und sendet
+`x-ncm-device`, `-time`, `-nonce` und `-signature`. Der Agent prüft die
+Signatur, die Uhrzeit (±300 s) und einen Nonce-Zwischenspeicher gegen
+wiederholte Anfragen. Apps, die sich mit einem DSM-Konto anmelden, nutzen
+dasselbe Gateway wie das DSM-Fenster. Beide werden abgelehnt, solange der
+Fernzugriff aus ist.
+
+**Passwortbestätigung (Step-up).** Änderungen (Anwenden, Wiederherstellen,
+Installieren, Aktualisieren, Kopplung, Einstellungen) brauchen eine frische
+Passwortprüfung (5 Minuten) über die eigene Anmelde-API von DSM, begrenzt auf
+5 Versuche in 15 Minuten.
+
+## Pläne, Sicherungen und Rückgängig
+
+1. **Beobachten:** Der Helfer liest config.php über `occ`, das PHP-Profil, den
+   FPM-Pool (über eine FastCGI-Probe), das CLI-PHP, die Webserver-Blöcke, die
+   Docker-Container, sysctl und die Protokolle. Geheimnisse werden unkenntlich
+   gemacht, bevor sie den Helfer verlassen.
+2. **Prüfen:** `ncm_core::rules::check` macht aus der Beobachtung und dem
+   Profil (den Sollwerten) Befunde mit Schweregrad, Gruppe und Lösung.
+3. **Planen:** `ncm_core::plan` macht aus den gewählten Befunden Schritte.
+   Jeder Schritt ist eine typisierte Anfrage an den Helfer; der Plan zeigt
+   einen Vergleich (Diff) jeder Datei und jedes Werts.
+4. **Anwenden:** Der Agent führt den Plan als Auftrag aus. Vor der ersten
+   Änderung schreibt der Helfer eine Sicherungsliste (Manifest) mit
+   Dateien, PHP-Profilen und config.php. Webserver-Blöcke werden vor dem
+   Neuladen getestet (`httpd -t`, `nginx -t`); schlägt der Test fehl, kommt
+   die alte Datei zurück.
+5. **Rückgängig:** Eine Wiederherstellung legt jede Datei und jedes Profil
+   aus dem Manifest zurück.
+
+Aufträge werden auf der Festplatte gespeichert und können ab dem
+fehlgeschlagenen Schritt fortgesetzt werden.
+
+## Verwaltete Bereiche
+
+Der Manager schreibt nur in markierte Blöcke oder in seine eigenen Dateien:
+
+- Apache-`user.conf` des Web-Station-Dienstes, zwischen
+  `# BEGIN Manager for Nextcloud` und `# END …`,
+- nginx-`user.conf` des Dienstes (Sicherheitsregeln, FastCGI-Einstellungen),
+- das PHP-Profil in Web Station,
+- `zz-nextcloud-manager.ini` für das CLI-PHP,
+- einen sysctl-Block, geplante Aufgaben mit dem Namen der Instanz,
+- ein Docker-Compose-Projekt mit der Markierungsdatei `.ncmanager-project`.
+  Lösungen für Datenbank und Redis werden nur für Projekte mit dieser
+  Markierung angeboten.
+
+## root-Helfer
+
+Der Helfer wird von einer DSM-Startaufgabe gestartet (EventScheduler,
+Benutzer root). Das Aufgabenskript
+
+1. kopiert die Programmdatei des Pakets nach `/run/ncm-helper/ncm`,
+2. nimmt sie nur an, wenn ihr SHA-256 der freigegebenen Prüfsumme entspricht
+   oder wenn `openssl dgst -sha256 -verify` mit dem im Skript eingebauten
+   Release-Schlüssel gelingt,
+3. startet `ncm helper` und startet ihn neu, wenn er mit 75 endet (neue
+   Paketversion oder Bitte um Neustart).
+
+Die Aufgabe wird in der Browsersitzung des Administrators mit der
+Passwortbestätigung von DSM angelegt. Der Helfer nimmt nur die Anfragen aus
+`ncm_core::protocol::Request` an; `precheck` prüft Pfade, Namen und Werte,
+und der Helfer löst Pfade vor dem Schreiben noch einmal auf.
+
+## Geheimnisse
+
+Passwörter für Datenbank, Redis und SMTP liegen in
+`/usr/local/etc/ncmanager/secrets.json` (root, 0600). Pläne und Sicherungen
+enthalten Platzhalter `@@NCM_SECRET:<name>@@`; der Helfer setzt die Werte
+beim Schreiben ein und macht sie beim Lesen unkenntlich.
+
+## Daten auf dem NAS
+
+| Pfad | Inhalt |
+|---|---|
+| `/var/packages/NCManager/var/state.json` | Instanzen, Profile, Geräte, Einstellungen |
+| `/var/packages/NCManager/var/jobs/` | Aufträge |
+| `/var/packages/NCManager/var/audit.jsonl` | Prüfprotokoll (geht auch an syslog) |
+| `/usr/local/etc/ncmanager/` | Geheimnisse, Sicherungen (nur root) |
+| `/run/ncm-helper/` | Programmdatei und Socket des Helfers |

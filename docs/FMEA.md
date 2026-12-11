@@ -1,0 +1,74 @@
+# Failure mode and effects analysis (FMEA)
+
+[Deutsch](FMEA.de.md)
+
+Scale 1–10 for **S**everity, **O**ccurrence and **D**etection (10 = not
+detected). RPN = S × O × D, rated after the listed measures. Values describe
+a typical DSM 7.2 NAS with one Nextcloud installation.
+
+## Installation
+
+| ID | Failure mode | Effect | Cause | Measures | S | O | D | RPN |
+|---|---|---|---|---|---|---|---|---|
+| I1 | Download of Nextcloud is damaged or replaced | Foreign code runs as the web server | Network error, mirror compromised | SHA-256 from the official checksum file is checked before unpacking; mismatch stops the job | 9 | 2 | 2 | 36 |
+| I2 | Installation stops halfway | Half installed instance, folders left | Lost network, full disk, container pull fails | Jobs are stored per step and can be resumed from the failed step; the overview shows “not installed completely” | 5 | 4 | 2 | 40 |
+| I3 | Data folder inside the web root | Files reachable over HTTP | User chooses a wrong path | Validation refuses data inside the program folder; web server rules deny `data/` too | 9 | 2 | 2 | 36 |
+| I4 | Data folder not in a shared folder | Hyper Backup does not see it | New folder directly on a volume | A new folder directly on a volume becomes a shared folder | 6 | 3 | 3 | 54 |
+| I5 | Foreign Docker project changed | Another app breaks | Same folder or container names | Marker file `.ncmanager-project`; database and Redis fixes only for marked projects | 8 | 2 | 2 | 32 |
+| I6 | Admin password left on disk | Account taken over | Stored in a job for resume | Install jobs never store the password; the Docker way keeps the initial password only as a root-only secret | 8 | 1 | 3 | 24 |
+| I7 | Database password visible in the process list | Local users could read it | `occ maintenance:install` takes it as an argument | Visible only for the seconds of the first install; DSM has no untrusted shell users by default. Known limit | 6 | 2 | 6 | 72 |
+
+## Checks and fixes
+
+| ID | Failure mode | Effect | Cause | Measures | S | O | D | RPN |
+|---|---|---|---|---|---|---|---|---|
+| F1 | Web server config does not load after a change | Nextcloud and other web services down | Syntax error, conflicting directive | `httpd -t` / `nginx -t` before reload; failed test restores the old file | 9 | 2 | 1 | 18 |
+| F2 | PHP profile value breaks FPM | Nextcloud answers 502 | Web Station writes values unquoted (`&` in a value) | Values are quoted; a FastCGI probe after the change; undo restores the profile | 8 | 2 | 2 | 32 |
+| F3 | config.php setting wrong after occ | Nextcloud error page | Wrong value, extension missing in CLI PHP | `BackupConfig` before occ steps; CLI PHP gets APCu and Redis before the cache settings | 8 | 2 | 2 | 32 |
+| F4 | Undo incomplete | Old state cannot be restored | A changed area is not in the backup | Every step type writes its target into the manifest first; tests cover profile, ini, web server block, sysctl and config.php | 7 | 2 | 3 | 42 |
+| F5 | Plan applied to a changed system | Fix overwrites newer manual changes | Time between preview and apply | Plans expire after one hour; steps replace whole managed blocks or single values, so manual changes outside them stay; undo restores the state before apply | 6 | 3 | 4 | 72 |
+| F6 | Wrong instance changed | Another installation altered | Several installations on one NAS | Every request carries the instance id; paths come from the stored instance, not from the client | 8 | 1 | 2 | 16 |
+| F7 | Permission fix locks out Nextcloud | 403 or update failure | Wrong owner, wrong mode | root:http with 750/640, data owned by http; update flow loosens and tightens rights around the updater | 7 | 2 | 2 | 28 |
+| F8 | Recommendations too large for the NAS | Memory pressure, swapping | Template ignores RAM | Templates are sized by installed RAM; validation caps workers and caches | 6 | 3 | 3 | 54 |
+
+## Updates and drift
+
+| ID | Failure mode | Effect | Cause | Measures | S | O | D | RPN |
+|---|---|---|---|---|---|---|---|---|
+| U1 | Nextcloud update fails | Instance stays in maintenance mode | Updater error, app incompatibility | Database dump first, one major version at a time, maintenance mode finding with a fix | 8 | 3 | 2 | 48 |
+| U2 | PHP version too old for the next major | Update breaks the site | Package not updated | Blocker shown before the update starts | 7 | 3 | 1 | 21 |
+| U3 | DSM update resets PHP profile or web server files | Slower or broken site | DSM rewrites its config | Drift check on a schedule and after start; drift finding offers to re-apply | 6 | 5 | 2 | 60 |
+| U4 | `@eaDir` folders in the program folder | Integrity check fails | DSM indexing | Finding and removal in the update flow | 4 | 6 | 2 | 48 |
+| U5 | Manager update replaces the helper binary | Helper runs old code or does not start | Package update | Helper exits on a new binary; task script accepts signed releases automatically, other builds need a new approval | 5 | 4 | 2 | 40 |
+
+## Access and security
+
+| ID | Failure mode | Effect | Cause | Measures | S | O | D | RPN |
+|---|---|---|---|---|---|---|---|---|
+| S1 | Non-admin uses the manager | Changes by unauthorised users | Session of a normal DSM user | Gateway checks the `administrators` group on every request | 9 | 1 | 2 | 18 |
+| S2 | Cross-site request from another page | Change without the user knowing | Browser sends DSM cookies | Origin check, custom client header, SynoToken, step-up for changes | 9 | 1 | 2 | 18 |
+| S3 | Stolen phone used | Remote changes | Paired device lost | Device keys in the Android Keystore, revoke in the DSM window, expiry when unused, step-up for changes | 8 | 2 | 3 | 48 |
+| S4 | Replay of a signed request | Repeated change | Captured traffic | Nonce cache, ±300 s window, TLS with certificate pinning | 7 | 1 | 2 | 14 |
+| S5 | Compromised package user | Root access | Bug in the agent | Helper accepts only typed requests with checked paths and values; no shell, no free commands | 10 | 2 | 4 | 80 |
+| S6 | Secrets in a diagnostic report | Passwords or addresses published | User posts the report | Masking of secrets, user names, host names and private addresses before shortening; canary tests | 8 | 2 | 3 | 48 |
+| S7 | Pairing code guessed | Foreign device paired | Short code | One-time code, 10 minutes, attempt limit, only while remote access is on | 8 | 1 | 2 | 16 |
+
+## Operation
+
+| ID | Failure mode | Effect | Cause | Measures | S | O | D | RPN |
+|---|---|---|---|---|---|---|---|---|
+| O1 | Helper not running after reboot | Manager can only show data | Task disabled or binary rejected | Overview shows the helper state and how to repair it | 4 | 3 | 1 | 12 |
+| O2 | Agent crashes | Window shows an error | Bug | DSM restarts the package service; state is written atomically | 4 | 2 | 2 | 16 |
+| O3 | State file damaged | Settings lost | Power loss while writing | Write to a temporary file, fsync, rename | 5 | 1 | 3 | 15 |
+| O4 | Package removed | Nextcloud keeps running without the manager | Uninstall | `retire` removes the boot task and the helper; Nextcloud, its data and its background job task stay, so it keeps running | 3 | 3 | 2 | 18 |
+
+## Highest remaining risks
+
+1. **S5 (80):** the root helper is the biggest target. It is kept small and
+   typed, and its input checks are covered by property tests.
+2. **I7 (72):** the database password is briefly visible during the first
+   installation.
+3. **F5 (72):** a manual change made between preview and apply inside a
+   managed block is overwritten. Undo brings it back.
+4. **U3 (60):** DSM updates keep changing the environment; the drift check
+   finds this, but needs to be kept up to date with new DSM versions.

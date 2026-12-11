@@ -1,0 +1,116 @@
+# API and embedding
+
+[Deutsch](API.de.md)
+
+Other programs can use the manager in three ways: over the HTTP API, with the
+Rust client crate or by embedding the Svelte views.
+
+## HTTP API
+
+The API is described in [`openapi.json`](openapi.json) (OpenAPI 3.1). A test
+keeps the file in step with the code; the running agent serves the same
+document at `/api/v1/openapi.json`.
+
+Base URL on the NAS:
+
+```
+https://nas.example.com:5001/webman/3rdparty/NCManager/api.cgi/api/v1/…
+```
+
+Every request carries `x-ncm-client: dsm-window` (browser in DSM) or
+`x-ncm-client: app`. The gateway always answers HTTP 200 and sends the real
+status in `x-ncm-status`; errors are JSON:
+
+```json
+{ "code": "plan-expired", "message": "error-plan-expired" }
+```
+
+`message` is a key of the locale catalogs, so a client can show the error in
+its own language.
+
+### Signing in
+
+| Way | How |
+|---|---|
+| DSM window | DSM session cookie and `X-SYNO-TOKEN`; the user must be in `administrators` |
+| DSM account from an app | Sign in at DSM's `auth.cgi`, then send the session like the DSM window (needs remote access on) |
+| Paired device | Sign each request, see below (needs remote access on) |
+
+A paired device sends
+
+```
+x-ncm-device:    <device id>
+x-ncm-time:      <unix seconds>
+x-ncm-nonce:     <random, 16–64 characters of A–Z a–z 0–9 - _>
+x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
+```
+
+over the text `NCM1\n<METHOD>\n<path with query>\n<time>\n<nonce>\n<hex sha256 of the body>`
+(`ncm_api::canonical_request`).
+
+### Pairing
+
+1. An administrator calls `POST /api/v1/devices/pairing` (after step-up). The
+   answer holds a one-time code and a QR payload
+   `{"v":1,"url":…,"pin":…,"code":…}`; `pin` is the SHA-256 of DSM's
+   certificate (DER, hex).
+2. The device creates a P-256 key and calls `POST /api/v1/pair` with the code,
+   a name and its public key (SEC1 uncompressed, base64url).
+3. From then on it signs its requests.
+
+### Changes
+
+Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password
+(and 2-step code). Then:
+
+1. `POST /api/v1/instances/{id}/check` → findings
+2. `POST /api/v1/instances/{id}/plan` with `{"findings":["perf.php-memory",…]}`
+   (`["*"]` means every fixable finding) → plan with diff
+3. `POST /api/v1/instances/{id}/apply` with `{"plan":"<id>"}` → job
+4. `GET /api/v1/jobs/{id}` until it is done; `POST /api/v1/instances/{id}/restore`
+   undoes a plan.
+
+## Rust client
+
+`crates/ncm-client` wraps sign-in, pairing, signing, certificate pinning and
+the calls above.
+
+```rust
+use std::sync::Arc;
+use ncm_client::{Client, SoftwareKey};
+
+let key = Arc::new(SoftwareKey::generate());
+let (client, _answer) = Client::pair(&qr_payload, "My tool", key.clone()).await?;
+let saved = client.saved();             // store this and the key
+let client = Client::device(&saved, key)?;
+for instance in client.instances().await? {
+    println!("{} {}", instance.id, instance.name);
+}
+```
+
+Your own key store (hardware keys, keyring) implements the `Signer` trait.
+`examples/remote.rs` shows the whole flow against a NAS.
+
+## Svelte views
+
+`@ncmanager/views` holds every page as a Svelte 5 component without an app
+frame. Use the whole manager:
+
+```svelte
+<script lang="ts">
+  import { ManagerShell, DsmTransport } from '@ncmanager/views';
+  const transport = new DsmTransport('/webman/3rdparty/NCManager/api.cgi');
+</script>
+
+<ManagerShell {transport} language="de" />
+```
+
+or single views (`Overview`, `GroupPage`, `InstallWizard`, `UpdatePage`,
+`BackupsPage`, `DevicesPage`, …) inside your own frame with
+`provideState`. A `Transport` sends requests; the package ships
+`DsmTransport` for DSM and `DemoTransport` with sample data. The Tauri app
+brings its own transport that signs in Rust.
+
+Texts come from `locales/<lang>/manager.ftl`; the views load them through
+`i18n`. Colours follow the CSS variables in `styles.css` and the light and
+dark themes.

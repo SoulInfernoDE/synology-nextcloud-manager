@@ -1,0 +1,119 @@
+# API und Einbettung
+
+[English](API.md)
+
+Andere Programme können den Manager auf drei Arten nutzen: über die HTTP-API,
+mit dem Rust-Client-Crate oder indem sie die Svelte-Ansichten einbetten.
+
+## HTTP-API
+
+Die API ist in [`openapi.json`](openapi.json) beschrieben (OpenAPI 3.1). Ein
+Test hält die Datei mit dem Code im Einklang; der laufende Agent liefert
+dasselbe Dokument unter `/api/v1/openapi.json` aus.
+
+Basis-URL auf dem NAS:
+
+```
+https://nas.example.com:5001/webman/3rdparty/NCManager/api.cgi/api/v1/…
+```
+
+Jede Anfrage trägt `x-ncm-client: dsm-window` (Browser in DSM) oder
+`x-ncm-client: app`. Das Gateway antwortet immer mit HTTP 200 und sendet den
+echten Status in `x-ncm-status`; Fehler sind JSON:
+
+```json
+{ "code": "plan-expired", "message": "error-plan-expired" }
+```
+
+`message` ist ein Schlüssel aus den Sprachkatalogen; ein Client kann den
+Fehler also in seiner eigenen Sprache zeigen.
+
+### Anmelden
+
+| Weg | Wie |
+|---|---|
+| DSM-Fenster | Sitzungs-Cookie von DSM und `X-SYNO-TOKEN`; der Benutzer muss in `administrators` sein |
+| DSM-Konto aus einer App | Anmeldung bei `auth.cgi` von DSM, dann die Sitzung wie das DSM-Fenster senden (Fernzugriff muss an sein) |
+| Gekoppeltes Gerät | Jede Anfrage signieren, siehe unten (Fernzugriff muss an sein) |
+
+Ein gekoppeltes Gerät sendet
+
+```
+x-ncm-device:    <device id>
+x-ncm-time:      <unix seconds>
+x-ncm-nonce:     <random, 16–64 characters of A–Z a–z 0–9 - _>
+x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
+```
+
+über den Text `NCM1\n<METHOD>\n<path with query>\n<time>\n<nonce>\n<hex sha256 of the body>`
+(`ncm_api::canonical_request`).
+
+### Kopplung
+
+1. Ein Administrator ruft `POST /api/v1/devices/pairing` auf (nach der
+   Passwortbestätigung). Die Antwort enthält einen Einmalcode und einen
+   QR-Inhalt `{"v":1,"url":…,"pin":…,"code":…}`; `pin` ist der SHA-256 des
+   DSM-Zertifikats (DER, hex).
+2. Das Gerät erzeugt einen P-256-Schlüssel und ruft `POST /api/v1/pair` mit
+   dem Code, einem Namen und seinem öffentlichen Schlüssel auf (SEC1
+   unkomprimiert, base64url).
+3. Von da an signiert es seine Anfragen.
+
+### Änderungen
+
+Änderungen brauchen eine Passwortbestätigung (Step-up):
+`POST /api/v1/auth/step-up` mit dem DSM-Passwort (und dem Code der
+2-Faktor-Authentifizierung). Danach:
+
+1. `POST /api/v1/instances/{id}/check` → Befunde
+2. `POST /api/v1/instances/{id}/plan` mit `{"findings":["perf.php-memory",…]}`
+   (`["*"]` bedeutet jeden behebbaren Befund) → Plan mit Vergleich (Diff)
+3. `POST /api/v1/instances/{id}/apply` mit `{"plan":"<id>"}` → Auftrag
+4. `GET /api/v1/jobs/{id}`, bis er fertig ist; `POST /api/v1/instances/{id}/restore`
+   macht einen Plan rückgängig.
+
+## Rust-Client
+
+`crates/ncm-client` übernimmt Anmeldung, Kopplung, Signieren,
+Zertifikats-Pinning und die oben genannten Aufrufe.
+
+```rust
+use std::sync::Arc;
+use ncm_client::{Client, SoftwareKey};
+
+let key = Arc::new(SoftwareKey::generate());
+let (client, _answer) = Client::pair(&qr_payload, "My tool", key.clone()).await?;
+let saved = client.saved();             // store this and the key
+let client = Client::device(&saved, key)?;
+for instance in client.instances().await? {
+    println!("{} {}", instance.id, instance.name);
+}
+```
+
+Ein eigener Schlüsselspeicher (Hardwareschlüssel, Schlüsselbund)
+implementiert den Trait `Signer`. `examples/remote.rs` zeigt den ganzen Ablauf
+mit einem NAS.
+
+## Svelte-Ansichten
+
+`@ncmanager/views` enthält jede Seite als Svelte-5-Komponente ohne
+App-Rahmen. So nutzen Sie den ganzen Manager:
+
+```svelte
+<script lang="ts">
+  import { ManagerShell, DsmTransport } from '@ncmanager/views';
+  const transport = new DsmTransport('/webman/3rdparty/NCManager/api.cgi');
+</script>
+
+<ManagerShell {transport} language="de" />
+```
+
+Oder Sie nutzen einzelne Ansichten (`Overview`, `GroupPage`, `InstallWizard`,
+`UpdatePage`, `BackupsPage`, `DevicesPage`, …) in Ihrem eigenen Rahmen mit
+`provideState`. Ein `Transport` sendet die Anfragen; das Paket bringt
+`DsmTransport` für DSM und `DemoTransport` mit Beispieldaten mit. Die
+Tauri-App hat einen eigenen Transport, der in Rust signiert.
+
+Die Texte kommen aus `locales/<lang>/manager.ftl`; die Ansichten laden sie
+über `i18n`. Die Farben folgen den CSS-Variablen in `styles.css` und dem
+hellen und dunklen Design.

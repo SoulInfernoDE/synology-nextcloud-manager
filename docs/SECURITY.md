@@ -1,0 +1,81 @@
+# Security and threat model
+
+[Deutsch](SECURITY.de.md)
+
+Report vulnerabilities privately through GitHub's *Report a vulnerability*
+button on the repository's Security tab, not in public issues.
+
+## Assets
+
+- Root access to the NAS (the helper runs as root).
+- The Nextcloud installation, its data and its configuration.
+- Secrets: database, Redis and SMTP passwords, Nextcloud's `secret` and
+  `passwordsalt`, device keys, the release signing key.
+- The availability of the web server, which often serves other sites too.
+
+## Trust boundaries
+
+| Boundary | Who is on the other side | Control |
+|---|---|---|
+| Browser → `api.cgi` | Any page the admin visits | Origin check, `x-ncm-client` header, SynoToken, DSM session, `administrators` group |
+| App → `api.cgi` | Network, lost devices | TLS with certificate pin, ECDSA P-256 signature over method, path with query, time, nonce and body, ±300 s, nonce cache, device expiry, remote access off by default |
+| Caller → change | A signed-in admin or device | Step-up: DSM password (and 2-step code) at most 5 minutes old, 5 attempts per 15 minutes, for every change |
+| Agent → helper | The package user `NCManager` | Socket 0660 root:NCManager with peer check; typed requests only; paths, users, modes and every written file checked by the helper itself |
+| Helper → files and programs | Users who can write into the web root (`http`) | No symlinks followed, files opened relative to directory handles, temp files created exclusively, ownership set on open files |
+| Package update → helper | Whoever can replace the package binary | Boot task accepts the binary only by the approved hash or a release signature, never an older signed version |
+| Nextcloud → web | Internet | Web server rules deny `config/`, `data/`, `lib/`, `3rdparty/`, dot files and every PHP file but the entry points |
+
+## Threats and measures (STRIDE)
+
+| Threat | Example | Measure |
+|---|---|---|
+| Spoofing | Another page calls the API with the admin's cookies | Origin and custom header checks; the DSM session is confirmed by DSM itself |
+| Spoofing | A captured request is sent again | Nonce cache and time window |
+| Tampering | The agent asks the helper to write a web server directive that runs a program as root | The helper checks every file against an allowlist of directives and keys per file type, before writing |
+| Tampering | A PHP ini value loads code into a root process | PHP checks run as `http`; ini keys that load code or files are refused |
+| Tampering | A symlink in the web root redirects a root chown | Directory-handle walk without following links |
+| Tampering | A downgrade to an older signed build | Version floor in the boot task |
+| Repudiation | Who changed what | Audit log with user or device, also sent to syslog |
+| Information disclosure | Secrets in plans, errors, reports or `occ` output | Placeholders in plans and backups; the helper replaces every stored secret in any output; `occ` calls that print secrets are refused; reports masked before shortening |
+| Information disclosure | Secrets on the command line | Values are passed through stdin or the environment; one exception during the first install (see below) |
+| Denial of service | A broken config stops the web server | `httpd -t` / `nginx -t` before reload, automatic roll-back, undo |
+| Denial of service | Request floods | Rate limit 20/s (burst 60), body size limit |
+| Elevation of privilege | Compromised agent becomes root | Typed protocol without shell or free commands; checked paths, uids and modes; content allowlists |
+
+## Security review of 0.1.0
+
+The API, the root helper and the web server rules were reviewed before the
+first release. The review found that the helper checked where it wrote, but
+not enough what it wrote, so a compromised package user could have become
+root in several ways, and one way (a PHP ini value) was reachable through the
+API without a fresh password check. All findings were fixed before the
+release:
+
+| Finding | Fix |
+|---|---|
+| PHP CLI check ran as root with user-controlled ini values | Runs as `http`; dangerous ini keys refused; every change needs step-up |
+| File contents (compose, sysctl, Apache, nginx, MariaDB, Redis) not validated | Allowlists per file type in the helper |
+| Folder creation could take over existing system folders | Create-only, no `@` folders, fixed owners and modes |
+| Atomic writes followed symlinks | Exclusive temp files, ownership set on the open file |
+| Permission walk followed swapped directories | Walk with directory handles |
+| Instance paths could select another user for `occ` | Owner checked without following links, must be `http` |
+| Secrets could return in error messages or `occ` output | Central replacement of stored secrets, `occ` argument checks |
+| Redis and SMTP passwords on the command line | Passed through stdin |
+| Older signed builds accepted | Version floor |
+| Query string not signed, some settings without step-up | Fixed |
+
+## Known limits
+
+- During the first installation the database password is passed to
+  `occ maintenance:install` on the command line for a few seconds.
+- The helper trusts DSM's own tools (`synowebapi`, `synoshare`,
+  `synosystemctl`, Docker). A compromised DSM is out of scope.
+- A DSM administrator can always become root on the NAS; the manager does not
+  try to limit administrators, it limits what a stolen device or a bug in the
+  unprivileged agent can do.
+
+## Checks in every build
+
+`cargo deny check` (advisories, licenses, sources), `npm audit`, property
+tests of the helper's input checks, API fuzzing against the OpenAPI document,
+and `clippy -D warnings`.

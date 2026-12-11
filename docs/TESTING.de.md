@@ -1,0 +1,64 @@
+# Tests
+
+[English](TESTING.md)
+
+## Automatische Tests
+
+```bash
+cargo test --workspace          # unit, property and contract tests
+cargo clippy --workspace --all-targets -- -D warnings
+cargo deny check                # advisories, licenses, sources
+npm run check                   # svelte-check without warnings
+npm audit
+npm run licenses                # licenses of the npm packages
+node tools/check-i18n.mjs       # catalogs complete and every key used exists
+```
+
+| Bereich | Wo | Was |
+|---|---|---|
+| Regeln, Pläne, Generatoren | `crates/ncm-core/src/**` | Unit-Tests für jeden Befund, jeden Planschritt und jede erzeugte Datei (Apache, nginx, PHP, compose, cron, sysctl, occ) |
+| Property-Tests | `crates/ncm-core/tests/fuzz.rs` | Parser stürzen nie ab (kein Panic); das Unkenntlichmachen verbirgt Mailadressen, Adressen und Hostnamen auch nach dem Kürzen; verwaltete Blöcke sind idempotent; der Helfer lehnt Pfade außerhalb der Volumes ab, ebenso occ-Befehle außerhalb der Liste und Cron-Aufgaben, die etwas anderes als `cron.php` starten; erzeugte nginx-Regeln behalten die Sperrregeln |
+| Agent | `crates/ncm-agent/src/**` | Authentifizierung, Signaturen, Zwischenspeicher gegen Wiederholungen, Ratenbegrenzung, Passwortbestätigung, Aufträge, Zustandsdateien, aktuelles OpenAPI-Dokument |
+| API-Vertrag | `crates/ncm-mockdsm/tests/contract.rs` | Der echte Agent gegen ein nachgebildetes NAS (Helfer und DSM-Passwortprüfung simuliert); jede Antwort wird gegen `docs/openapi.json` geprüft |
+| API-Fuzzing | `contract.rs::api_fuzzing` | 600 zufällige Anfragen (Methoden, Pfade, Inhalte, Header) gegen das Gateway; kein 5xx, jeder Fehler ist ein `ApiError` |
+
+Die Vertragstests decken die Anmelderegeln ab (Administrator,
+Nicht-Administrator, Code der 2-Faktor-Authentifizierung, begrenzte
+Versuche), dazu die Prüfungen im Gateway (Origin, Client-Header, offene
+Routen), den Ablauf Prüfen → Planen → Anwenden → Rückgängig, die Kopplung und
+signierte Anfragen sowie wiederholte Anfragen und widerrufene Geräte.
+
+## Ende-zu-Ende-Tests auf einem virtuellen DSM
+
+Jedes Release wird auf einem virtuellen DSM 7.4 (x86_64) mit Web Station,
+PHP 8.4 und Container Manager getestet. Szenarien:
+
+1. **Paket installieren** und den Helfer erlauben (Passwortbestätigung,
+   Startaufgabe). Einen neueren signierten Build installieren: Der Helfer
+   nimmt ihn ohne neue Freigabe an.
+2. **Eine bestehende native Installation übernehmen** (Apache), mit den
+   empfohlenen Werten, alle Lösungen anwenden, die Antworten des Webservers
+   prüfen (`status.php` 200, `config/` 404), dann **rückgängig machen** und
+   vergleichen.
+3. **Abweichungen:** Die CLI-ini, den sysctl-Block und den Apache-Block
+   löschen, wie es ein DSM-Update tun würde; die Abweichungsprüfung findet
+   alle drei, und das erneute Anwenden behebt sie.
+4. **Neue native Installation mit nginx:** Assistent, Download mit
+   Prüfsumme, Fortsetzen nach einem fehlgeschlagenen Schritt. Danach
+   antworten `config/`, `lib/`, `3rdparty/`, `occ`, `console.php`,
+   `.htaccess`, `composer.json`, `build/`, `templates/` und `data/` mit 404,
+   WebDAV mit 401, die Anmeldeseite mit 200, und alle Sicherheits-Header
+   sowie HSTS sind vorhanden.
+5. **Neue Installation in Container Manager** hinter dem Reverse Proxy von
+   DSM: Status, Anmeldung, WebDAV und `config/` wie oben.
+6. **Nextcloud** um eine Nebenversion **aktualisieren**, mit
+   Datenbanksicherung; alle Schritte erledigt, Instanz wieder aus dem
+   Wartungsmodus.
+7. **Diagnosebericht:** über das DSM-Fenster herunterladen und prüfen, dass
+   kein Name, keine Adresse, keine Mailadresse und kein Geheimnis des
+   Testsystems darin steht.
+8. **Fernzugriff:** HTTPS mit Zertifikats-Pinning, DSM-Anmeldung,
+   Passwortbestätigung, Kopplung, signierte Anfragen; ein schon benutzter
+   Kopplungscode und ein widerrufenes Gerät werden abgelehnt.
+
+Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

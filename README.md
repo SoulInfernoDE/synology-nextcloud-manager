@@ -1,0 +1,131 @@
+<h1 align="center">Manager for Nextcloud on Synology DSM</h1>
+<p align="center">
+  <img src="assets/logo.svg" width="128" alt="Manager for Nextcloud logo: a cloud with a gear and a check mark">
+</p>
+<p align="center">
+  <a href="README.de.md">Deutsch</a>
+</p>
+
+*Independent project. Not affiliated with or endorsed by Synology Inc. or
+Nextcloud GmbH. “Nextcloud” is a trademark of Nextcloud GmbH, “Synology” and
+“DSM” are trademarks of Synology Inc.*
+
+A package for Synology DSM 7.2 and newer that **sets up, runs and maintains
+Nextcloud** for people who are not administrators. It checks an installation,
+explains every finding in plain words and fixes it with one click: with a
+preview of every change, a backup before it and an undo button after it.
+
+> **Status: 0.1.x pre-release.** Tested on a virtual DSM 7.4 with fresh
+> installations. Please make a backup before you let it change an existing
+> installation.
+
+## What it does
+
+- **Install** Nextcloud in a wizard, either
+  - **with Web Station** (recommended): Apache or nginx with PHP-FPM, MariaDB
+    and Redis in Container Manager, connected through local sockets only, or
+  - **fully in Container Manager** with the official image.
+- **Adopt** an existing installation, as it is or with the recommended values.
+- **Overview with a traffic light** and finding cards in the groups
+  Performance, Database, Security, Logs, After DSM updates and Expert.
+- **Fix** with a plan: you see a diff of every file and setting, the manager
+  keeps a backup and can undo the whole plan later.
+- **Update** Nextcloud one major version at a time with maintenance mode,
+  database dump, permission handling, repair steps and a file check.
+- **Drift check:** after a DSM or PHP package update it notices settings that
+  were reset and offers to put them back.
+- **Diagnostic report** with masked names, addresses and secrets, ready to
+  attach to a forum post.
+- **Desktop and Android apps** (Linux, Windows, macOS, Android) that pair with
+  the NAS by QR code and use it remotely through DSM's own HTTPS port.
+- **Embeddable:** OpenAPI 3.1 document, a Rust client crate and a Svelte
+  component package, so other apps can show the same pages.
+- English and German; every text comes from a locale catalog.
+
+## Screenshots
+
+| Overview | Finding with preview |
+|---|---|
+| ![Overview with traffic light](docs/screenshots/en/overview.png) | ![Plan with diff](docs/screenshots/en/plan.png) |
+| **Installation wizard** | **Undo** |
+| ![Installation wizard](docs/screenshots/en/install.png) | ![Changes and undo](docs/screenshots/en/backups.png) |
+
+## Requirements
+
+- Synology DSM 7.2 or newer on x86_64, aarch64 (ARMv8) or armv7.
+- For the Web Station way: **Web Station**, a **PHP 8.3 or 8.4** package and
+  **Container Manager** (for MariaDB and Redis).
+- For the container way: **Container Manager**.
+- A host name with a DNS entry pointing to the NAS and a certificate in DSM
+  (for example from DSM's Let's Encrypt function).
+
+## Installation
+
+1. Download `NCManager-<version>-<build>-noarch.spk` from the
+   [releases](https://github.com/SoulInfernoDE/synology-nextcloud-manager/releases).
+   Check it against `SHA256SUMS.txt` if you like (see [Releases and
+   signatures](docs/RELEASING.md#verifying-a-download)).
+2. In DSM open **Package Center › Manual Install** and choose the file. DSM
+   warns that the package is not signed by Synology; this is normal for
+   third-party packages.
+3. Open **Manager for Nextcloud** from the main menu.
+4. The first time, the manager asks you to **allow changes**: DSM asks for your
+   password once and creates a boot task that starts a small root helper. The
+   helper only accepts a fixed list of tasks and checks the package binary
+   (hash or release signature) before every start.
+
+The manager runs as its own package user and never as root. Only members of
+the `administrators` group can use it.
+
+## Apps
+
+The desktop and Android apps connect in one of two ways:
+
+- **Pairing:** in the DSM window open *Devices and remote access*, switch on
+  remote access and show a pairing code. Scan it with the phone or type it on
+  the computer. The app creates a key on the device (Android Keystore or the
+  system keyring) and signs every request with it.
+- **DSM account:** sign in with your DSM administrator account and
+  2-step code.
+
+Both use DSM's HTTPS port and pin its certificate. Remote access is off until
+you switch it on, and paired devices expire when unused.
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Security and threat model](docs/SECURITY.md)
+- [Failure modes (FMEA)](docs/FMEA.md)
+- [Pitfalls on DSM](docs/PITFALLS.md)
+- [API and embedding](docs/API.md)
+- [Testing](docs/TESTING.md)
+- [Accessibility](docs/ACCESSIBILITY.md)
+- [Releases and signatures](docs/RELEASING.md)
+
+## Building
+
+Requirements: Rust (see `rust-toolchain.toml`), Node.js (see `.nvmrc`) and
+`rust-lld` for the static musl builds.
+
+```bash
+npm ci
+npm run build                               # web interface (ui/app)
+tools/build-binaries.sh target/spk-bin      # agent for x86_64, aarch64, armv7 (musl)
+packaging/build-spk.sh target/spk-bin dist  # dist/NCManager-<version>-<build>-noarch.spk
+```
+
+The apps are built with Tauri 2: `npm run app:build` for the desktop and
+`npm run android:build` for Android. The CI workflows in `.github/workflows`
+show the full setup.
+
+Tests:
+
+```bash
+cargo test --workspace
+npm run check
+node tools/check-i18n.mjs
+```
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE).
