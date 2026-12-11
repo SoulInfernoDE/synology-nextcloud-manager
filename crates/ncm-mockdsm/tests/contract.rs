@@ -1,0 +1,276 @@
+//! API contract tests: the client crate against the real agent behind a
+//! simulated DSM. Every answer is checked against the OpenAPI document.
+
+use std::sync::Arc;
+
+use ncm_client::{Client, Error, SoftwareKey};
+use ncm_mockdsm::{ADMIN, ADMIN_PASSWORD, OTP, Options, VIEWER, VIEWER_PASSWORD, start};
+use serde_json::{Value, json};
+
+/// Checks a JSON value against a schema of the OpenAPI document.
+fn conforms(schema_name: &str, value: &Value) {
+    let doc = ncm_agent::openapi::document();
+    let schema = json!({
+        "$ref": format!("#/components/schemas/{schema_name}"),
+        "components": doc["components"],
+    });
+    let validator = jsonschema::draft202012::new(&schema).expect("schema compiles");
+    let errors: Vec<String> = validator.iter_errors(value).map(|e| format!("{} at {}", e, e.instance_path)).collect();
+    assert!(errors.is_empty(), "{schema_name}: {errors:?}\n{value}");
+}
+
+fn conforms_list(schema_name: &str, value: &Value) {
+    for item in value.as_array().expect("array") {
+        conforms(schema_name, item);
+    }
+}
+
+async fn admin(base: &str) -> Client {
+    Client::sign_in(base, None, ADMIN, ADMIN_PASSWORD, None).await.expect("sign in")
+}
+
+async fn wait_job(client: &Client, id: &str) -> Value {
+    for _ in 0..200 {
+        let job = client.call("GET", &format!("/api/v1/jobs/{id}"), None).await.unwrap().body;
+        if ["done", "failed", "paused", "cancelled"].contains(&job["state"].as_str().unwrap_or_default()) {
+            conforms("Job", &job);
+            return job;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("job {id} did not finish");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sign_in_rules() {
+    let mock = start(Options { require_otp: true }).await;
+    let base = mock.base();
+    assert!(matches!(Client::sign_in(&base, None, ADMIN, "wrong", None).await, Err(Error::SignIn(400))));
+    assert!(matches!(Client::sign_in(&base, None, ADMIN, ADMIN_PASSWORD, None).await, Err(Error::CodeNeeded)));
+    assert!(matches!(Client::sign_in(&base, None, ADMIN, ADMIN_PASSWORD, Some("000000")).await, Err(Error::SignIn(404))));
+    let ok = Client::sign_in(&base, None, ADMIN, ADMIN_PASSWORD, Some(OTP)).await.expect("with code");
+    // App clients need remote access: switched off by default.
+    let off = ok.call("GET", "/api/v1/info", None).await.unwrap();
+    assert_eq!(off.status, 403);
+    assert_eq!(off.body["code"], "auth-remote-off");
+    conforms("ApiError", &off.body);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gateway_checks() {
+    let mock = start(Options::default()).await;
+    let http = reqwest_like(mock.base());
+    // No client header: refused before anything else.
+    let (status, body) = http("GET", "/api/v1/info", None, &[]).await;
+    assert_eq!((status, body["code"].as_str()), (403, Some("client-header")));
+    // A foreign origin is refused.
+    let (status, body) = http("GET", "/api/v1/info", None, &[("x-ncm-client", "dsm-window"), ("origin", "https://evil.example.org")]).await;
+    assert_eq!((status, body["code"].as_str()), (403, Some("origin")));
+    // No session.
+    let (status, _) = http("GET", "/api/v1/info", None, &[("x-ncm-client", "dsm-window")]).await;
+    assert_eq!(status, 401);
+    // Not an administrator.
+    let viewer = Client::sign_in(&mock.base(), None, VIEWER, VIEWER_PASSWORD, None).await.unwrap();
+    // The viewer's session is valid in DSM, but the gateway refuses it.
+    let answer = viewer.call("GET", "/api/v1/instances", None).await.unwrap();
+    assert!(answer.status == 403, "{answer:?}");
+    // The OpenAPI document is public and describes itself.
+    let (status, doc) = http("GET", "/api/v1/openapi.json", None, &[("x-ncm-client", "app")]).await;
+    assert_eq!(status, 200);
+    assert_eq!(doc["openapi"], "3.1.0");
+}
+
+/// A tiny HTTP helper for requests the client crate would never send.
+fn reqwest_like(base: String) -> impl Fn(&'static str, &'static str, Option<Value>, &[(&'static str, &'static str)]) -> std::pin::Pin<Box<dyn std::future::Future<Output = (u16, Value)>>> {
+    move |method, path, body, headers| {
+        let url = format!("{base}{}{path}", ncm_client::GATEWAY);
+        let headers: Vec<(String, String)> = headers.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect();
+        Box::pin(async move {
+            let addr = url.trim_start_matches("http://").split('/').next().unwrap().to_string();
+            let path = format!("/{}", url.trim_start_matches("http://").splitn(2, '/').nth(1).unwrap());
+            let body_text = body.map(|b| b.to_string()).unwrap_or_default();
+            let mut request = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: {}\r\n", body_text.len());
+            for (k, v) in headers {
+                request.push_str(&format!("{k}: {v}\r\n"));
+            }
+            request.push_str("\r\n");
+            request.push_str(&body_text);
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let mut stream = tokio::net::TcpStream::connect(&addr).await.unwrap();
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut raw = Vec::new();
+            stream.read_to_end(&mut raw).await.unwrap();
+            let text = String::from_utf8_lossy(&raw).to_string();
+            let status = text.lines().find_map(|l| l.strip_prefix("x-ncm-status: ")).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+            let body = text.split("\r\n\r\n").nth(1).unwrap_or_default();
+            // Chunked bodies: take the JSON part.
+            let json_start = body.find(['{', '[']).unwrap_or(0);
+            let json_end = body.rfind(['}', ']']).map_or(body.len(), |e| e + 1);
+            (status, serde_json::from_str(&body[json_start..json_end]).unwrap_or(Value::Null))
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn check_plan_apply_cycle() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let info = c.call("GET", "/api/v1/info", None).await.unwrap();
+    assert_eq!(info.status, 200);
+    conforms("Info", &info.body);
+
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    conforms("Job", &job.body);
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+
+    let list = c.call("GET", "/api/v1/instances", None).await.unwrap().body;
+    conforms_list("InstanceSummary", &list);
+    let id = list[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(list[0]["adopted"], false);
+    assert_eq!(list[0]["health"], "problem");
+
+    let detail = c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body;
+    conforms("InstanceDetail", &detail);
+    let ids: Vec<&str> = detail["findings"].as_array().unwrap().iter().filter(|f| f["severity"] != "ok").map(|f| f["id"].as_str().unwrap()).collect();
+    for expected in ["upd.cron_task", "sec.open_basedir_typo", "perf.php_memory", "perf.output_buffering", "sec.https", "upd.eadir"] {
+        assert!(ids.contains(&expected), "{expected} missing in {ids:?}");
+    }
+
+    // Plans need an adopted installation.
+    let refused = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({ "findings": [] }))).await.unwrap();
+    assert_eq!((refused.status, refused.body["code"].as_str()), (400, Some("not-adopted")));
+    let profile = c.call("POST", &format!("/api/v1/instances/{id}/adopt?template=recommended"), None).await.unwrap();
+    assert_eq!(profile.status, 200);
+    conforms("Profile", &profile.body);
+
+    let plan = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({ "findings": [] }))).await.unwrap();
+    assert_eq!(plan.status, 200, "{plan:?}");
+    conforms("Plan", &plan.body);
+    assert!(plan.body["needs_step_up"].as_bool().unwrap(), "permissions need the password");
+    let titles: Vec<&str> = plan.body["changes"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap()).collect();
+    for t in ["change-php-profile", "change-php-cli", "change-apache-conf", "change-cron-task", "change-permissions", "change-eadir"] {
+        assert!(titles.contains(&t), "{t} missing in {titles:?}");
+    }
+    // Diffs never contain a secret value; placeholders at most.
+    assert!(!plan.body.to_string().contains("admin-password"));
+
+    let plan_id = plan.body["id"].as_str().unwrap();
+    let refused = c.call("POST", &format!("/api/v1/instances/{id}/apply"), Some(json!({ "plan": plan_id }))).await.unwrap();
+    assert_eq!((refused.status, refused.body["code"].as_str()), (403, Some("step-up-required")));
+    let wrong = c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": "nope" }))).await.unwrap();
+    assert_eq!((wrong.status, wrong.body["code"].as_str()), (401, Some("step-up-wrong")));
+    let up = c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+    assert_eq!(up.status, 200);
+    conforms("StepUpAnswer", &up.body);
+
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/apply"), Some(json!({ "plan": plan_id }))).await.unwrap();
+    assert_eq!(job.status, 200, "{job:?}");
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let steps: Vec<&str> = done["steps"].as_array().unwrap().iter().map(|s| s["key"].as_str().unwrap()).collect();
+    assert_eq!(steps.first(), Some(&"step-backup-config"));
+    assert!(steps.contains(&"step-maintenance-on") && steps.contains(&"step-maintenance-off"));
+
+    // Every request the helper got passed its own checks, and the fixed
+    // findings are gone after the check at the end.
+    let requests = mock.nas.lock().unwrap().requests.clone();
+    for r in &requests {
+        ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
+    }
+    let detail = c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body;
+    let open: Vec<&str> = detail["findings"].as_array().unwrap().iter().filter(|f| f["severity"] == "critical" || f["severity"] == "warning").map(|f| f["id"].as_str().unwrap()).collect();
+    for fixed in ["upd.cron_task", "sec.open_basedir_typo", "perf.php_memory", "perf.output_buffering", "sec.https", "upd.eadir", "perf.cli_extensions"] {
+        assert!(!open.contains(&fixed), "{fixed} still open: {open:?}");
+    }
+
+    let backups = c.call("GET", &format!("/api/v1/instances/{id}/backups"), None).await.unwrap().body;
+    conforms_list("Backup", &backups);
+    assert_eq!(backups[0]["id"], plan_id);
+    let audit = c.call("GET", "/api/v1/audit", None).await.unwrap().body;
+    conforms_list("AuditEntry", &audit);
+    assert!(audit.as_array().unwrap().iter().any(|e| e["action"] == "apply"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn devices_sign_their_requests() {
+    let mock = start(Options::default()).await;
+    let c = admin(&mock.base()).await;
+    // Remote access is switched on in the DSM window, with the password.
+    let window = reqwest_like(mock.base());
+    let (status, _) = window("POST", "/api/v1/devices/pairing", None, &[("x-ncm-client", "app")]).await;
+    assert_eq!(status, 401);
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let offer = c.call("POST", "/api/v1/devices/pairing", None).await.unwrap();
+    assert_eq!((offer.status, offer.body["code"].as_str()), (403, Some("step-up-required")));
+    c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+    let offer = c.call("POST", "/api/v1/devices/pairing", None).await.unwrap();
+    assert_eq!(offer.status, 200, "{offer:?}");
+    conforms("PairingOffer", &offer.body);
+    let qr = offer.body["qr"].as_str().unwrap();
+    // The QR code names the NAS; the test talks to the mock instead.
+    let mut payload: Value = serde_json::from_str(qr).unwrap();
+    payload["url"] = json!(format!("{}{}", mock.base(), ncm_client::GATEWAY));
+    payload["pin"] = json!("");
+    let key: Arc<dyn ncm_client::Signer> = Arc::new(SoftwareKey::generate());
+    let (device, answer) = Client::pair(&payload.to_string(), "Phone", key.clone()).await.unwrap();
+    assert_eq!(answer.user, ADMIN);
+    let info = device.info().await.unwrap();
+    assert_eq!(info.session.mode, ncm_api::AuthMode::Device);
+    // Single use.
+    assert!(Client::pair(&payload.to_string(), "Again", key.clone()).await.is_err());
+    // Device requests without the right signature are refused.
+    let (status, body) = window("GET", "/api/v1/info", None, &[("x-ncm-client", "app"), ("x-ncm-device", Box::leak(answer.device_id.clone().into_boxed_str())), ("x-ncm-time", "1"), ("x-ncm-nonce", "aaaaaaaaaaaaaaaaaaaa"), ("x-ncm-signature", "AAAA")]).await;
+    assert_eq!(status, 401);
+    assert!(body["code"].as_str().unwrap().starts_with("auth-"));
+    // Devices cannot make pairing codes or switch remote access on.
+    let refused = device.call("POST", "/api/v1/devices/pairing", None).await.unwrap();
+    assert_eq!(refused.status, 403);
+    // Revoked devices are out.
+    let devices = c.call("GET", "/api/v1/devices", None).await.unwrap().body;
+    conforms_list("Device", &devices);
+    c.call("DELETE", &format!("/api/v1/devices/{}", answer.device_id), None).await.unwrap();
+    let after = device.call("GET", "/api/v1/info", None).await.unwrap();
+    assert_eq!((after.status, after.body["code"].as_str()), (401, Some("auth-unknown-device")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn replayed_requests_are_refused() {
+    use base64::Engine;
+    use p256::ecdsa::signature::Signer as _;
+    use sha2::Digest;
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+    let offer = c.call("POST", "/api/v1/devices/pairing", None).await.unwrap().body;
+    let key = p256::ecdsa::SigningKey::random(&mut rand_core_shim());
+    let public = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key.verifying_key().to_encoded_point(false).as_bytes());
+    let window = reqwest_like(mock.base());
+    let pair_body = json!({ "code": offer["code"], "name": "Raw", "public_key": public });
+    let (status, paired) = window("POST", "/api/v1/pair", Some(pair_body), &[("x-ncm-client", "app"), ("content-type", "application/json")]).await;
+    assert_eq!(status, 200, "{paired}");
+    let device = paired["device_id"].as_str().unwrap().to_string();
+    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let nonce = "nonce-0123456789abcdef";
+    let text = ncm_api::canonical_request("GET", "/api/v1/info", time, nonce, &hex::encode(sha2::Sha256::digest(b"")));
+    let sig: p256::ecdsa::Signature = key.sign(text.as_bytes());
+    let sig = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sig.to_bytes());
+    let headers: Vec<(&'static str, &'static str)> = vec![
+        ("x-ncm-client", "app"),
+        ("x-ncm-device", Box::leak(device.into_boxed_str())),
+        ("x-ncm-time", Box::leak(time.to_string().into_boxed_str())),
+        ("x-ncm-nonce", nonce),
+        ("x-ncm-signature", Box::leak(sig.into_boxed_str())),
+    ];
+    let (first, _) = window("GET", "/api/v1/info", None, &headers).await;
+    assert_eq!(first, 200);
+    let (second, body) = window("GET", "/api/v1/info", None, &headers).await;
+    assert_eq!((second, body["code"].as_str()), (401, Some("auth-replay")));
+}
+
+/// p256 wants a rand_core 0.6 RNG; take it from p256's re-export.
+fn rand_core_shim() -> p256::elliptic_curve::rand_core::OsRng {
+    p256::elliptic_curve::rand_core::OsRng
+}

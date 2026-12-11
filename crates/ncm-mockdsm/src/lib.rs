@@ -1,1 +1,376 @@
-pub fn placeholder() {}
+//! A simulated NAS: DSM's sign-in, the `api.cgi` gateway and a root helper
+//! that acts on fake data. It runs the real agent (API, jobs, plans,
+//! checks), so contract tests and UI work need no Synology hardware.
+//!
+//! Accounts: `admin` (administrator, password `admin-password`) and
+//! `viewer` (not an administrator, password `viewer-password`). The 2-step
+//! code `123456` is needed for `admin` when [`Options::require_otp`] is set.
+
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::{Body, Bytes};
+use axum::extract::{Form, State};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, post};
+use axum::Router;
+use ncm_agent::app::{App, HelperApi, PasswordCheck};
+use ncm_agent::helper_client::HelperError;
+use ncm_agent::localdsm::Check;
+use ncm_agent::state::Paths;
+use ncm_api::{InstanceKind, Observed, SystemFacts};
+use ncm_core::protocol::Request;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+pub const ADMIN: &str = "admin";
+pub const ADMIN_PASSWORD: &str = "admin-password";
+pub const VIEWER: &str = "viewer";
+pub const VIEWER_PASSWORD: &str = "viewer-password";
+pub const OTP: &str = "123456";
+
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    pub require_otp: bool,
+}
+
+/// The fake system the helper acts on.
+#[derive(Debug, Default)]
+pub struct Nas {
+    pub facts: SystemFacts,
+    pub observed: Observed,
+    /// Every request the helper got, in order.
+    pub requests: Vec<Request>,
+    pub files: BTreeMap<String, String>,
+    pub secrets: BTreeMap<String, bool>,
+    pub cron: Option<ncm_api::CronTaskInfo>,
+}
+
+impl Nas {
+    /// A fresh installation with Synology's defaults.
+    pub fn fresh() -> Self {
+        let mut o = Observed {
+            installed: true,
+            nextcloud_version: Some("35.0.3".into()),
+            php_version: Some("8.4.28".into()),
+            webroot: "/volume1/web/nextcloud".into(),
+            datadirectory: Some("/volume1/nextcloud-data".into()),
+            background_mode: Some("ajax".into()),
+            open_basedir: Some("/proc/meminfo:/dev/urandom:/tmp/var/services/web:/volume1/web/nextcloud".into()),
+            php_extensions_cli: vec!["curl".into(), "gd".into(), "intl".into()],
+            php_extensions_fpm: vec!["curl".into(), "gd".into(), "intl".into(), "apcu".into()],
+            redis_in_extension_list: Some(true),
+            fpm: Some(ncm_api::FpmSettings { mode: "dynamic".into(), max_children: 20, start_servers: 2, min_spare_servers: 1, max_spare_servers: 3 }),
+            web_service: Some(ncm_api::WebServiceInfo {
+                id: "11111111-2222-3333-4444-555555555555".into(),
+                backend: "apache".into(),
+                php_profile: Some("Nextcloud".into()),
+                php_profile_uuid: Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee".into()),
+                connect_timeout: 60,
+                read_timeout: 60,
+                send_timeout: 60,
+            }),
+            portal: Some(ncm_api::PortalInfo { id: "99999999-8888-7777-6666-555555555555".into(), fqdn: "cloud.example.com".into(), https: true, hsts: false }),
+            permissions: Some(ncm_api::PermissionReport { webroot_owner: "http:http".into(), webroot_mode: "755".into(), config_mode: "644".into(), world_readable: 32000, hardened: false }),
+            eadir_in_webroot: 2,
+            ..Observed::default()
+        };
+        o.system_config.insert("trusted_domains".into(), json!(["localhost"]));
+        o.system_config.insert("overwrite.cli.url".into(), json!("http://localhost"));
+        o.system_config.insert("dbtype".into(), json!("mysql"));
+        o.system_config.insert("dbhost".into(), json!("localhost:/run/mysqld/mysqld10.sock"));
+        o.php_fpm.insert("memory_limit".into(), "128M".into());
+        o.php_fpm.insert("output_buffering".into(), "4096".into());
+        o.php_fpm.insert("opcache.memory_consumption".into(), "128".into());
+        o.php_fpm.insert("opcache.interned_strings_buffer".into(), "8".into());
+        o.php_cli.insert("memory_limit".into(), "128M".into());
+        o.sysctl.insert("vm.overcommit_memory".into(), "0".into());
+        o.secrets.insert("dbpassword".into(), true);
+        Self {
+            facts: SystemFacts {
+                dsm_version: "7.3.2-86009".into(),
+                model: "DS920+".into(),
+                arch: "x86_64".into(),
+                memory_mb: 8192,
+                cpu_cores: 4,
+                timezone: "Europe/Berlin".into(),
+                php_versions: vec!["8.4".into()],
+                php_backends: [("8.4".to_string(), 13)].into_iter().collect(),
+                web_station: true,
+                container_manager: true,
+                apache24: true,
+                interfaces: vec!["eth0".into()],
+                volumes: vec![],
+            },
+            observed: o,
+            ..Self::default()
+        }
+    }
+
+    /// What a request changes in the fake system.
+    fn apply(&mut self, request: &Request) -> Result<Value, HelperError> {
+        if let Err(e) = ncm_core::protocol::precheck(request) {
+            return Err(HelperError::Failed { code: "refused".into(), log: e.to_string() });
+        }
+        let ok = |v: Value| Ok(v);
+        match request {
+            Request::Ping => ok(json!({ "version": "mock", "protocol": ncm_core::protocol::VERSION })),
+            Request::Facts => ok(serde_json::to_value(&self.facts).unwrap_or_default()),
+            Request::Discover => ok(json!([{
+                "instance": { "kind": "native", "path": "/volume1/web/nextcloud", "container": "", "php": "8.4" },
+                "name": "nextcloud",
+                "origin": "web-station:11111111-2222-3333-4444-555555555555",
+            }])),
+            Request::Observe { instance, .. } => {
+                if instance.kind != InstanceKind::Native || instance.path != self.observed.webroot {
+                    return Err(HelperError::Failed { code: "not-nextcloud".into(), log: String::new() });
+                }
+                let mut o = self.observed.clone();
+                o.cron_task = self.cron.clone();
+                ok(serde_json::to_value(o).unwrap_or_default())
+            }
+            Request::Logs { .. } => ok(json!({ "groups": [] })),
+            Request::ReadFile { file } => ok(json!({ "content": self.files.get(&ncm_core::plan::file_key(file)).cloned().unwrap_or_default(), "exists": true, "managed": false })),
+            Request::ReadBlock { file } => ok(json!({ "content": self.files.get(&ncm_core::plan::block_key(*file)).cloned().unwrap_or_default() })),
+            Request::WriteFile { file, content, .. } => {
+                if matches!(file, ncm_core::protocol::ManagedFile::PhpCliIni { .. }) {
+                    self.observed.php_extensions_cli.extend(["apcu".to_string(), "redis".to_string()]);
+                    self.observed.php_cli.insert("memory_limit".into(), "1G".into());
+                    self.observed.php_cli.insert("apc.enable_cli".into(), "1".into());
+                }
+                self.files.insert(ncm_core::plan::file_key(file), content.clone());
+                ok(json!({}))
+            }
+            Request::WriteBlock { file, body, .. } => {
+                if *file == ncm_core::protocol::BlockFile::ApacheUserConf {
+                    self.observed.apache_user_conf_managed = true;
+                }
+                if *file == ncm_core::protocol::BlockFile::Sysctl {
+                    self.observed.sysctl_managed = true;
+                    self.observed.sysctl.extend(ncm_core::config::sysctl::parse(body));
+                }
+                self.files.insert(ncm_core::plan::block_key(*file), body.clone());
+                ok(json!({ "changed": true }))
+            }
+            Request::WebStation { call: ncm_core::protocol::WebStation::PhpProfile { profile }, .. } => {
+                if let Some(Value::Object(settings)) = profile.get("php_settings") {
+                    for (k, v) in settings {
+                        self.observed.php_fpm.insert(k.clone(), v.as_str().unwrap_or_default().trim_matches('"').to_string());
+                    }
+                }
+                self.observed.open_basedir = profile.get("open_basedir").and_then(Value::as_str).map(str::to_string);
+                if let Ok(f) = serde_json::from_value(profile.get("fpm_settings").cloned().unwrap_or_default()) {
+                    self.observed.fpm = Some(f);
+                }
+                ok(json!({ "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" }))
+            }
+            Request::WebStation { .. } => ok(json!({})),
+            Request::Occ { args, .. } => {
+                match args.first().map(String::as_str) {
+                    Some("config:system:set") if args.len() >= 3 => {
+                        let value = args.iter().find_map(|a| a.strip_prefix("--value=")).unwrap_or_default().to_string();
+                        let key: Vec<&String> = args[1..].iter().take_while(|a| !a.starts_with("--")).collect();
+                        if key.len() == 1 {
+                            self.observed.system_config.insert(key[0].clone(), json!(value));
+                        } else if key.len() == 2 && key[1].parse::<usize>().is_ok() {
+                            let entry = self.observed.system_config.entry(key[0].clone()).or_insert(json!([]));
+                            if let Some(a) = entry.as_array_mut() {
+                                let i: usize = key[1].parse().unwrap_or(0);
+                                while a.len() <= i {
+                                    a.push(json!(""));
+                                }
+                                a[i] = json!(value);
+                            }
+                        }
+                    }
+                    Some("config:app:set") if args.len() >= 4 => {
+                        let value = args.iter().find_map(|a| a.strip_prefix("--value=")).unwrap_or_default().to_string();
+                        self.observed.app_config.insert(format!("{}.{}", args[1], args[2]), value);
+                    }
+                    Some("background:cron") => self.observed.background_mode = Some("cron".into()),
+                    _ => {}
+                }
+                ok(json!({ "output": "ok" }))
+            }
+            Request::CronTask { spec } => {
+                self.cron = Some(ncm_api::CronTaskInfo { name: spec.name.clone(), enabled: true, command: spec.command.clone(), interval_minutes: spec.interval_minutes, mail_on_error: spec.mail_on_error });
+                ok(json!({ "id": 7 }))
+            }
+            Request::Permissions { .. } => {
+                self.observed.permissions = Some(ncm_api::PermissionReport { webroot_owner: "root:http".into(), webroot_mode: "750".into(), config_mode: "640".into(), world_readable: 0, hardened: true });
+                ok(json!({ "changed": 3 }))
+            }
+            Request::RemoveEaDir { .. } => {
+                self.observed.eadir_in_webroot = 0;
+                ok(json!({ "removed": 2 }))
+            }
+            Request::EnsureSecret { name } | Request::SetSecret { name, .. } => {
+                self.secrets.insert(name.clone(), true);
+                ok(json!({ "created": true }))
+            }
+            Request::Diagnostics => ok(json!({ "file": "diagnostic-report-1.tar.gz", "size": 10, "verified": true, "log": "" })),
+            _ => ok(json!({})),
+        }
+    }
+}
+
+/// The fake helper.
+pub struct MockHelper(pub Arc<Mutex<Nas>>);
+
+impl HelperApi for MockHelper {
+    fn call(&self, request: &Request, _timeout: Duration) -> Result<Value, HelperError> {
+        let mut nas = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        nas.requests.push(request.clone());
+        nas.apply(request)
+    }
+}
+
+/// DSM's password check for the fake accounts.
+pub struct MockPasswords {
+    pub require_otp: bool,
+}
+
+impl PasswordCheck for MockPasswords {
+    fn check(&self, user: &str, password: &str, otp: Option<&str>) -> Check {
+        match (user, password) {
+            (ADMIN, ADMIN_PASSWORD) if self.require_otp && otp.is_none() => Check::NeedsCode,
+            (ADMIN, ADMIN_PASSWORD) if self.require_otp && otp != Some(OTP) => Check::WrongCode,
+            (ADMIN, ADMIN_PASSWORD) | (VIEWER, VIEWER_PASSWORD) => Check::Ok,
+            _ => Check::Wrong,
+        }
+    }
+}
+
+/// A running mock: address, the agent's state and the fake NAS.
+pub struct Mock {
+    pub addr: SocketAddr,
+    pub nas: Arc<Mutex<Nas>>,
+    pub app: Arc<App>,
+    _dir: tempfile::TempDir,
+}
+
+impl Mock {
+    pub fn base(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+}
+
+#[derive(Clone)]
+struct Gateway {
+    agent: Router,
+    sessions: Arc<Mutex<BTreeMap<String, (String, String)>>>,
+    options: Options,
+}
+
+/// Starts the mock on a free local port.
+pub async fn start(options: Options) -> Mock {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let paths = Paths { var: dir.path().to_path_buf() };
+    let nas = Arc::new(Mutex::new(Nas::fresh()));
+    let app = Arc::new(App::new(paths, Box::new(MockHelper(nas.clone())), Box::new(MockPasswords { require_otp: options.require_otp })));
+    let gateway = Gateway { agent: ncm_agent::server::router(app.clone()), sessions: Arc::new(Mutex::new(BTreeMap::new())), options };
+    let router = Router::new()
+        .route("/webapi/entry.cgi", post(entry))
+        .route("/webman/3rdparty/NCManager/api.cgi/{*path}", any(api))
+        .with_state(gateway);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    Mock { addr, nas, app, _dir: dir }
+}
+
+/// DSM's Web API: sign-in and the calls the helper setup makes.
+async fn entry(State(g): State<Gateway>, headers: HeaderMap, Form(form): Form<BTreeMap<String, String>>) -> Response {
+    let api = form.get("api").map(String::as_str).unwrap_or_default();
+    let method = form.get("method").map(String::as_str).unwrap_or_default();
+    match (api, method) {
+        ("SYNO.API.Auth", "login") => {
+            let user = form.get("account").cloned().unwrap_or_default();
+            let pass = form.get("passwd").cloned().unwrap_or_default();
+            let check = MockPasswords { require_otp: g.options.require_otp }.check(&user, &pass, form.get("otp_code").map(String::as_str));
+            match check {
+                Check::Ok => {
+                    let sid = format!("sid-{}", g.sessions.lock().map(|s| s.len()).unwrap_or(0) + 1);
+                    let token = format!("tok{sid}");
+                    if let Ok(mut s) = g.sessions.lock() {
+                        s.insert(sid.clone(), (user, token.clone()));
+                    }
+                    axum::Json(json!({ "success": true, "data": { "sid": sid, "synotoken": token } })).into_response()
+                }
+                Check::NeedsCode => axum::Json(json!({ "success": false, "error": { "code": 403 } })).into_response(),
+                Check::WrongCode => axum::Json(json!({ "success": false, "error": { "code": 404 } })).into_response(),
+                _ => axum::Json(json!({ "success": false, "error": { "code": 400 } })).into_response(),
+            }
+        }
+        ("SYNO.Core.User.PasswordConfirm", "auth") => {
+            let ok = session_user(&g, &headers).is_some() && form.get("password").is_some_and(|p| p.trim_matches('"') == ADMIN_PASSWORD);
+            axum::Json(if ok { json!({ "success": true, "data": { "SynoConfirmPWToken": "confirm" } }) } else { json!({ "success": false, "error": { "code": 400 } }) }).into_response()
+        }
+        ("SYNO.Core.EventScheduler", "get") => axum::Json(json!({ "success": true, "data": {} })).into_response(),
+        _ => axum::Json(json!({ "success": true, "data": {} })).into_response(),
+    }
+}
+
+fn session_user(g: &Gateway, headers: &HeaderMap) -> Option<String> {
+    let cookie = headers.get("cookie")?.to_str().ok()?;
+    let sid = cookie.split(';').find_map(|c| c.trim().strip_prefix("id="))?;
+    let token = headers.get("x-syno-token").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let sessions = g.sessions.lock().ok()?;
+    let (user, expected) = sessions.get(sid)?;
+    (expected == token).then(|| user.clone())
+}
+
+/// The gateway: the same checks as `ncmanager cgi`, then the agent's router.
+async fn api(State(g): State<Gateway>, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+    let path = uri.path().trim_start_matches("/webman/3rdparty/NCManager/api.cgi").to_string();
+    let target = match uri.query() {
+        Some(q) => format!("{path}?{q}"),
+        None => path.clone(),
+    };
+    let reply = |status: u16, body: Body, content_type: &str| {
+        Response::builder().status(StatusCode::OK).header("x-ncm-status", status.to_string()).header("content-type", content_type).body(body).unwrap_or_default()
+    };
+    let deny = |status: u16, code: &str| reply(status, Body::from(json!({ "code": code, "message": format!("error-{code}") }).to_string()), "application/json");
+    let client = headers.get("x-ncm-client").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    if client != "dsm-window" && client != "app" {
+        return deny(403, "client-header");
+    }
+    if let (Some(origin), Some(host)) = (headers.get("origin").and_then(|v| v.to_str().ok()), headers.get("host").and_then(|v| v.to_str().ok())) {
+        if origin != format!("https://{host}") && origin != format!("http://{host}") {
+            return deny(403, "origin");
+        }
+    }
+    let mut req = axum::http::Request::builder().method(method).uri(&target);
+    for name in ["x-ncm-client", "x-ncm-device", "x-ncm-time", "x-ncm-nonce", "x-ncm-signature", "content-type"] {
+        if let Some(v) = headers.get(name) {
+            req = req.header(name, v);
+        }
+    }
+    req = req.header("x-ncm-gw-remote", "127.0.0.1").header("x-ncm-gw-lang", "en");
+    let open = path == "/api/v1/pair" || path == "/api/v1/openapi.json";
+    if headers.get("x-ncm-device").is_none() && !open {
+        let Some(user) = session_user(&g, &headers) else { return deny(401, "auth-missing") };
+        if user != ADMIN {
+            return deny(403, "not-admin");
+        }
+        req = req.header("x-ncm-gw-user", user).header("x-ncm-gw-admin", "1");
+    }
+    req = req.header("x-ncm-gw-url", "https://nas.example.com:5001/webman/3rdparty/NCManager/api.cgi");
+    let Ok(request) = req.body(Body::from(body)) else { return deny(400, "invalid") };
+    match g.agent.clone().oneshot(request).await {
+        Ok(res) => {
+            let status = res.status().as_u16();
+            let content_type = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/json").to_string();
+            let bytes = http_body_util::BodyExt::collect(res.into_body()).await.map(|c| c.to_bytes()).unwrap_or_default();
+            reply(status, Body::from(bytes), &content_type)
+        }
+        Err(_) => deny(503, "agent-unreachable"),
+    }
+}
