@@ -3,6 +3,7 @@
   import PlanDialog from '../components/PlanDialog.svelte';
   import { t } from '../i18n.svelte';
   import { useState } from '../state.svelte';
+  import { untrack } from 'svelte';
 
   // Everyday settings of one installation. The page edits a copy of the
   // profile; "Show changes" plans only the areas that changed, through the
@@ -30,6 +31,16 @@
       (s.detail?.observed?.system_config as Record<string, unknown> | undefined)?.['dbtype'] ?? '',
     ),
   );
+
+  // Another installation chosen: start again from its profile.
+  let shownId = $state(s.detail?.summary.id ?? '');
+  $effect(() => {
+    const id = s.detail?.summary.id ?? '';
+    if (id !== untrack(() => shownId)) {
+      shownId = id;
+      untrack(reset);
+    }
+  });
 
   $effect(() => {
     s.api
@@ -193,9 +204,11 @@
               onchange={() => chooseSource('redis_package')}
             /><span
               ><strong>{t('settings-redis-package')}</strong><span class="muted small"
-                >{sources?.package_installed
-                  ? t('settings-redis-package-text')
-                  : t('settings-redis-package-missing')}</span
+                >{sources === null
+                  ? t('loading')
+                  : sources.package_installed
+                    ? t('settings-redis-package-text')
+                    : t('settings-redis-package-missing')}</span
               ></span
             ></label
           >
