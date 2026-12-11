@@ -333,31 +333,39 @@
             ><input type="checkbox" bind:checked={p.cache.locking} />
             <span
               ><strong>{t('settings-redis-locking')}</strong>
-              <span class="muted small">{t('settings-redis-locking-text')}</span></span
-            >{@render meta('cache.locking')}</label
+              <span class="muted small">{t('settings-redis-locking-text')}</span>{@render meta(
+                'cache.locking',
+              )}</span
+            ></label
           >
           <label class="check"
             ><input type="checkbox" bind:checked={p.cache.distributed} />
             <span
               ><strong>{t('settings-redis-distributed')}</strong>
-              <span class="muted small">{t('settings-redis-distributed-text')}</span></span
-            >{@render meta('cache.distributed')}</label
+              <span class="muted small">{t('settings-redis-distributed-text')}</span>{@render meta(
+                'cache.distributed',
+              )}</span
+            ></label
           >
           {#if native}
             <label class="check"
               ><input type="checkbox" bind:checked={p.php.sessions_in_redis} />
               <span
                 ><strong>{t('settings-redis-sessions')}</strong>
-                <span class="muted small">{t('settings-redis-sessions-text')}</span></span
-              >{@render meta('php.sessions_in_redis')}</label
+                <span class="muted small">{t('settings-redis-sessions-text')}</span>{@render meta(
+                  'php.sessions_in_redis',
+                )}</span
+              ></label
             >
           {/if}
           <label class="check"
             ><input type="checkbox" bind:checked={p.cache.local_in_redis} />
             <span
               ><strong>{t('settings-redis-local')}</strong>
-              <span class="muted small">{t('settings-redis-local-text')}</span></span
-            >{@render meta('cache.local_in_redis')}</label
+              <span class="muted small">{t('settings-redis-local-text')}</span>{@render meta(
+                'cache.local_in_redis',
+              )}</span
+            ></label
           >
         </fieldset>
         <div class="grid-2">
@@ -696,8 +704,8 @@
     border-radius: var(--ncm-radius-s);
     cursor: pointer;
   }
-  .choice span,
-  .check span {
+  .choice > span,
+  .check > span {
     display: flex;
     flex-direction: column;
   }
@@ -729,9 +737,6 @@
     gap: 4px 10px;
     align-items: center;
     font-weight: 400;
-  }
-  .check .meta {
-    grid-column: 2;
   }
   .narrow {
     max-width: 240px;
