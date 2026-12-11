@@ -1,0 +1,295 @@
+//! PHP: the Web Station profile (FPM) and the ini file of the command line.
+//!
+//! Web Station writes the profile's `user_settings.ini` again at every start,
+//! so the profile is only changed through its API. The command line (`occ`,
+//! `cron.php`) reads its own ini files; the manager keeps one file of its own
+//! there, which PHP package updates leave alone.
+
+use std::collections::BTreeMap;
+
+use ncm_api::{CacheKind, DatabaseKind, Profile, SystemFacts};
+use serde_json::json;
+
+use super::secret;
+
+/// File name of the manager's CLI ini, loaded last.
+pub const CLI_INI_NAME: &str = "zz-nextcloud-manager.ini";
+
+/// The CLI ini folder of a PHP package, e.g. `/usr/local/etc/php84/cli/conf.d`.
+pub fn cli_ini_dir(php_version: &str) -> String {
+    format!("/usr/local/etc/php{}/cli/conf.d", php_version.replace('.', ""))
+}
+
+/// The PHP binary of a version, e.g. `/usr/local/bin/php84`.
+pub fn php_binary(php_version: &str) -> String {
+    format!("/usr/local/bin/php{}", php_version.replace('.', ""))
+}
+
+/// Paths of the socket files.
+pub fn mysql_socket(p: &Profile) -> String {
+    match p.database.kind {
+        DatabaseKind::Mariadb10Package => "/run/mysqld/mysqld10.sock".into(),
+        _ => format!("{}/mysqld/mysqld.sock", p.paths.sockets),
+    }
+}
+
+pub fn redis_socket(p: &Profile) -> String {
+    match p.cache.kind {
+        CacheKind::RedisPackage => "/var/packages/redis/var/redis.sock".into(),
+        _ => format!("{}/redis/redis.sock", p.paths.sockets),
+    }
+}
+
+fn dir_of(path: &str) -> Option<String> {
+    let (dir, _) = path.rsplit_once('/')?;
+    (!dir.is_empty()).then(|| dir.to_string())
+}
+
+/// `open_basedir` built from single paths: every folder PHP needs and
+/// nothing more. Synology's default hard-codes `/sys/class/net/eth0`; the
+/// real interfaces are used here.
+pub fn open_basedir(p: &Profile, facts: &SystemFacts) -> String {
+    let mut parts: Vec<String> = vec![p.paths.webroot.clone(), p.paths.data.clone()];
+    if !p.paths.temp.is_empty() {
+        parts.push(p.paths.temp.clone());
+    }
+    if let Some(dir) = dir_of(&p.paths.log_file) {
+        parts.push(dir);
+    }
+    if p.database.socket
+        && let Some(dir) = dir_of(&mysql_socket(p)) {
+            parts.push(dir);
+        }
+    if p.cache.kind != CacheKind::ApcuOnly && p.cache.socket
+        && let Some(dir) = dir_of(&redis_socket(p)) {
+            parts.push(dir);
+        }
+    parts.extend(
+        ["/tmp", "/var/services/tmp", "/dev/urandom", "/proc/meminfo", "/proc/cpuinfo", "/proc/uptime"]
+            .iter()
+            .map(|s| (*s).to_string()),
+    );
+    let interfaces: Vec<&String> = if facts.interfaces.is_empty() {
+        Vec::new()
+    } else {
+        facts.interfaces.iter().collect()
+    };
+    if interfaces.is_empty() {
+        parts.push("/sys/class/net/eth0".into());
+    }
+    for interface in interfaces {
+        parts.push(format!("/sys/class/net/{interface}"));
+    }
+    parts.extend(p.php.extra_open_basedir.iter().cloned());
+    let mut seen = Vec::new();
+    for part in parts {
+        let part = part.trim_end_matches('/').to_string();
+        if !part.is_empty() && !part.contains(':') && !seen.contains(&part) {
+            seen.push(part);
+        }
+    }
+    seen.join(":")
+}
+
+/// Splits `open_basedir` and finds parts that look glued together, like
+/// `/tmp/var/services/web` (a missing colon).
+pub fn suspicious_open_basedir(value: &str) -> Vec<String> {
+    let known_roots = ["/var/services/", "/volume", "/proc/", "/dev/", "/sys/", "/usr/"];
+    value
+        .split(':')
+        .filter(|part| {
+            known_roots.iter().any(|root| {
+                part.find(root).is_some_and(|pos| pos > 0 && !part[..pos].ends_with("/volume"))
+            }) || part.starts_with("/tmp/var/")
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+/// The ini values of the FPM profile.
+pub fn fpm_settings(p: &Profile) -> BTreeMap<String, String> {
+    let mut m = common_settings(p);
+    m.insert("memory_limit".into(), p.php.memory_limit.clone());
+    m.insert("upload_max_filesize".into(), p.php.upload_max_filesize.clone());
+    m.insert("post_max_size".into(), p.php.post_max_size.clone());
+    m.insert("max_execution_time".into(), p.php.max_execution_time.to_string());
+    m.insert("max_input_time".into(), p.php.max_input_time.to_string());
+    m.insert("output_buffering".into(), p.php.output_buffering.clone());
+    m.insert("opcache.memory_consumption".into(), p.php.opcache_memory_mb.to_string());
+    m.insert("opcache.interned_strings_buffer".into(), p.php.opcache_interned_strings_mb.to_string());
+    m.insert("opcache.max_accelerated_files".into(), "20000".into());
+    m.insert("opcache.revalidate_freq".into(), "60".into());
+    m.insert("opcache.save_comments".into(), "1".into());
+    m.insert("apc.shm_size".into(), p.php.apcu_shm_size.clone());
+    if p.php.sessions_in_redis && p.cache.kind != CacheKind::ApcuOnly {
+        m.insert("session.save_handler".into(), "redis".into());
+        m.insert("session.save_path".into(), redis_session_path(p));
+        m.insert("redis.session.locking_enabled".into(), "1".into());
+        m.insert("redis.session.lock_retries".into(), "-1".into());
+        m.insert("redis.session.lock_wait_time".into(), "10000".into());
+    }
+    for (k, v) in &p.expert.php_ini {
+        m.insert(k.clone(), v.clone());
+    }
+    m
+}
+
+/// Values both FPM and CLI need.
+fn common_settings(p: &Profile) -> BTreeMap<String, String> {
+    let mut m = BTreeMap::new();
+    m.insert("default_socket_timeout".into(), p.php.default_socket_timeout.to_string());
+    if !p.php.timezone.is_empty() {
+        m.insert("date.timezone".into(), p.php.timezone.clone());
+    }
+    if p.database.socket && matches!(p.database.kind, DatabaseKind::MariadbContainer | DatabaseKind::Mariadb10Package) {
+        let socket = mysql_socket(p);
+        m.insert("mysqli.default_socket".into(), socket.clone());
+        m.insert("pdo_mysql.default_socket".into(), socket);
+    }
+    m
+}
+
+fn redis_session_path(p: &Profile) -> String {
+    let auth = format!("auth={}", secret(super::secret::REDIS));
+    if p.cache.socket {
+        format!("unix://{}?persistent=1&database={}&{auth}", redis_socket(p), p.cache.session_db)
+    } else {
+        format!("tcp://127.0.0.1:6379?persistent=1&database={}&{auth}", p.cache.session_db)
+    }
+}
+
+/// Settings of the command line: `occ` and `cron.php` need APCu and Redis
+/// and more memory than Synology's 128M.
+pub fn cli_ini(p: &Profile) -> String {
+    let mut m = common_settings(p);
+    m.insert("memory_limit".into(), p.php.cli_memory_limit.clone());
+    m.insert("apc.enable_cli".into(), if p.php.apcu_enable_cli { "1" } else { "0" }.into());
+    m.insert("apc.shm_size".into(), p.php.apcu_shm_size.clone());
+    m.insert("opcache.enable_cli".into(), if p.php.opcache_enable_cli { "1" } else { "0" }.into());
+    for (k, v) in &p.expert.php_ini {
+        m.insert(k.clone(), v.clone());
+    }
+    let mut out = String::from(
+        "; Written by Manager for Nextcloud. Settings for occ and cron.php.\n; Changes here are overwritten; use the app instead.\n",
+    );
+    out.push_str("extension = apcu.so\n");
+    if p.cache.kind != CacheKind::ApcuOnly {
+        out.push_str("extension = redis.so\n");
+    }
+    for (k, v) in m {
+        out.push_str(&format!("{k} = {}\n", ini_value(&v)));
+    }
+    out
+}
+
+fn ini_value(v: &str) -> String {
+    if v.chars().all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c)) {
+        v.to_string()
+    } else {
+        format!("\"{v}\"")
+    }
+}
+
+/// Parameters for `SYNO.WebStation.PHP.Profile` `add` (or `update` with
+/// `uuid`). Extensions not in the package's `extension_list.json` (like
+/// `redis` after a PHP package update) are accepted by the API.
+pub fn web_station_profile(p: &Profile, facts: &SystemFacts, uuid: Option<&str>, backend: u32) -> serde_json::Value {
+    let mut value = json!({
+        "profile_name": p.runtime.php_profile,
+        "profile_desc": "Managed by Manager for Nextcloud",
+        "backend": backend,
+        "enable_cache": true,
+        "enable_xdebug": false,
+        "display_errors": false,
+        "custom_open_basedir": true,
+        "open_basedir": open_basedir(p, facts),
+        "fpm_settings": {
+            "mode": p.php.fpm.mode,
+            "max_children": p.php.fpm.max_children,
+            "start_servers": p.php.fpm.start_servers,
+            "min_spare_servers": p.php.fpm.min_spare_servers,
+            "max_spare_servers": p.php.fpm.max_spare_servers,
+        },
+        "extensions": extensions_for_profile(p),
+        "php_settings": fpm_settings(p),
+    });
+    if let Some(uuid) = uuid {
+        value["uuid"] = json!(uuid);
+    }
+    value
+}
+
+/// Web Station lists APCu under the PHP settings, not as an extension.
+fn extensions_for_profile(p: &Profile) -> Vec<String> {
+    let mut list: Vec<String> = p.php.extensions.iter().filter(|e| *e != "apcu").cloned().collect();
+    if p.cache.kind != CacheKind::ApcuOnly && !list.iter().any(|e| e == "redis") {
+        list.push("redis".into());
+    }
+    list.sort();
+    list.dedup();
+    list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::templates;
+    use ncm_api::TemplateId;
+
+    fn facts() -> SystemFacts {
+        SystemFacts { memory_mb: 8192, interfaces: vec!["ovs_eth0".into()], ..SystemFacts::default() }
+    }
+
+    #[test]
+    fn open_basedir_from_parts() {
+        let p = templates::build(TemplateId::Recommended, &facts());
+        let ob = open_basedir(&p, &facts());
+        let parts: Vec<&str> = ob.split(':').collect();
+        assert!(parts.contains(&"/volume1/web/nextcloud"));
+        assert!(parts.contains(&"/volume1/nextcloud-data"));
+        assert!(parts.contains(&"/sys/class/net/ovs_eth0"));
+        assert!(!parts.contains(&"/sys/class/net/eth0"));
+        assert!(parts.contains(&"/volume1/docker/nextcloud-db/sockets/mysqld"));
+        assert!(parts.contains(&"/tmp"));
+        assert!(suspicious_open_basedir(&ob).is_empty(), "{ob}");
+    }
+
+    #[test]
+    fn finds_a_missing_colon() {
+        let bad = "/proc/meminfo:/dev/urandom:/tmp/var/services/web:/volume1/web";
+        assert_eq!(suspicious_open_basedir(bad), vec!["/tmp/var/services/web"]);
+        assert!(suspicious_open_basedir("/volume1/web:/volume2/data").is_empty());
+    }
+
+    #[test]
+    fn sessions_go_to_redis_with_a_placeholder() {
+        let p = templates::build(TemplateId::Recommended, &facts());
+        let m = fpm_settings(&p);
+        assert_eq!(m["session.save_handler"], "redis");
+        assert!(m["session.save_path"].contains("@@NCM_SECRET:redis_password@@"));
+        assert!(m["session.save_path"].contains("database=10"));
+        assert_eq!(m["output_buffering"], "off");
+    }
+
+    #[test]
+    fn cli_loads_apcu_and_redis() {
+        let p = templates::build(TemplateId::Recommended, &facts());
+        let ini = cli_ini(&p);
+        assert!(ini.contains("extension = apcu.so"));
+        assert!(ini.contains("extension = redis.so"));
+        assert!(ini.contains("apc.enable_cli = 1"));
+        assert!(ini.contains("memory_limit = 1G"));
+        assert_eq!(cli_ini_dir("8.4"), "/usr/local/etc/php84/cli/conf.d");
+    }
+
+    #[test]
+    fn profile_parameters() {
+        let p = templates::build(TemplateId::Recommended, &facts());
+        let v = web_station_profile(&p, &facts(), Some("u-1"), 13);
+        assert_eq!(v["uuid"], "u-1");
+        assert_eq!(v["custom_open_basedir"], true);
+        let ext: Vec<String> = serde_json::from_value(v["extensions"].clone()).unwrap();
+        assert!(ext.contains(&"redis".to_string()));
+        assert!(!ext.contains(&"apcu".to_string()));
+    }
+}

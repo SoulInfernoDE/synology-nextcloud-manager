@@ -1,0 +1,756 @@
+//! Types of the agent's HTTP/JSON API, version 1.
+//!
+//! The API is the contract between the agent on the NAS and every client: the
+//! DSM window, the desktop and Android apps and other apps that embed the
+//! views. Within a major version fields are only added, never removed or
+//! renamed; clients ignore fields they do not know.
+//!
+//! All JSON uses `snake_case`. Texts for people are never part of an answer:
+//! answers carry message keys and arguments, the clients translate them with
+//! their locale catalogs.
+
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// Major version of the API; part of every path (`/api/v1/...`).
+pub const API_VERSION: u32 = 1;
+/// Minor version: grows when fields or endpoints are added.
+pub const API_MINOR: u32 = 0;
+
+macro_rules! schema {
+    ($($item:item)*) => {
+        $(
+            #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+            $item
+        )*
+    };
+}
+
+pub mod profile;
+
+pub use profile::*;
+
+schema! {
+
+/// An error answer. `code` is stable and machine readable; `message` is a
+/// locale key with `args` for the clients' catalogs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApiError {
+    pub code: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
+}
+
+/// Answer of `GET /api/v1/info`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Info {
+    pub version: String,
+    pub api_version: u32,
+    pub api_minor: u32,
+    pub helper: HelperStatus,
+    pub session: SessionInfo,
+    pub settings: Settings,
+    /// Facts about the NAS the templates are sized for.
+    pub system: SystemFacts,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionInfo {
+    pub user: String,
+    pub mode: AuthMode,
+    /// Unix time until which dangerous actions are allowed without asking
+    /// for the password again; 0 if not confirmed.
+    pub step_up_until: u64,
+    /// The language the client should show, e.g. `de`.
+    pub language: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthMode {
+    /// A signed-in DSM session (DSM window or app signed in with DSM).
+    DsmSession,
+    /// A paired device that signs every request.
+    Device,
+}
+
+/// State of the root helper (a DSM task that runs as root).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HelperStatus {
+    pub state: HelperState,
+    pub version: Option<String>,
+    /// Unix time of the last sign of life.
+    pub last_seen: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HelperState {
+    /// No DSM task has been set up yet.
+    Missing,
+    /// Running and answering.
+    Ready,
+    /// The package was updated and the new helper is not trusted yet: an
+    /// administrator has to confirm it again.
+    NeedsApproval,
+    /// Set up, but it does not answer.
+    NotRunning,
+}
+
+/// Script and settings for the DSM task that runs the root helper.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HelperTask {
+    pub task_name: String,
+    /// The script DSM stores in the task; it only reads data of the package.
+    pub script: String,
+    /// SHA-256 of the helper program this script trusts.
+    pub trusted_sha256: String,
+}
+
+/// Facts about the NAS.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SystemFacts {
+    pub dsm_version: String,
+    pub model: String,
+    pub arch: String,
+    pub memory_mb: u64,
+    pub cpu_cores: u32,
+    pub timezone: String,
+    /// PHP versions installed as packages, e.g. `8.4`.
+    pub php_versions: Vec<String>,
+    pub web_station: bool,
+    pub container_manager: bool,
+    pub apache24: bool,
+    /// Network interfaces, e.g. `eth0`, `ovs_eth0`, `bond0`.
+    pub interfaces: Vec<String>,
+    pub volumes: Vec<VolumeInfo>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VolumeInfo {
+    pub path: String,
+    pub filesystem: String,
+    pub free_bytes: u64,
+    pub total_bytes: u64,
+    pub ssd: bool,
+}
+
+/// Settings of the manager itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Settings {
+    /// Paired devices and app sign-ins; off by default.
+    pub remote_access: bool,
+    /// Hours between automatic drift checks; 0 = never.
+    pub drift_check_hours: u32,
+    /// Days a paired device stays valid without use.
+    pub device_lifetime_days: u32,
+}
+
+
+/// How a Nextcloud runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstanceKind {
+    /// Web Station with PHP-FPM.
+    Native,
+    /// The official image or a similar one, in Container Manager.
+    Docker,
+    /// Nextcloud All-in-One: managed by its own master container, shown only.
+    Aio,
+}
+
+/// A Nextcloud installation the agent knows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InstanceSummary {
+    pub id: String,
+    pub kind: InstanceKind,
+    pub name: String,
+    /// Webroot (native) or project folder (Docker).
+    pub path: String,
+    pub version: Option<String>,
+    pub maintenance: bool,
+    /// The installation was found but not adopted yet: nothing will be changed.
+    pub adopted: bool,
+    pub health: Health,
+    pub counts: FindingCounts,
+    /// Unix time of the last check.
+    pub checked_at: Option<u64>,
+}
+
+/// Traffic light.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Health {
+    Unknown,
+    Good,
+    Attention,
+    Problem,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindingCounts {
+    pub critical: u32,
+    pub warning: u32,
+    pub info: u32,
+    pub ok: u32,
+}
+
+/// Groups in the interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    Performance,
+    Database,
+    Security,
+    Logs,
+    AfterUpdate,
+    Expert,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    Ok,
+    Info,
+    Warning,
+    Critical,
+}
+
+/// One result of a check.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Finding {
+    /// Stable id of the rule, e.g. `php.output_buffering`.
+    pub id: String,
+    pub group: Group,
+    pub severity: Severity,
+    /// Locale key of the title; the explanation is `<key>-why`.
+    pub title: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
+    /// The current value, if it is not secret.
+    pub current: Option<String>,
+    /// The wanted value.
+    pub wanted: Option<String>,
+    /// Whether the manager can fix it.
+    pub fixable: bool,
+    /// Fixing needs the password again.
+    pub needs_step_up: bool,
+}
+
+/// Detail of one installation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InstanceDetail {
+    pub summary: InstanceSummary,
+    pub observed: Option<Observed>,
+    pub profile: Option<Profile>,
+    pub findings: Vec<Finding>,
+}
+
+/// What the agent read from the system. Secrets are never part of it: they
+/// show up as `true` (set) or `false` (not set).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Observed {
+    pub nextcloud_version: Option<String>,
+    pub php_version: Option<String>,
+    pub installed: bool,
+    pub maintenance: bool,
+    pub needs_db_upgrade: bool,
+    pub webroot: String,
+    pub datadirectory: Option<String>,
+    /// System config values from `occ config:list system` (sensitive ones removed).
+    pub system_config: BTreeMap<String, serde_json::Value>,
+    /// App config values that matter here, as `app.key`.
+    pub app_config: BTreeMap<String, String>,
+    pub apps_enabled: Vec<String>,
+    /// Names of the secrets and whether they are set.
+    pub secrets: BTreeMap<String, bool>,
+    /// Effective PHP settings of the web server (FPM profile).
+    pub php_fpm: BTreeMap<String, String>,
+    /// Settings of the PHP command line (`occ`, `cron.php`).
+    pub php_cli: BTreeMap<String, String>,
+    pub php_extensions_fpm: Vec<String>,
+    pub php_extensions_cli: Vec<String>,
+    /// Whether `extension_list.json` of the PHP package lists `redis`.
+    pub redis_in_extension_list: Option<bool>,
+    pub open_basedir: Option<String>,
+    pub fpm: Option<FpmSettings>,
+    pub web_service: Option<WebServiceInfo>,
+    pub portal: Option<PortalInfo>,
+    pub database: Option<DatabaseInfo>,
+    pub redis: Option<RedisInfo>,
+    pub cron_task: Option<CronTaskInfo>,
+    pub background_mode: Option<String>,
+    /// Unix time of the last cron run.
+    pub last_cron: Option<u64>,
+    pub sysctl: BTreeMap<String, String>,
+    /// Lines the manager owns in `/etc/sysctl.conf`.
+    pub sysctl_managed: bool,
+    pub apache_user_conf_managed: bool,
+    pub nginx_user_conf_managed: bool,
+    pub permissions: Option<PermissionReport>,
+    pub eadir_in_webroot: u32,
+    pub setup_checks: Vec<SetupCheck>,
+    pub integrity_ok: Option<bool>,
+    pub db_missing: Vec<String>,
+    pub log: Option<LogSummary>,
+    pub runtime: Option<RuntimeStats>,
+    pub docker: Option<DockerInfo>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebServiceInfo {
+    pub id: String,
+    pub backend: String,
+    pub php_profile: Option<String>,
+    pub connect_timeout: u32,
+    pub read_timeout: u32,
+    pub send_timeout: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortalInfo {
+    pub id: String,
+    pub fqdn: String,
+    pub https: bool,
+    pub hsts: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DatabaseInfo {
+    pub kind: String,
+    pub version: Option<String>,
+    pub socket: Option<String>,
+    pub variables: BTreeMap<String, String>,
+    /// Largest tables, name and size in bytes.
+    pub largest_tables: Vec<(String, u64)>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RedisInfo {
+    pub version: Option<String>,
+    pub socket: Option<String>,
+    pub password_set: bool,
+    pub used_memory: Option<u64>,
+    pub maxmemory: Option<u64>,
+    pub policy: Option<String>,
+    pub hit_rate: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CronTaskInfo {
+    pub name: String,
+    pub enabled: bool,
+    pub command: String,
+    pub interval_minutes: u32,
+    pub mail_on_error: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionReport {
+    pub webroot_owner: String,
+    pub webroot_mode: String,
+    pub config_mode: String,
+    /// Files readable by everyone (should be 0 when hardened).
+    pub world_readable: u32,
+    pub hardened: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetupCheck {
+    pub category: String,
+    pub name: String,
+    pub severity: String,
+    pub description: String,
+}
+
+/// Errors in the logs, grouped and anonymized.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogSummary {
+    pub groups: Vec<LogGroup>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogGroup {
+    /// `nextcloud`, `apache`, `nginx`, `php-fpm`.
+    pub source: String,
+    /// Known meaning, e.g. `fpm-socket-missing`; empty if unknown.
+    pub kind: String,
+    pub level: String,
+    /// The message with names, addresses and paths masked.
+    pub sample: String,
+    pub count: u32,
+    pub last: Option<u64>,
+    /// Harmless messages that only look like errors.
+    pub harmless: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RuntimeStats {
+    pub opcache_used_percent: Option<f64>,
+    pub opcache_hit_rate: Option<f64>,
+    pub opcache_oom_restarts: Option<u64>,
+    pub interned_used_percent: Option<f64>,
+    pub apcu_used_percent: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DockerInfo {
+    pub project: Option<String>,
+    pub container: String,
+    pub image: String,
+    pub running: bool,
+}
+
+/// A planned change, shown before it is made.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Plan {
+    pub id: String,
+    pub instance: String,
+    pub created_at: u64,
+    pub changes: Vec<Change>,
+    /// Locale keys of warnings.
+    pub warnings: Vec<String>,
+    pub needs_step_up: bool,
+    /// Nextcloud goes into maintenance mode while the plan runs.
+    pub maintenance: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Change {
+    pub id: String,
+    /// Locale key describing the change.
+    pub title: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
+    /// What is changed, e.g. `/usr/local/etc/apache24/sites-enabled/user.conf`
+    /// or `php-profile:NextCloud`.
+    pub target: String,
+    /// Unified diff of the text before and after; secrets are masked.
+    pub diff: String,
+}
+
+/// A backup made before a change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Backup {
+    pub id: String,
+    pub instance: String,
+    pub created_at: u64,
+    /// The plan or job this backup belongs to.
+    pub reason: String,
+    pub items: Vec<String>,
+    pub restorable: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobState {
+    Queued,
+    Running,
+    /// Stopped at a step and waiting: it can be resumed.
+    Paused,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepState {
+    Pending,
+    Running,
+    Done,
+    Skipped,
+    Failed,
+}
+
+/// A long operation, run step by step; its state survives restarts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Job {
+    pub id: String,
+    /// `install`, `update`, `apply`, `restore`, `check`, `discover`, `diagnostics`, `drift`.
+    pub kind: String,
+    pub instance: Option<String>,
+    pub state: JobState,
+    pub created_at: u64,
+    pub updated_at: u64,
+    pub user: String,
+    pub steps: Vec<JobStep>,
+    /// Locale key of the error, if it failed.
+    pub error: Option<ApiError>,
+    /// Result of the job, e.g. the id of a new installation or report.
+    pub result: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JobStep {
+    /// Locale key, e.g. `step-maintenance-on`.
+    pub key: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
+    pub state: StepState,
+    /// Output of the step, shortened and masked.
+    pub log: String,
+}
+
+/// Request to install a new Nextcloud.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InstallRequest {
+    pub profile: Profile,
+    /// Name of the first administrator account of Nextcloud.
+    pub admin_user: String,
+    /// Its password; used once and never stored.
+    pub admin_password: String,
+    /// Mail address of the administrator, needed for the mail test.
+    pub admin_email: Option<String>,
+}
+
+/// Request to update Nextcloud.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateRequest {
+    /// Major version to go to; the next one if empty. Major versions are
+    /// never skipped.
+    pub target_major: Option<u32>,
+    pub backup_database: bool,
+}
+
+/// Information about available updates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateInfo {
+    pub current: Option<String>,
+    pub next_major: Option<u32>,
+    pub php_ok: bool,
+    pub database_ok: bool,
+    pub blockers: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanRequest {
+    /// Fix these findings; empty with `profile` = make the system match the profile.
+    #[serde(default)]
+    pub findings: Vec<String>,
+    pub profile: Option<Profile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApplyRequest {
+    pub plan: String,
+}
+
+/// Result of validating a profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Validation {
+    pub ok: bool,
+    pub issues: Vec<ValidationIssue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidationIssue {
+    /// Path of the field, e.g. `php.post_max_size`.
+    pub field: String,
+    pub severity: Severity,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
+}
+
+/// A template: a starting profile with an explanation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TemplateInfo {
+    pub id: TemplateId,
+    pub title: String,
+    pub description: String,
+    pub profile: Profile,
+}
+
+/// Entry of the audit log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditEntry {
+    pub time: u64,
+    pub user: String,
+    /// `dsm_session` or `device:<name>`.
+    pub via: String,
+    /// Address the request came from.
+    pub from: String,
+    pub action: String,
+    pub target: String,
+    pub result: String,
+}
+
+/// A paired device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    pub user: String,
+    pub created_at: u64,
+    pub last_used: Option<u64>,
+    pub expires_at: u64,
+}
+
+/// Answer of `POST /api/v1/devices/pairing`: shown as QR code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairingOffer {
+    /// Payload of the QR code (JSON of [`PairingPayload`]).
+    pub qr: String,
+    pub code: String,
+    pub expires_at: u64,
+}
+
+/// Content of the pairing QR code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairingPayload {
+    /// Version of the payload.
+    pub v: u32,
+    /// Address of the API, e.g. `https://nas.example.com:5001/webman/3rdparty/NCManager/api.cgi`.
+    pub url: String,
+    /// SHA-256 of the certificate's public key (SPKI), hex.
+    pub pin: String,
+    /// One-time code.
+    pub code: String,
+}
+
+/// Request of a device to pair (unauthenticated, protected by the code).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairRequest {
+    pub code: String,
+    pub name: String,
+    /// Public key (P-256, SEC1 uncompressed, base64url).
+    pub public_key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairAnswer {
+    pub device_id: String,
+    pub user: String,
+    pub expires_at: u64,
+}
+
+/// Confirm the password (and 2-step code) before dangerous actions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepUpRequest {
+    pub password: String,
+    pub otp: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepUpAnswer {
+    pub until: u64,
+}
+
+/// A diagnostic report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagnosticReport {
+    pub id: String,
+    pub created_at: u64,
+    pub size: u64,
+    /// The check against all raw values found nothing.
+    pub verified: bool,
+    pub file_name: String,
+}
+
+/// Result of the last drift check.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DriftReport {
+    pub checked_at: u64,
+    /// DSM version at the check; a change triggers a full check.
+    pub dsm_version: String,
+    pub php_packages: BTreeMap<String, String>,
+    pub instances: BTreeMap<String, Vec<Finding>>,
+}
+
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { remote_access: false, drift_check_hours: 6, device_lifetime_days: 90 }
+    }
+}
+
+impl ApiError {
+    pub fn new(code: &str, message: &str) -> Self {
+        Self { code: code.into(), message: message.into(), args: BTreeMap::new() }
+    }
+
+    #[must_use]
+    pub fn with(mut self, key: &str, value: impl Into<String>) -> Self {
+        self.args.insert(key.into(), value.into());
+        self
+    }
+}
+
+impl FindingCounts {
+    pub fn add(&mut self, severity: Severity) {
+        match severity {
+            Severity::Critical => self.critical += 1,
+            Severity::Warning => self.warning += 1,
+            Severity::Info => self.info += 1,
+            Severity::Ok => self.ok += 1,
+        }
+    }
+
+    pub fn health(&self) -> Health {
+        if self.critical > 0 {
+            Health::Problem
+        } else if self.warning > 0 {
+            Health::Attention
+        } else if self.ok + self.info > 0 {
+            Health::Good
+        } else {
+            Health::Unknown
+        }
+    }
+}
+
+impl JobState {
+    pub fn finished(self) -> bool {
+        matches!(self, Self::Done | Self::Failed | Self::Cancelled)
+    }
+}
+
+/// Paths of the API, relative to the API base.
+pub mod paths {
+    pub const INFO: &str = "/api/v1/info";
+    pub const INSTANCES: &str = "/api/v1/instances";
+    pub const DISCOVER: &str = "/api/v1/instances/discover";
+    pub const TEMPLATES: &str = "/api/v1/templates";
+    pub const VALIDATE: &str = "/api/v1/validate";
+    pub const INSTALL: &str = "/api/v1/install";
+    pub const JOBS: &str = "/api/v1/jobs";
+    pub const AUDIT: &str = "/api/v1/audit";
+    pub const DEVICES: &str = "/api/v1/devices";
+    pub const PAIRING: &str = "/api/v1/devices/pairing";
+    pub const PAIR: &str = "/api/v1/pair";
+    pub const STEP_UP: &str = "/api/v1/auth/step-up";
+    pub const SETTINGS: &str = "/api/v1/settings";
+    pub const HELPER: &str = "/api/v1/helper";
+    pub const HELPER_TASK: &str = "/api/v1/helper/task";
+    pub const DIAGNOSTICS: &str = "/api/v1/diagnostics";
+    pub const DRIFT: &str = "/api/v1/drift";
+    pub const BACKUPS: &str = "/api/v1/backups";
+    pub const OPENAPI: &str = "/api/v1/openapi.json";
+}
+
+/// Headers of the API.
+pub mod headers {
+    /// Marks requests of the app; browsers cannot add it to cross-site
+    /// requests, so it protects against CSRF together with the origin check.
+    pub const CLIENT: &str = "x-ncm-client";
+    /// Device id of a paired device.
+    pub const DEVICE: &str = "x-ncm-device";
+    /// Unix time of a signed request.
+    pub const TIME: &str = "x-ncm-time";
+    /// Random value of a signed request (no replays).
+    pub const NONCE: &str = "x-ncm-nonce";
+    /// ECDSA P-256 signature (base64url, fixed 64 bytes) over the canonical request.
+    pub const SIGNATURE: &str = "x-ncm-signature";
+}
+
+/// The text a device signs: method, path, time, nonce and the SHA-256 of
+/// the body, one per line.
+pub fn canonical_request(method: &str, path: &str, time: u64, nonce: &str, body_sha256_hex: &str) -> String {
+    format!("NCM1\n{}\n{}\n{}\n{}\n{}", method.to_ascii_uppercase(), path, time, nonce, body_sha256_hex)
+}

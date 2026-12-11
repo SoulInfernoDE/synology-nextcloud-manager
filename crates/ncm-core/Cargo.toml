@@ -1,0 +1,26 @@
+[package]
+name = "ncm-core"
+description = "Logic of Manager for Nextcloud: templates, checks, generated configuration and plans"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+ncm-api = { path = "../ncm-api" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+hex.workspace = true
+similar = "2"
+regex = "1"
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

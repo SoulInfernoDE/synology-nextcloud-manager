@@ -1,0 +1,22 @@
+[package]
+name = "ncm-api"
+description = "Types of the versioned HTTP/JSON API of the Manager for Nextcloud agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+# Derive OpenAPI schemas (used by the agent to publish its specification).
+openapi = ["dep:utoipa"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+utoipa = { version = "5", optional = true, features = ["preserve_order"] }
+
+[lints]
+workspace = true

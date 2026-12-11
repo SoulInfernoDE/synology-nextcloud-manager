@@ -1,0 +1,256 @@
+//! Adopting an existing installation: what the system has becomes the
+//! profile. Nothing changes on the system; the user's own adjustments
+//! become the wanted state, and later checks compare against them.
+
+use ncm_api::{
+    CacheKind, DatabaseKind, InstanceKind, Observed, Profile, RuntimeKind, SystemFacts, TemplateId, WebServer,
+};
+
+use crate::templates;
+
+/// A profile that describes the installation as it is.
+pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Profile {
+    let mut p = templates::build(templates::suggested(facts), facts);
+    p.template = TemplateId::Custom;
+    let sys = |key: &str| o.system_config.get(key).and_then(|v| v.as_str().map(str::to_string));
+    let sys_num = |key: &str| o.system_config.get(key).and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
+
+    p.runtime.kind = if kind == InstanceKind::Native { RuntimeKind::Native } else { RuntimeKind::Docker };
+    if let Some(v) = &o.php_version
+        && let Some((major, minor)) = crate::versions::major_minor(v) {
+            p.runtime.php_version = format!("{major}.{minor}");
+        }
+    if let Some(ws) = &o.web_service {
+        p.runtime.web_server = if ws.backend.contains("nginx") { WebServer::Nginx } else { WebServer::Apache };
+        p.web.timeout_seconds = ws.read_timeout.max(ws.connect_timeout);
+        if let Some(name) = &ws.php_profile {
+            p.runtime.php_profile = name.clone();
+        }
+    }
+    if let Some(portal) = &o.portal {
+        p.hostname = portal.fqdn.clone();
+        p.web.hsts = portal.hsts;
+    }
+    if p.hostname.is_empty()
+        && let Some(url) = sys("overwrite.cli.url") {
+            let host = url.split("://").nth(1).unwrap_or(&url).split(['/', ':']).next().unwrap_or("").to_string();
+            if host != "localhost" {
+                p.hostname = host;
+            }
+        }
+    p.nextcloud.trusted_domains = o
+        .system_config
+        .get("trusted_domains")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    if let Some(list) = o.system_config.get("trusted_proxies").and_then(|v| v.as_array()) {
+        p.nextcloud.trusted_proxies = list.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
+    }
+    p.nextcloud.overwrite_protocol = sys("overwriteprotocol").unwrap_or_default();
+    p.nextcloud.default_phone_region = sys("default_phone_region").unwrap_or_default();
+    p.nextcloud.default_language = sys("default_language").or_else(|| sys("force_language")).unwrap_or_default();
+    p.nextcloud.default_locale = sys("default_locale").unwrap_or_default();
+    if let Some(h) = sys_num("maintenance_window_start") {
+        p.nextcloud.maintenance_window_start = u32::try_from(h).unwrap_or(1);
+    }
+    if let Some(l) = sys_num("loglevel") {
+        p.nextcloud.loglevel = u32::try_from(l).unwrap_or(2);
+    }
+    if let Some(s) = sys_num("log_rotate_size") {
+        p.nextcloud.log_rotate_size = s;
+    }
+
+    p.paths.webroot = o.webroot.clone();
+    if let Some(d) = &o.datadirectory {
+        p.paths.data = d.clone();
+    }
+    p.paths.log_file = sys("logfile").unwrap_or_default();
+    p.paths.temp = sys("tempdirectory").unwrap_or_default();
+
+    // PHP of the web server
+    let fpm = |key: &str| o.php_fpm.get(key).cloned();
+    if let Some(v) = fpm("memory_limit") {
+        p.php.memory_limit = v;
+    }
+    if let Some(v) = fpm("upload_max_filesize") {
+        p.php.upload_max_filesize = v;
+    }
+    if let Some(v) = fpm("post_max_size") {
+        p.php.post_max_size = v;
+    }
+    if let Some(v) = fpm("max_execution_time").and_then(|v| v.parse().ok()) {
+        p.php.max_execution_time = v;
+    }
+    if let Some(v) = fpm("max_input_time").and_then(|v| v.parse().ok()) {
+        p.php.max_input_time = v;
+    }
+    if let Some(v) = fpm("output_buffering") {
+        p.php.output_buffering = v;
+    }
+    if let Some(v) = fpm("opcache.memory_consumption").and_then(|v| v.parse().ok()) {
+        p.php.opcache_memory_mb = v;
+    }
+    if let Some(v) = fpm("opcache.interned_strings_buffer").and_then(|v| v.parse().ok()) {
+        p.php.opcache_interned_strings_mb = v;
+    }
+    if let Some(v) = fpm("apc.shm_size") {
+        p.php.apcu_shm_size = v;
+    }
+    if let Some(v) = fpm("date.timezone") {
+        p.php.timezone = v;
+    }
+    p.php.sessions_in_redis = fpm("session.save_handler").is_some_and(|h| h == "redis");
+    if let Some(f) = &o.fpm {
+        p.php.fpm = f.clone();
+    }
+    if !o.php_extensions_fpm.is_empty() {
+        p.php.extensions = o.php_extensions_fpm.clone();
+    }
+    if let Some(v) = o.php_cli.get("memory_limit") {
+        p.php.cli_memory_limit = v.clone();
+    }
+    if let Some(ob) = &o.open_basedir {
+        let generated = crate::config::php::open_basedir(&p, facts);
+        let known: Vec<&str> = generated.split(':').collect();
+        p.php.extra_open_basedir = ob
+            .split(':')
+            .filter(|part| !part.is_empty() && !known.contains(part) && crate::config::php::suspicious_open_basedir(part).is_empty())
+            .map(str::to_string)
+            .collect();
+    }
+
+    // Cache
+    let locking = sys("memcache.locking").unwrap_or_default();
+    if !locking.contains("Redis") {
+        p.cache.kind = CacheKind::ApcuOnly;
+        p.php.sessions_in_redis = false;
+    } else if let Some(host) = o.system_config.get("redis").and_then(|r| r.get("host")).and_then(|h| h.as_str()) {
+        p.cache.socket = host.starts_with('/');
+        if host.contains("/var/packages/redis") || host == "127.0.0.1" && kind == InstanceKind::Native {
+            p.cache.kind = CacheKind::RedisPackage;
+        }
+        if p.cache.socket
+            && let Some(dir) = host.rsplit_once('/').map(|x| x.0).and_then(|d| d.rsplit_once('/').map(|x| x.0)) {
+                p.paths.sockets = dir.to_string();
+            }
+    }
+    if let Some(r) = &o.redis {
+        if let Some(policy) = &r.policy {
+            p.cache.maxmemory_policy = policy.clone();
+        }
+        if let Some(m) = r.maxmemory {
+            p.cache.maxmemory = if m == 0 { "0".into() } else { format!("{}mb", m >> 20) };
+        }
+    }
+
+    // Database
+    let dbtype = sys("dbtype").unwrap_or_default();
+    let dbhost = sys("dbhost").unwrap_or_default();
+    if dbtype == "pgsql" {
+        p.database.kind = if kind == InstanceKind::Native { DatabaseKind::PostgresqlPackage } else { DatabaseKind::PostgresqlContainer };
+    } else if dbhost.contains("mysqld10.sock") || dbhost.contains("mysqld10") {
+        p.database.kind = DatabaseKind::Mariadb10Package;
+    }
+    p.database.socket = dbhost.contains(".sock") || dbhost.contains(":/");
+    if let Some(name) = sys("dbname") {
+        p.database.name = name;
+    }
+    if let Some(user) = sys("dbuser") {
+        p.database.user = user;
+    }
+    if let Some(db) = &o.database {
+        let var = |k: &str| db.variables.get(k).cloned();
+        if let Some(v) = var("transaction_isolation").or_else(|| var("tx_isolation")) {
+            p.database.transaction_isolation = v;
+        }
+        if let Some(v) = var("innodb_buffer_pool_size").and_then(|v| v.parse::<u64>().ok()) {
+            p.database.buffer_pool_size = crate::units::format_size(v);
+        }
+        if let Some(v) = var("max_connections").and_then(|v| v.parse().ok()) {
+            p.database.max_connections = v;
+        }
+        if let Some(v) = var("max_allowed_packet").and_then(|v| v.parse::<u64>().ok()) {
+            p.database.max_allowed_packet = crate::units::format_size(v);
+        }
+        p.database.binlog = var("log_bin").is_some_and(|v| v == "ON");
+        p.database.slow_log = var("slow_query_log").is_some_and(|v| v == "ON");
+        if let Some(v) = var("character_set_server") {
+            p.database.character_set = v;
+        }
+        if let Some(v) = var("collation_server") {
+            p.database.collation = v;
+        }
+    }
+
+    // Sharing and retention
+    let app = |key: &str| o.app_config.get(key).cloned();
+    p.nextcloud.sharing.user_enumeration = app("core.shareapi_allow_share_dialog_user_enumeration").is_none_or(|v| v == "yes");
+    p.nextcloud.sharing.profile_enabled_by_default = app("settings.profile_enabled_by_default").is_none_or(|v| v == "1");
+    p.nextcloud.sharing.default_expire_days = if app("core.shareapi_default_expire_date").is_some_and(|v| v == "yes") {
+        app("core.shareapi_expire_after_n_days").and_then(|v| v.parse().ok()).unwrap_or(7)
+    } else {
+        0
+    };
+    p.nextcloud.sharing.default_quota = app("files.default_quota").unwrap_or_default();
+    if let Some(v) = app("activity.activity_expire_days").and_then(|v| v.parse().ok()) {
+        p.nextcloud.retention.activity_expire_days = v;
+    }
+    if let Some(v) = sys("versions_retention_obligation") {
+        p.nextcloud.retention.versions = v;
+    }
+    if let Some(v) = sys("trashbin_retention_obligation") {
+        p.nextcloud.retention.trashbin = v;
+    }
+
+    // Kernel: keep what is set now for the keys the manager knows.
+    p.kernel.values = o
+        .sysctl
+        .iter()
+        .filter(|(k, _)| crate::config::sysctl::ALLOWED.contains(&k.as_str()))
+        .filter(|(k, _)| p.kernel.values.contains_key(*k) || o.sysctl_managed)
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+
+    if let Some(task) = &o.cron_task {
+        p.cron.interval_minutes = task.interval_minutes.max(1);
+        p.cron.mail_on_error = task.mail_on_error;
+    }
+    p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn adopts_what_is_there() {
+        let mut o = Observed { installed: true, webroot: "/volume1/web/cloud".into(), datadirectory: Some("/volume2/cloud-data".into()), ..Observed::default() };
+        o.system_config.insert("overwrite.cli.url".into(), json!("https://cloud.example.com"));
+        o.system_config.insert("trusted_domains".into(), json!(["cloud.example.com", "192.0.2.5"]));
+        o.system_config.insert("memcache.locking".into(), json!("\\OC\\Memcache\\Redis"));
+        o.system_config.insert("redis".into(), json!({"host": "/volume1/docker/stack/sockets/redis/redis.sock", "port": 0}));
+        o.system_config.insert("dbhost".into(), json!("localhost:/volume1/docker/stack/sockets/mysqld/mysqld.sock"));
+        o.system_config.insert("loglevel".into(), json!(1));
+        o.php_fpm.insert("memory_limit".into(), "2G".into());
+        o.php_fpm.insert("session.save_handler".into(), "redis".into());
+        o.app_config.insert("files.default_quota".into(), "200,3 MB".into());
+        let facts = SystemFacts { memory_mb: 8192, ..SystemFacts::default() };
+        let p = profile_from(&o, InstanceKind::Native, &facts);
+        assert_eq!(p.template, TemplateId::Custom);
+        assert_eq!(p.hostname, "cloud.example.com");
+        assert_eq!(p.paths.webroot, "/volume1/web/cloud");
+        assert_eq!(p.paths.data, "/volume2/cloud-data");
+        assert_eq!(p.php.memory_limit, "2G");
+        assert!(p.php.sessions_in_redis);
+        assert_eq!(p.cache.kind, CacheKind::RedisContainer);
+        assert!(p.cache.socket);
+        assert_eq!(p.paths.sockets, "/volume1/docker/stack/sockets");
+        assert!(p.database.socket);
+        assert_eq!(p.nextcloud.loglevel, 1);
+        // The odd quota is kept as is: adopting changes nothing.
+        assert_eq!(p.nextcloud.sharing.default_quota, "200,3 MB");
+        assert_eq!(p.nextcloud.trusted_domains.len(), 2);
+    }
+}

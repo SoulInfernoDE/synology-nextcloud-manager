@@ -1,0 +1,24 @@
+# Rust
+/target/
+/apps/desktop/src-tauri/target/
+/apps/desktop/src-tauri/gen/schemas/
+
+# Node
+node_modules/
+/ui/app/dist/
+/ui/packages/*/dist/
+
+# Build output
+/dist/
+/build/
+
+# Editors / OS
+.idea/
+.vscode/*
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local environment
+.env
+.env.*
