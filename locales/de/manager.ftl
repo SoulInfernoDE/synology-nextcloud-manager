@@ -46,6 +46,7 @@ action-start = Starten
 action-retry = Erneut versuchen
 action-resume = Fortsetzen
 action-undo = Diese Änderungen rückgängig machen
+action-apply-profile = Soll-Zustand umsetzen
 action-save = Speichern
 action-adopt = So übernehmen, wie sie ist
 action-adopt-recommended = Mit empfohlenen Werten übernehmen
@@ -345,7 +346,7 @@ expert-title = Experteneinstellungen
 expert-text = Der Soll-Zustand dieser Installation. Jeder Wert wird vor dem Speichern geprüft. Änderungen wirken, wenn Sie sie ausführen.
 expert-not-adopted = Übernehmen Sie die Installation zuerst.
 expert-raw = Als JSON bearbeiten
-expert-saved = Gespeichert. Mit „Alles Empfohlene beheben“ setzen Sie die neuen Werte um.
+expert-saved = Gespeichert. Mit „Soll-Zustand umsetzen“ führen Sie die Änderungen aus.
 expert-issues = Bitte prüfen Sie diese Werte
 
 ## Verbinden (Apps)

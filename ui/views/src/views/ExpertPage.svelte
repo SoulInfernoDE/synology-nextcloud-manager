@@ -98,12 +98,12 @@
     {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
     <div class="row">
       <button class="btn primary" onclick={save}>{t('action-save')}</button>
-      <button class="btn" onclick={() => (planOpen = true)}>{t('action-fix-all')}</button>
+      <button class="btn" onclick={() => (planOpen = true)}>{t('action-apply-profile')}</button>
     </div>
   {/if}
 </div>
 
-{#if planOpen}<PlanDialog findings={[]} onclose={() => (planOpen = false)} />{/if}
+{#if planOpen}<PlanDialog findings={['*']} onclose={() => (planOpen = false)} />{/if}
 
 <style>
   .grid-2 {

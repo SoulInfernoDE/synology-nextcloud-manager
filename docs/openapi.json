@@ -1931,7 +1931,7 @@
       "PlanRequest": {
         "properties": {
           "findings": {
-            "description": "Fix these findings; empty with `profile` = make the system match the profile.",
+            "description": "Fix these findings; empty = all fixable findings; `[\"*\"]` = make the\nwhole system match the profile.",
             "items": {
               "type": "string"
             },

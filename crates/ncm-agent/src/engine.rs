@@ -151,7 +151,12 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
         }
     }
     let rated = rules::check(&observed, &profile, &facts);
-    let fixes: Vec<Fix> = if request.findings.is_empty() {
+    let fixes: Vec<Fix> = if request.findings.iter().any(|f| f == "*") {
+        // Bring everything to the profile, whether a check complained or not.
+        let mut all = vec![Fix::PhpProfile, Fix::PhpCli, Fix::Sysctl, Fix::NextcloudConfig, Fix::CronTask, Fix::Permissions, Fix::DbConfig, Fix::RedisConfig];
+        all.push(if profile.runtime.web_server == WebServer::Nginx { Fix::NginxConf } else { Fix::ApacheConf });
+        all
+    } else if request.findings.is_empty() {
         rated.iter().filter_map(|r| r.fix).collect()
     } else {
         rated.iter().filter(|r| request.findings.contains(&r.finding.id)).filter_map(|r| r.fix).collect()
@@ -450,8 +455,23 @@ fn install_steps(r: &InstallRequest, facts: &SystemFacts) -> Result<(Vec<ncm_api
         container: if native { String::new() } else { format!("{}-app", compose::project_name(p)) },
         php: p.runtime.php_version.clone(),
     };
-    // Folders
+    // The project folder first; writing its files marks it as the manager's.
     add("step-folder-project", Request::EnsureFolder { path: p.paths.project.clone(), uid: 0, gid: 0, mode: 0o755 });
+    // Secrets
+    for name in [config::secret::DB_ROOT, config::secret::DB_USER, config::secret::REDIS] {
+        add("step-secrets", Request::EnsureSecret { name: name.into() });
+    }
+    // Database and Redis containers
+    let project = p.paths.project.clone();
+    let compose_text = if native { compose::native_services(p) } else { compose::docker_services(p, 18080) };
+    add("step-compose", Request::WriteFile { file: ManagedFile::Compose { project: project.clone() }, content: compose_text, backup: "install".into() });
+    add("step-compose", Request::WriteFile { file: ManagedFile::ComposeEnv { project: project.clone() }, content: compose::env_file(p), backup: "install".into() });
+    let socket = native.then_some("/run/mysqld/mysqld.sock");
+    add("step-compose", Request::WriteFile { file: ManagedFile::MariadbCnf { project: project.clone() }, content: mariadb::server_cnf(p, socket), backup: "install".into() });
+    if p.cache.kind != CacheKind::ApcuOnly {
+        add("step-compose", Request::WriteFile { file: ManagedFile::RedisConf { project: project.clone() }, content: redis::redis_conf(p, native.then_some("/run/redis")), backup: "install".into() });
+    }
+    // Further folders (the project carries the marker now)
     add("step-folder-backups", Request::EnsureFolder { path: p.paths.backups.clone(), uid: 0, gid: 0, mode: 0o700 });
     let data_owner = if native { (http_uid, http_gid) } else { (compose::WWW_DATA_UID, compose::WWW_DATA_UID) };
     add("step-folder-data", Request::EnsureFolder { path: p.paths.data.clone(), uid: data_owner.0, gid: data_owner.1, mode: 0o750 });
@@ -468,20 +488,6 @@ fn install_steps(r: &InstallRequest, facts: &SystemFacts) -> Result<(Vec<ncm_api
         }
     } else {
         add("step-folder-webroot", Request::EnsureFolder { path: p.paths.webroot.clone(), uid: compose::WWW_DATA_UID, gid: compose::WWW_DATA_UID, mode: 0o750 });
-    }
-    // Secrets
-    for name in [config::secret::DB_ROOT, config::secret::DB_USER, config::secret::REDIS] {
-        add("step-secrets", Request::EnsureSecret { name: name.into() });
-    }
-    // Database and Redis containers
-    let project = p.paths.project.clone();
-    let compose_text = if native { compose::native_services(p) } else { compose::docker_services(p, 18080) };
-    add("step-compose", Request::WriteFile { file: ManagedFile::Compose { project: project.clone() }, content: compose_text, backup: "install".into() });
-    add("step-compose", Request::WriteFile { file: ManagedFile::ComposeEnv { project: project.clone() }, content: compose::env_file(p), backup: "install".into() });
-    let socket = native.then_some("/run/mysqld/mysqld.sock");
-    add("step-compose", Request::WriteFile { file: ManagedFile::MariadbCnf { project: project.clone() }, content: mariadb::server_cnf(p, socket), backup: "install".into() });
-    if p.cache.kind != CacheKind::ApcuOnly {
-        add("step-compose", Request::WriteFile { file: ManagedFile::RedisConf { project: project.clone() }, content: redis::redis_conf(p, native.then_some("/run/redis")), backup: "install".into() });
     }
     add("step-containers", Request::Compose { project: project.clone(), action: ComposeAction::Up });
 

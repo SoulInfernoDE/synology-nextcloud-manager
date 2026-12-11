@@ -27,13 +27,17 @@ pub fn compose(project: &str, action: ComposeAction) -> Result<String, String> {
     let file = format!("{real_s}/compose.yaml");
     let mut args = vec!["compose".to_string(), "-f".into(), file, "--project-directory".into(), real_s.clone()];
     match action {
-        ComposeAction::Up => args.extend(["up".into(), "-d".into(), "--wait".into(), "--wait-timeout".into(), "300".into()]),
+        ComposeAction::Up => args.extend(["up".into(), "-d".into(), "--quiet-pull".into(), "--wait".into(), "--wait-timeout".into(), "300".into()]),
         ComposeAction::Down => args.push("down".into()),
         ComposeAction::Pull => args.push("pull".into()),
         ComposeAction::Restart => args.extend(["up".into(), "-d".into(), "--force-recreate".into(), "--wait".into(), "--wait-timeout".into(), "300".into()]),
     }
     let out = Run::new(DOCKER, args).cwd(&real_s).timeout(900).run();
-    if out.ok() { Ok(out.text()) } else { Err(format!("compose-failed: {}", ncm_core::secrets::mask_and_shorten(&out.text(), 1500))) }
+    if out.ok() {
+        Ok(ncm_core::secrets::mask_and_tail(&out.text(), 2000))
+    } else {
+        Err(format!("compose-failed: {}", ncm_core::secrets::mask_and_tail(&out.text(), 1500)))
+    }
 }
 
 /// Applies the manager's kernel values now (DSM applies the file at boot).

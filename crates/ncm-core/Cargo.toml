@@ -21,6 +21,7 @@ regex = "1"
 
 [dev-dependencies]
 proptest = "1"
+yaml-rust2 = "0.10"
 
 [lints]
 workspace = true

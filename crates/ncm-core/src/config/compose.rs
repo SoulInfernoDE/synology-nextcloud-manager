@@ -74,13 +74,15 @@ fn mariadb_service(p: &Profile, socket_only: bool) -> String {
         s.push_str(&format!("      TZ: {}\n", q(&p.database.timezone)));
     }
     s.push_str("    volumes:\n");
-    s.push_str(&format!("      - {}:/var/lib/mysql\n", q(&p.paths.database)));
+    s.push_str(&format!("      - {}\n", q(&format!("{}:/var/lib/mysql", p.paths.database))));
     s.push_str("      - ./conf/mariadb.cnf:/etc/mysql/conf.d/zz-nextcloud-manager.cnf:ro\n");
-    s.push_str(&format!("      - {}:/backups\n", q(&p.paths.backups)));
+    s.push_str(&format!("      - {}\n", q(&format!("{}:/backups", p.paths.backups))));
     if socket_only {
-        s.push_str(&format!("      - {}:/run/mysqld\n", q(&format!("{}/mysqld", p.paths.sockets))));
+        s.push_str(&format!("      - {}\n", q(&format!("{}/mysqld:/run/mysqld", p.paths.sockets))));
         s.push_str("    network_mode: none\n");
-        s.push_str("    healthcheck:\n      test: [\"CMD\", \"healthcheck.sh\", \"--su-mysql\", \"--connect\", \"--innodb_initialized\"]\n");
+        // `--connect` tests TCP and fails on purpose with skip_networking;
+        // the InnoDB test runs over the socket.
+        s.push_str("    healthcheck:\n      test: [\"CMD\", \"healthcheck.sh\", \"--su-mysql\", \"--no-connect\", \"--innodb_initialized\"]\n");
     } else {
         s.push_str("    networks: [nextcloud]\n");
         s.push_str("    healthcheck:\n      test: [\"CMD\", \"healthcheck.sh\", \"--connect\", \"--innodb_initialized\"]\n");
@@ -98,7 +100,7 @@ fn redis_service(p: &Profile, socket_only: bool) -> String {
     s.push_str("    command: [\"redis-server\", \"/usr/local/etc/redis/redis.conf\"]\n");
     s.push_str("    env_file: .env\n    volumes:\n      - ./conf/redis.conf:/usr/local/etc/redis/redis.conf:ro\n");
     if socket_only {
-        s.push_str(&format!("      - {}:/run/redis\n", q(&format!("{}/redis", p.paths.sockets))));
+        s.push_str(&format!("      - {}\n", q(&format!("{}/redis:/run/redis", p.paths.sockets))));
         s.push_str("    network_mode: none\n");
         s.push_str(
             "    healthcheck:\n      test: [\"CMD-SHELL\", \"redis-cli -s /run/redis/redis.sock --no-auth-warning -a \\\"$$REDIS_PASSWORD\\\" ping | grep -q PONG\"]\n",
@@ -149,8 +151,8 @@ pub fn docker_services(p: &Profile, http_port: u16) -> String {
     out.push_str(&format!("      PHP_UPLOAD_LIMIT: {}\n", q(&p.php.upload_max_filesize)));
     out.push_str("      APACHE_BODY_LIMIT: \"0\"\n");
     out.push_str("    volumes:\n");
-    out.push_str(&format!("      - {}:/var/www/html\n", q(&p.paths.webroot)));
-    out.push_str(&format!("      - {}:/var/www/html/data\n", q(&p.paths.data)));
+    out.push_str(&format!("      - {}\n", q(&format!("{}:/var/www/html", p.paths.webroot))));
+    out.push_str(&format!("      - {}\n", q(&format!("{}:/var/www/html/data", p.paths.data))));
     out.push_str("    depends_on:\n      mariadb:\n        condition: service_healthy\n");
     if p.cache.kind != CacheKind::ApcuOnly {
         out.push_str("      redis:\n        condition: service_healthy\n");
@@ -211,6 +213,24 @@ mod tests {
         assert!(!c.contains(":latest"));
         let env = env_file(&p);
         assert!(env.contains("REDIS_HOST_PASSWORD=@@NCM_SECRET:redis_password@@"));
+    }
+
+    /// Every generated file must be valid YAML with the expected services.
+    #[test]
+    fn files_parse_as_yaml() {
+        let mut docker = Profile::default();
+        docker.runtime.kind = RuntimeKind::Docker;
+        docker.paths.data = "/volume1/nc data/with \"quote\"".into();
+        for (text, services) in [(native_services(&Profile::default()), vec!["mariadb", "redis"]), (docker_services(&docker, 8080), vec!["app", "mariadb", "redis"])] {
+            let docs = yaml_rust2::YamlLoader::load_from_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+            let doc = &docs[0];
+            for s in services {
+                assert!(!doc["services"][s].is_badvalue(), "{s} missing in\n{text}");
+                for v in doc["services"][s]["volumes"].as_vec().unwrap_or(&vec![]) {
+                    assert!(v.as_str().is_some_and(|x| x.contains(":/")), "{v:?}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -111,6 +111,23 @@ pub fn shorten(masked: &str, max: usize) -> String {
     out
 }
 
+/// Mask, then keep the end (where errors are) of at most `max` characters,
+/// starting at a line.
+pub fn mask_and_tail(text: &str, max: usize) -> String {
+    let masked: Vec<String> = text.lines().map(mask_line).collect();
+    let mut out: Vec<&str> = Vec::new();
+    let mut len = 0;
+    for line in masked.iter().rev() {
+        if len + line.len() + 1 > max {
+            break;
+        }
+        len += line.len() + 1;
+        out.push(line);
+    }
+    out.reverse();
+    out.join("\n")
+}
+
 /// Mask, then shorten: the only safe order.
 pub fn mask_and_shorten(line: &str, max: usize) -> String {
     shorten(&mask_line(line), max)

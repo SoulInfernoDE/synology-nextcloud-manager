@@ -17,6 +17,8 @@
 //! - Every location with `add_header` repeats all security headers and HSTS,
 //!   because nginx drops inherited headers there.
 //! - `acme-challenge` and `pki-validation` stay reachable.
+//! - `fastcgi_intercept_errors off`: Web Station's error page profile would
+//!   otherwise turn Nextcloud's own 401 (WebDAV sign-in) into a 404 page.
 
 use ncm_api::Profile;
 
@@ -97,7 +99,7 @@ pub fn native_user_conf(p: &Profile, fpm_socket: &str) -> String {
          \x20   fastcgi_param modHeadersAvailable true;\n\
          \x20   fastcgi_param front_controller_active true;\n\
          \x20   fastcgi_pass unix:{socket};\n\
-         \x20   fastcgi_intercept_errors on;\n\
+         \x20   fastcgi_intercept_errors off;\n\
          \x20   fastcgi_request_buffering on;\n\
          \x20   fastcgi_max_temp_file_size 0;\n\
          \x20   fastcgi_read_timeout {timeout}s;\n\
@@ -227,6 +229,7 @@ mod tests {
         assert!(c.contains("(?:$|/)"));
         assert!(c.contains("try_files $fastcgi_script_name =404;"));
         assert!(c.contains("fastcgi_request_buffering on;"));
+        assert!(c.contains("fastcgi_intercept_errors off;"));
         assert!(c.contains("acme-challenge"));
         assert!(c.contains("client_max_body_size 16G;"));
         assert!(c.contains("client_body_timeout 300s;"));

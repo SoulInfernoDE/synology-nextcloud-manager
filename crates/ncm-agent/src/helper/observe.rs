@@ -104,9 +104,12 @@ fn after_marker(text: &str) -> Option<Value> {
     serde_json::from_str(json.trim()).ok()
 }
 
-/// Owner of `config/config.php`: `occ` runs as this account.
+/// Owner of `config/config.php` (before the installation: of the `config`
+/// folder): `occ` runs as this account, never as root.
 pub fn owner(webroot: &str) -> Option<(u32, u32)> {
-    let meta = std::fs::metadata(format!("{webroot}/config/config.php")).ok()?;
+    let meta = std::fs::metadata(format!("{webroot}/config/config.php"))
+        .or_else(|_| std::fs::metadata(format!("{webroot}/config")))
+        .ok()?;
     (meta.uid() != 0).then_some((meta.uid(), meta.gid()))
 }
 

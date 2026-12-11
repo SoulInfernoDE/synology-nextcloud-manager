@@ -46,6 +46,7 @@ action-start = Start
 action-retry = Try again
 action-resume = Continue
 action-undo = Undo these changes
+action-apply-profile = Apply the wanted state
 action-save = Save
 action-adopt = Take over as it is
 action-adopt-recommended = Take over with recommended values
@@ -345,7 +346,7 @@ expert-title = Expert settings
 expert-text = The wanted state of this installation. Every value is checked before it is saved. Changes take effect when you apply them.
 expert-not-adopted = Take the installation over first.
 expert-raw = Edit as JSON
-expert-saved = Saved. Use “Fix all recommended” to apply the new values.
+expert-saved = Saved. Use “Apply the wanted state” to make the changes.
 expert-issues = Please check these values
 
 ## Connect (apps)

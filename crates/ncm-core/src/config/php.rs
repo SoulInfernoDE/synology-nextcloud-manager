@@ -125,7 +125,9 @@ pub fn fpm_settings(p: &Profile) -> BTreeMap<String, String> {
         m.insert("session.save_handler".into(), "redis".into());
         m.insert("session.save_path".into(), redis_session_path(p));
         m.insert("redis.session.locking_enabled".into(), "1".into());
-        m.insert("redis.session.lock_retries".into(), "-1".into());
+        // Waits at most 2000 × 10 ms for a session lock; -1 (endless) hangs a
+        // worker forever when Redis refuses the connection.
+        m.insert("redis.session.lock_retries".into(), "2000".into());
         m.insert("redis.session.lock_wait_time".into(), "10000".into());
     }
     for (k, v) in &p.expert.php_ini {
@@ -211,12 +213,26 @@ pub fn web_station_profile(p: &Profile, facts: &SystemFacts, uuid: Option<&str>,
             "max_spare_servers": p.php.fpm.max_spare_servers,
         },
         "extensions": extensions_for_profile(p),
-        "php_settings": fpm_settings(p),
+        "php_settings": quoted(fpm_settings(p)),
     });
     if let Some(uuid) = uuid {
         value["uuid"] = json!(uuid);
     }
     value
+}
+
+/// Web Station writes the values into an ini file without quotes; PHP's
+/// ini parser treats `&`, `;`, `=` and others as syntax there (a Redis
+/// `session.save_path` would lose everything after the first `&`). Such
+/// values get quotes.
+fn quoted(m: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    m.into_iter()
+        .map(|(k, v)| {
+            let plain = v.chars().all(|c| c.is_ascii_alphanumeric() || "._-/:,".contains(c));
+            let value = if plain || v.starts_with('"') { v } else { format!("\"{}\"", v.replace('"', "")) };
+            (k, value)
+        })
+        .collect()
 }
 
 /// Web Station lists APCu under the PHP settings, not as an extension.
@@ -287,6 +303,9 @@ mod tests {
         let p = templates::build(TemplateId::Recommended, &facts());
         let v = web_station_profile(&p, &facts(), Some("u-1"), 13);
         assert_eq!(v["uuid"], "u-1");
+        let path = v["php_settings"]["session.save_path"].as_str().unwrap();
+        assert!(path.starts_with('"') && path.ends_with('"') && path.contains("&auth="), "{path}");
+        assert_eq!(v["php_settings"]["memory_limit"], "1G");
         assert_eq!(v["custom_open_basedir"], true);
         let ext: Vec<String> = serde_json::from_value(v["extensions"].clone()).unwrap();
         assert!(ext.contains(&"redis".to_string()));

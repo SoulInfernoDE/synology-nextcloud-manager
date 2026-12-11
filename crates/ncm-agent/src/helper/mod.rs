@@ -173,7 +173,7 @@ fn result(r: Result<Value, String>) -> Response {
         Err(e) => {
             let (code, log) = e.split_once(": ").map_or((e.as_str(), ""), |(c, l)| (c, l));
             let code = if code.chars().all(|c| c.is_ascii_lowercase() || c == '-' || c.is_ascii_digit()) { code } else { "failed" };
-            Response::fail(code, ncm_core::secrets::mask_and_shorten(if log.is_empty() { &e } else { log }, 2000))
+            Response::fail(code, ncm_core::secrets::mask_and_tail(if log.is_empty() { &e } else { log }, 2000))
         }
     }
 }

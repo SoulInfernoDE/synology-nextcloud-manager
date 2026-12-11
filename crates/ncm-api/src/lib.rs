@@ -534,7 +534,8 @@ pub struct UpdateInfo {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlanRequest {
-    /// Fix these findings; empty with `profile` = make the system match the profile.
+    /// Fix these findings; empty = all fixable findings; `["*"]` = make the
+    /// whole system match the profile.
     #[serde(default)]
     pub findings: Vec<String>,
     pub profile: Option<Profile>,
