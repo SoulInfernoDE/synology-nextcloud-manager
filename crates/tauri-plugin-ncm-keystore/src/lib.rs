@@ -36,7 +36,7 @@ pub struct Keystore<R: Runtime> {
     #[cfg(target_os = "android")]
     handle: PluginHandle<R>,
     #[cfg(not(target_os = "android"))]
-    _marker: std::marker::PhantomData<R>,
+    _marker: std::marker::PhantomData<fn() -> R>,
 }
 
 impl<R: Runtime> Keystore<R> {
