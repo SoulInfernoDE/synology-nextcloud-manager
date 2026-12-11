@@ -159,9 +159,9 @@ mod tests {
         p.cache.kind = CacheKind::RedisPackage;
         assert_eq!(target(&p).unwrap().host, PACKAGE_SOCKET);
         p.cache.kind = CacheKind::RedisExternal;
-        p.cache.external = ncm_api::RedisEndpoint { host: "10.0.0.5".into(), port: 6380, socket: String::new(), password: true };
+        p.cache.external = ncm_api::RedisEndpoint { host: "192.0.2.50".into(), port: 6380, socket: String::new(), password: true };
         let t = target(&p).unwrap();
-        assert_eq!((t.host.as_str(), t.port, t.secret), ("10.0.0.5", 6380, Some(names::REDIS_EXTERNAL)));
+        assert_eq!((t.host.as_str(), t.port, t.secret), ("192.0.2.50", 6380, Some(names::REDIS_EXTERNAL)));
         p.cache.external.password = false;
         assert!(nextcloud_redis_config(&p).unwrap().get("password").is_none());
         p.cache.kind = CacheKind::ApcuOnly;
