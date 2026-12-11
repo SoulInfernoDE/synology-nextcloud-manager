@@ -386,8 +386,9 @@ fn ensure_folder(path: &str, uid: u32, gid: u32, mode: u32) -> Result<Value, Str
     std::fs::create_dir_all(&real).map_err(|e| e.to_string())?;
     // Folders made below a share inherit an ACL; the containers need plain modes.
     let _ = exec::Run::new("/usr/syno/bin/synoacltool", ["-del", &s]).timeout(30).run();
-    rustix::fs::chown(&real, Some(rustix::fs::Uid::from_raw(uid)), Some(rustix::fs::Gid::from_raw(gid))).map_err(|e| e.to_string())?;
-    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())?;
+    // Owner and mode on the opened folder: a link swapped in is not followed.
+    let fd = crate::safe_fs::open_dir_nofollow(&real).map_err(|e| e.to_string())?;
+    crate::safe_fs::set_owner_mode(std::os::fd::AsFd::as_fd(&fd), Some((uid, gid)), mode).map_err(|e| e.to_string())?;
     Ok(json!({ "path": s, "created": !existed }))
 }
 

@@ -12,6 +12,7 @@ pub mod helper_client;
 pub mod jobs;
 pub mod localdsm;
 pub mod openapi;
+pub mod safe_fs;
 pub mod server;
 pub mod state;
 pub mod task_script;

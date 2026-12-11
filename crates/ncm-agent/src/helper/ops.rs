@@ -2,8 +2,9 @@
 //! the updater, database dumps and the diagnostic report.
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::io::{Read, Seek, SeekFrom};
-use std::os::unix::fs::PermissionsExt;
+use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -13,7 +14,8 @@ use ncm_core::protocol::{ComposeAction, InstanceRef};
 use serde_json::{Value, json};
 
 use super::exec::Run;
-use super::{files, observe, sys};
+use super::{files, observe, perms, sys};
+use crate::safe_fs;
 
 const DOCKER: &str = "/usr/local/bin/docker";
 
@@ -166,7 +168,9 @@ pub fn dump_database(i: &InstanceRef, target_dir: &str) -> Result<Value, String>
         return Err("path-refused".into());
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    // Hold the folder open: the dump is created in it without following links.
+    let dir_fd = safe_fs::open_dir_nofollow(&dir).map_err(|e| e.to_string())?;
+    rustix::fs::fchmod(&dir_fd, rustix::fs::Mode::from_raw_mode(0o700)).map_err(|e| e.to_string())?;
     // Read the connection inside PHP; the password stays in this process.
     let code = "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode(['t'=>$CONFIG['dbtype']??'','h'=>$CONFIG['dbhost']??'','n'=>$CONFIG['dbname']??'','u'=>$CONFIG['dbuser']??'','p'=>$CONFIG['dbpassword']??'']);";
     let out = observe::php_code(i, code, 30);
@@ -176,9 +180,11 @@ pub fn dump_database(i: &InstanceRef, target_dir: &str) -> Result<Value, String>
     if !name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') || name.is_empty() {
         return Err("db-name".into());
     }
-    let file = dir.join(format!("{name}-{}.sql", ncm_core::now()));
-    let output = std::fs::OpenOptions::new().write(true).create_new(true).open(&file).map_err(|e| e.to_string())?;
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    let file_name = format!("{name}-{}.sql", ncm_core::now());
+    let file = dir.join(&file_name);
+    let output = safe_fs::create_new_at(dir_fd.as_fd(), OsStr::new(&file_name), 0o600).map_err(|e| e.to_string())?;
+    safe_fs::set_owner_mode(output.as_fd(), None, 0o600).map_err(|e| e.to_string())?;
+    let dump = output.try_clone().map_err(|e| e.to_string())?;
     let mut cmd = match kind.as_str() {
         "mysql" if i.kind == InstanceKind::Native => {
             let (socket, tcp) =
@@ -234,10 +240,10 @@ pub fn dump_database(i: &InstanceRef, target_dir: &str) -> Result<Value, String>
     cmd.env("MYSQL_PWD", &password).stdin(Stdio::null()).stdout(output).stderr(Stdio::piped());
     let result = cmd.output().map_err(|e| e.to_string())?;
     if !result.status.success() {
-        let _ = std::fs::remove_file(&file);
+        let _ = rustix::fs::unlinkat(&dir_fd, file_name.as_str(), rustix::fs::AtFlags::empty());
         return Err(format!("dump-failed: {}", ncm_core::secrets::mask_and_shorten(&String::from_utf8_lossy(&result.stderr), 500)));
     }
-    let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+    let size = dump.metadata().map(|m| m.len()).unwrap_or(0);
     Ok(json!({ "file": file.to_string_lossy(), "size": size }))
 }
 
@@ -292,9 +298,17 @@ pub fn diagnostics(package: &str) -> Result<Value, String> {
     let (pkg_uid, pkg_gid) = sys::user(package).ok_or("package-user")?;
     let reports = PathBuf::from(format!("/var/packages/{package}/var/reports"));
     std::fs::create_dir_all(&reports).map_err(|e| e.to_string())?;
+    // The package account owns the folder and may plant links in it: hold
+    // the folder open, create the report exclusively in it and set owner
+    // and mode on the open report, never by path.
+    let reports_fd = safe_fs::open_dir_nofollow(&reports).map_err(|e| format!("reports: {e}"))?;
+    let owner = rustix::fs::fstat(&reports_fd).map_err(|e| e.to_string())?.st_uid;
+    if owner != pkg_uid && owner != 0 {
+        return Err("path-refused".into());
+    }
     let name = format!("diagnostic-report-{}.tar.gz", ncm_core::now());
-    let target = reports.join(&name);
-    let output = std::fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|e| e.to_string())?;
+    let report = safe_fs::create_new_at(reports_fd.as_fd(), OsStr::new(&name), 0o600).map_err(|e| e.to_string())?;
+    let output = report.try_clone().map_err(|e| e.to_string())?;
     let result = Command::new("/bin/bash")
         .arg(&script)
         .env_clear()
@@ -307,11 +321,12 @@ pub fn diagnostics(package: &str) -> Result<Value, String> {
     let _ = std::fs::remove_file(&script);
     let log = ncm_core::secrets::mask_and_shorten(&String::from_utf8_lossy(&result.stderr), 3000);
     if !result.status.success() {
-        let _ = std::fs::remove_file(&target);
+        let _ = rustix::fs::unlinkat(&reports_fd, name.as_str(), rustix::fs::AtFlags::empty());
         return Err(format!("report-not-verified: {log}"));
     }
-    files::write_file(&target, &std::fs::read(&target).map_err(|e| e.to_string())?, 0o600, pkg_uid, pkg_gid)?;
-    let size = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+    safe_fs::set_owner_mode(report.as_fd(), Some((pkg_uid, pkg_gid)), 0o600).map_err(|e| e.to_string())?;
+    report.sync_all().map_err(|e| e.to_string())?;
+    let size = report.metadata().map(|m| m.len()).unwrap_or(0);
     Ok(json!({ "file": name, "size": size, "verified": true, "log": log }))
 }
 
@@ -326,21 +341,22 @@ pub fn fetch_nextcloud(webroot: &str, major: Option<u32>) -> Result<Value, Strin
         return Err("webroot-not-empty".into());
     }
     let parent = target.parent().ok_or("path-refused")?.to_path_buf();
+    let target_name = target.file_name().ok_or("path-refused")?.to_os_string();
     let name = major.map_or_else(|| "latest.tar.bz2".to_string(), |m| format!("latest-{m}.tar.bz2"));
     let base = std::env::var("NCM_RELEASE_BASE").unwrap_or_else(|_| "https://download.nextcloud.com/server/releases".into());
-    let work = parent.join(format!(".ncm-download-{}", ncm_core::now()));
-    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let archive = work.join(&name);
-    let sum_file = work.join(format!("{name}.sha256"));
-    let cleanup = |w: &Path| {
-        let _ = std::fs::remove_dir_all(w);
-    };
+    std::fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+    // Others may write to the parent folder: download and unpack in a fresh
+    // folder of root's own (removed when dropped). Programs reach it through
+    // this process's descriptor, so renaming the folder cannot redirect them.
+    let work = safe_fs::PrivateDir::create(&parent, ".ncm-download-", 0o700, (0, 0)).map_err(|e| e.to_string())?;
+    let work_path = work.fd_path();
+    let archive = work_path.join(&name);
+    let sum_file = work_path.join(format!("{name}.sha256"));
     for (url, file) in [(format!("{base}/{name}"), &archive), (format!("{base}/{name}.sha256"), &sum_file)] {
         let out = Run::new("/usr/bin/curl", ["-fsSL", "--proto", "=https", "--max-time", "1800", "-o", &file.to_string_lossy(), &url])
             .timeout(1900)
             .run();
         if !out.ok() {
-            cleanup(&work);
             return Err(format!("download-failed: {}", out.text()));
         }
     }
@@ -348,29 +364,27 @@ pub fn fetch_nextcloud(webroot: &str, major: Option<u32>) -> Result<Value, Strin
         std::fs::read_to_string(&sum_file).unwrap_or_default().split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
     let actual = super::hash_file(&archive).unwrap_or_default();
     if expected.len() != 64 || expected != actual {
-        cleanup(&work);
         return Err("checksum-mismatch".into());
     }
-    let out = Run::new("/bin/tar", ["-xjf", &archive.to_string_lossy(), "-C", &work.to_string_lossy()]).timeout(1800).run();
+    let out = Run::new("/bin/tar", ["-xjf", &archive.to_string_lossy(), "-C", &work_path.to_string_lossy()]).timeout(1800).run();
     if !out.ok() {
-        cleanup(&work);
         return Err(format!("unpack-failed: {}", out.text()));
     }
-    let unpacked = work.join("nextcloud");
-    if !unpacked.join("occ").is_file() {
-        cleanup(&work);
+    let flags = rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::CLOEXEC;
+    let unpacked = rustix::fs::openat(work.fd(), "nextcloud", flags, rustix::fs::Mode::empty()).map_err(|_| "unpack-failed")?;
+    let occ = rustix::fs::statat(&unpacked, "occ", rustix::fs::AtFlags::SYMLINK_NOFOLLOW).map_err(|_| "unpack-failed")?;
+    if rustix::fs::FileType::from_raw_mode(occ.st_mode) != rustix::fs::FileType::RegularFile {
         return Err("unpack-failed".into());
     }
-    if target.exists() {
-        std::fs::remove_dir(&target).map_err(|e| e.to_string())?;
+    match rustix::fs::unlinkat(work.parent_fd(), target_name.as_os_str(), rustix::fs::AtFlags::REMOVEDIR) {
+        Ok(()) | Err(rustix::io::Errno::NOENT) => {}
+        Err(e) => return Err(e.to_string()),
     }
-    std::fs::rename(&unpacked, &target).map_err(|e| e.to_string())?;
-    cleanup(&work);
+    work.rename_to_parent("nextcloud", &target_name).map_err(|e| e.to_string())?;
+    drop(work);
+    // The tree is held open: give it to `http` without following links.
     let (uid, gid) = sys::user("http").ok_or("no http user")?;
-    let out = Run::new("/bin/chown", ["-R".to_string(), format!("{uid}:{gid}"), target_s.clone()]).timeout(600).run();
-    if !out.ok() {
-        return Err(format!("chown-failed: {}", out.text()));
-    }
+    perms::chown_tree(unpacked.as_fd(), &target, uid, gid).map_err(|e| format!("chown-failed: {e}"))?;
     Ok(json!({ "path": target_s, "sha256": actual }))
 }
 
@@ -426,24 +440,24 @@ pub fn set_user_password(i: &InstanceRef, user: &str, password: &str) -> Result<
 pub fn set_favicon(i: &InstanceRef) -> Result<Value, String> {
     const ICON: &[u8] = include_bytes!("../../share/favicon.png");
     let (_, http_gid) = sys::user("http").ok_or("no http user")?;
-    let path = match i.kind {
-        InstanceKind::Native => {
-            let p = PathBuf::from(format!("/var/services/tmp/ncm-favicon-{}.png", ncm_core::now()));
-            files::write_file(&p, ICON, 0o640, 0, http_gid)?;
-            p
-        }
-        _ => return Err("favicon-native-only".into()),
-    };
-    let p = path.to_string_lossy().into_owned();
+    if i.kind != InstanceKind::Native {
+        return Err("favicon-native-only".into());
+    }
+    // The shared temporary folder is writable by everyone: write only into
+    // a fresh folder of root's own there (removed when dropped), readable
+    // by `http` for `occ`.
+    let dir = safe_fs::PrivateDir::create(Path::new("/var/services/tmp"), "ncm-favicon-", 0o750, (0, http_gid))
+        .map_err(|e| format!("favicon-temp: {e}"))?;
+    safe_fs::write_atomic_at(dir.fd(), OsStr::new("favicon.png"), ICON, 0o640, Some((0, http_gid)))
+        .map_err(|e| format!("favicon-temp: {e}"))?;
+    let p = dir.path().join("favicon.png").to_string_lossy().into_owned();
     let mut log = String::new();
     for key in ["favicon", "logo"] {
         let out = observe::occ(i, &["theming:config".into(), key.into(), p.clone()], 120);
         log.push_str(&out.text());
         if !out.ok() {
-            let _ = std::fs::remove_file(&path);
             return Err(format!("favicon-failed: {log}"));
         }
     }
-    let _ = std::fs::remove_file(&path);
     Ok(json!({ "log": log }))
 }

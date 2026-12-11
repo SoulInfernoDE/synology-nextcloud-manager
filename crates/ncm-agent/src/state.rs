@@ -163,19 +163,11 @@ impl Store {
     }
 }
 
-/// Writes a file through a temporary file and a rename.
+/// Writes a file through a temporary file and a rename. The temporary file
+/// has a random name and is created exclusively, without following links;
+/// a link in place of the target is refused (see [`crate::safe_fs`]).
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{}.tmp", path.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
-    {
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, path)
+    crate::safe_fs::write_atomic(path, bytes, mode, None)
 }
 
 /// Paired devices.

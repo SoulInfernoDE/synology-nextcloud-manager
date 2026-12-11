@@ -267,12 +267,11 @@ pub fn backup_profile(id: &str, profile: serde_json::Value) -> Result<(), String
     add_item(id, Item::PhpProfile { profile })
 }
 
-/// Writes a file atomically with owner and mode.
+/// Writes a file atomically with owner and mode. Owner and mode are set on
+/// the exclusive temporary file before the rename, never by path; a link in
+/// place of the target is refused.
 pub fn write_file(path: &Path, content: &[u8], mode: u32, uid: u32, gid: u32) -> Result<(), String> {
-    write_atomic(path, content, mode).map_err(|e| format!("write {}: {e}", path.display()))?;
-    rustix::fs::chown(path, Some(rustix::fs::Uid::from_raw(uid)), Some(rustix::fs::Gid::from_raw(gid)))
-        .map_err(|e| format!("chown {}: {e}", path.display()))?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())
+    crate::safe_fs::write_atomic(path, content, mode, Some((uid, gid))).map_err(|e| format!("write {}: {e}", path.display()))
 }
 
 /// Restores the files of a manifest; profiles are returned for the caller.
