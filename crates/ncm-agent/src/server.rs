@@ -97,6 +97,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/settings", get(settings).put(put_settings))
         .route("/api/v1/helper", get(helper_status_route))
         .route("/api/v1/helper/task", get(helper_task))
+        .route("/api/v1/helper/restart", post(helper_restart))
         .route("/api/v1/diagnostics", get(reports).post(diagnostics))
         .route("/api/v1/diagnostics/{file}", get(report_file))
         .route("/api/v1/drift", get(drift).post(drift_now))
@@ -579,6 +580,14 @@ async fn helper_task(State(app): State<Arc<App>>, Extension(caller): Extension<C
     app.store.write(|s| s.helper_trusted = Some(hash.clone()));
     record(&app, &caller, "helper-task", "", "script issued");
     Ok(Json(HelperTask { task_name: crate::helper::tasks::HELPER_TASK.into(), script: crate::task_script::script(&hash), trusted_sha256: hash }))
+}
+
+/// Asks a running helper task to end, so DSM can start the newly saved script.
+async fn helper_restart(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<Value> {
+    let marker = app.paths.var.join("run/helper-restart");
+    std::fs::write(&marker, ncm_core::now().to_string()).map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    record(&app, &caller, "helper-restart", "", "requested");
+    Ok(Json(json!({ "requested": true })))
 }
 
 // ----------------------------------------------------- diagnostics, drift

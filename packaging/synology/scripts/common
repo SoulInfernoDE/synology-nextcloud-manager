@@ -1,0 +1,26 @@
+#!/bin/sh
+# Shared by the package scripts.
+PKG="${SYNOPKG_PKGNAME:-NCManager}"
+TARGET="${SYNOPKG_PKGDEST:-/var/packages/$PKG/target}"
+VAR="${SYNOPKG_PKGVAR:-/var/packages/$PKG/var}"
+BIN="$TARGET/bin/ncmanager"
+PIDFILE="$VAR/agent.pid"
+LOG="$VAR/agent.log"
+
+# Picks the program for this processor (the package holds all three).
+select_program() {
+  case "$(uname -m)" in
+    x86_64) arch=x86_64 ;;
+    aarch64 | arm64) arch=aarch64 ;;
+    armv7* | armv8l) arch=armv7 ;;
+    *) echo "unsupported processor: $(uname -m)" >&2; return 1 ;;
+  esac
+  cp -f "$TARGET/bin/ncmanager-$arch" "$BIN.new" || return 1
+  chmod 755 "$BIN.new"
+  mv -f "$BIN.new" "$BIN"
+  rm -f "$BIN.sig"
+  if [ -f "$TARGET/bin/ncmanager-$arch.sig" ]; then
+    cp -f "$TARGET/bin/ncmanager-$arch.sig" "$BIN.sig"
+  fi
+  return 0
+}

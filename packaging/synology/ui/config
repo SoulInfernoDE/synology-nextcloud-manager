@@ -1,0 +1,22 @@
+{
+  "NCManager.js": {
+    "SYNO.SDS.NCManager.Application": {
+      "type": "app",
+      "title": "app:title",
+      "desc": "app:desc",
+      "appWindow": "SYNO.SDS.NCManager.MainWindow",
+      "icon": "images/icon_{0}.png",
+      "allowMultiInstance": false,
+      "allowStandalone": true,
+      "allUsers": false,
+      "texts": "texts",
+      "depend": ["SYNO.SDS.NCManager.MainWindow"]
+    },
+    "SYNO.SDS.NCManager.MainWindow": {
+      "type": "lib",
+      "title": "app:title",
+      "icon": "images/icon_{0}.png",
+      "texts": "texts"
+    }
+  }
+}

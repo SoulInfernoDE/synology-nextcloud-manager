@@ -1,0 +1,29 @@
+{
+  "name": "ncmanager-workspace",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "workspaces": [
+    "ui/views",
+    "ui/app"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "npm run dev -w ui/app",
+    "build": "npm run build -w ui/app",
+    "check": "npm run check -w ui/app && npm run check -w ui/views",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "i18n": "node tools/check-i18n.mjs",
+    "licenses": "node tools/check-npm-licenses.mjs",
+    "app:dev": "cd apps/desktop/src-tauri && tauri dev",
+    "app:build": "cd apps/desktop/src-tauri && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.2",
+    "prettier": "3.9.10",
+    "prettier-plugin-svelte": "4.1.1"
+  }
+}

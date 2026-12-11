@@ -48,6 +48,7 @@ pub fn classify(source: Source, message: &str) -> (&'static str, bool) {
         Source::Nginx if m.contains("Connection reset by peer") && m.contains("upstream") => ("upstream-reset", false),
         Source::Nginx if m.contains("client intended to send too large body") => ("body-too-large", false),
         Source::Nginx if m.contains("upstream timed out") => ("upstream-timeout", false),
+        Source::Nginx if (m.contains("open()") || m.contains("is not found")) && m.contains("No such file or directory") => ("not-found", true),
         Source::Apache if m.contains("AH00128") && (m.contains("favicon.ico") || m.contains("apple-touch-icon")) => ("favicon-missing", true),
         Source::Apache if harmless_message(m) => ("apache-info", true),
         Source::Apache if m.contains("open_basedir restriction") => ("open-basedir", false),

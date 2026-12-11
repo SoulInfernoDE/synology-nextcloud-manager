@@ -1,0 +1,127 @@
+// Shared state of the manager views.
+
+import { getContext, setContext } from 'svelte';
+import { Api, ApiFailure, type Transport } from './api/client';
+import type * as T from './api/types';
+import { i18n, pickLanguage, t } from './i18n.svelte';
+
+export type Page =
+  | 'overview'
+  | 'performance'
+  | 'database'
+  | 'security'
+  | 'logs'
+  | 'after_update'
+  | 'expert'
+  | 'install'
+  | 'update'
+  | 'backups'
+  | 'diagnostics'
+  | 'devices'
+  | 'activity'
+  | 'settings';
+
+export type Theme = 'auto' | 'light' | 'dark';
+
+const KEY = Symbol('ncm-state');
+
+export class ManagerState {
+  api: Api;
+  info = $state<T.Info | null>(null);
+  instances = $state<T.InstanceSummary[]>([]);
+  selected = $state<string | null>(null);
+  detail = $state<T.InstanceDetail | null>(null);
+  page = $state<Page>('overview');
+  error = $state<string | null>(null);
+  toast = $state<string | null>(null);
+  loading = $state(true);
+  theme = $state<Theme>((localStorage.getItem('ncm-theme') as Theme) ?? 'auto');
+  /** Open step-up request: resolve(true) when confirmed. */
+  stepUpRequest = $state<((ok: boolean) => void) | null>(null);
+
+  constructor(transport: Transport) {
+    this.api = new Api(transport);
+  }
+
+  get current(): T.InstanceSummary | undefined {
+    return this.instances.find((i) => i.id === this.selected);
+  }
+
+  /** A text for an error from the API or the network. */
+  message(e: unknown): string {
+    if (e instanceof ApiFailure) return t(e.error.message, e.error.args);
+    if (e instanceof Error && i18n.has(`error-${e.message}`)) return t(`error-${e.message}`);
+    return t('error-network');
+  }
+
+  async load(languageHint?: string | null) {
+    this.loading = true;
+    try {
+      this.info = await this.api.info();
+      i18n.lang = pickLanguage(localStorage.getItem('ncm-lang'), languageHint, this.info.session.language, navigator.language);
+      await this.refresh();
+      if (this.instances.length === 0 && this.info.helper.state === 'ready') {
+        const job = await this.api.discover();
+        await this.api.follow(job.id, () => {});
+        await this.refresh();
+      }
+    } catch (e) {
+      this.error = this.message(e);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async refresh() {
+    this.instances = await this.api.instances();
+    if (!this.selected || !this.instances.some((i) => i.id === this.selected)) {
+      this.selected = this.instances.find((i) => i.adopted)?.id ?? this.instances[0]?.id ?? null;
+    }
+    await this.loadDetail();
+  }
+
+  async loadDetail() {
+    this.detail = this.selected ? await this.api.instance(this.selected) : null;
+  }
+
+  async refreshInfo() {
+    this.info = await this.api.info();
+  }
+
+  notify(text: string) {
+    this.toast = text;
+    setTimeout(() => {
+      if (this.toast === text) this.toast = null;
+    }, 4000);
+  }
+
+  /** Asks for the password unless it was confirmed in the last minutes. */
+  async ensureStepUp(): Promise<boolean> {
+    const until = this.info?.session.step_up_until ?? 0;
+    if (until > Date.now() / 1000 + 10) return true;
+    return new Promise((resolve) => {
+      this.stepUpRequest = (ok) => {
+        this.stepUpRequest = null;
+        resolve(ok);
+      };
+    });
+  }
+
+  setTheme(theme: Theme) {
+    this.theme = theme;
+    localStorage.setItem('ncm-theme', theme);
+  }
+
+  effectiveTheme(): 'light' | 'dark' {
+    if (this.theme !== 'auto') return this.theme;
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+}
+
+export function provideState(state: ManagerState) {
+  setContext(KEY, state);
+}
+
+export function useState(): ManagerState {
+  return getContext<ManagerState>(KEY);
+}

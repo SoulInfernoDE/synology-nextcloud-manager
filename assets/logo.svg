@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="t">
+  <title id="t">Manager for Nextcloud</title>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#2160cc"/>
+  <path fill="#ffffff" d="M78 178c-23 0-40-16-40-37 0-19 14-34 33-36 5-26 28-45 56-45 25 0 46 15 53 37 2 0 4-1 6-1 22 0 39 17 39 41s-17 41-39 41z"/>
+  <circle cx="128" cy="140" r="34" fill="#1f5fc4"/>
+  <path fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" d="M110 141l13 13 25-27"/>
+  <g fill="#1f5fc4">
+    <rect x="122" y="96" width="12" height="14" rx="3"/>
+    <rect x="122" y="170" width="12" height="14" rx="3"/>
+    <rect x="84" y="134" width="14" height="12" rx="3"/>
+    <rect x="158" y="134" width="14" height="12" rx="3"/>
+  </g>
+</svg>

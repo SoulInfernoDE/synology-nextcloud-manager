@@ -50,7 +50,7 @@ pub fn webapi(api: &str, method: &str, version: u32, params: &[(&str, serde_json
         args.push(format!("{k}={value}"));
     }
     let out = Run::new("/usr/syno/bin/synowebapi", args).timeout(300).run();
-    let json = json_after_logs(&out.text()).ok_or_else(|| format!("no answer from {api}.{method}: {}", tail(&out.text())))?;
+    let json = json_after_logs(&out.stdout).or_else(|| json_after_logs(&out.text())).ok_or_else(|| format!("no answer from {api}.{method}: {}", tail(&out.text())))?;
     if json.get("success").and_then(serde_json::Value::as_bool) == Some(true) {
         Ok(json.get("data").cloned().unwrap_or(serde_json::Value::Null))
     } else {

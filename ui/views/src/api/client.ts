@@ -1,0 +1,106 @@
+// A typed client of the agent API over an exchangeable transport: the DSM
+// window (fetch to api.cgi), the Tauri apps (Rust client crate) or sample data.
+
+import type * as T from './types';
+
+export interface RawResponse {
+  status: number;
+  body: unknown;
+}
+
+/** How requests reach the agent. */
+export interface Transport {
+  readonly kind: 'dsm' | 'app' | 'demo';
+  request(method: string, path: string, body?: unknown): Promise<RawResponse>;
+  /** Downloads a file (e.g. a diagnostic report) and lets the user save it. */
+  download(path: string, fileName: string): Promise<void>;
+  /** Creates the helper's DSM task (needs the DSM password). */
+  createHelperTask?(task: T.HelperTask, password: string, otp?: string): Promise<void>;
+}
+
+export class ApiFailure extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly error: T.ApiError,
+  ) {
+    super(error.code);
+  }
+}
+
+export class Api {
+  constructor(public readonly transport: Transport) {}
+
+  private async call<R>(method: string, path: string, body?: unknown): Promise<R> {
+    const res = await this.transport.request(method, path, body);
+    if (res.status < 200 || res.status >= 300) {
+      const err = (res.body ?? {}) as Partial<T.ApiError>;
+      throw new ApiFailure(res.status, {
+        code: err.code ?? 'generic',
+        message: err.message ?? 'error-generic',
+        args: err.args,
+      });
+    }
+    return res.body as R;
+  }
+
+  info = () => this.call<T.Info>('GET', '/api/v1/info');
+  templates = () => this.call<T.TemplateInfo[]>('GET', '/api/v1/templates');
+  validate = (p: T.Profile) => this.call<T.Validation>('POST', '/api/v1/validate', p);
+  instances = () => this.call<T.InstanceSummary[]>('GET', '/api/v1/instances');
+  discover = () => this.call<T.Job>('POST', '/api/v1/instances/discover');
+  instance = (id: string) => this.call<T.InstanceDetail>('GET', `/api/v1/instances/${id}`);
+  check = (id: string, deep = false) =>
+    this.call<T.Job>('POST', `/api/v1/instances/${id}/check${deep ? '?deep=true' : ''}`);
+  adopt = (id: string) => this.call<T.Profile>('POST', `/api/v1/instances/${id}/adopt`);
+  saveProfile = (id: string, p: T.Profile) =>
+    this.call<T.Validation>('PUT', `/api/v1/instances/${id}/profile`, p);
+  plan = (id: string, findings: string[], profile?: T.Profile) =>
+    this.call<T.Plan>('POST', `/api/v1/instances/${id}/plan`, { findings, profile: profile ?? null });
+  apply = (id: string, plan: string) =>
+    this.call<T.Job>('POST', `/api/v1/instances/${id}/apply`, { plan });
+  updateInfo = (id: string) => this.call<T.UpdateInfo>('GET', `/api/v1/instances/${id}/update`);
+  update = (id: string, backupDatabase: boolean) =>
+    this.call<T.Job>('POST', `/api/v1/instances/${id}/update`, {
+      target_major: null,
+      backup_database: backupDatabase,
+    });
+  backups = (id: string) => this.call<T.Backup[]>('GET', `/api/v1/instances/${id}/backups`);
+  restore = (id: string, backup: string) =>
+    this.call<T.Job>('POST', `/api/v1/instances/${id}/restore`, { backup });
+  install = (req: {
+    profile: T.Profile;
+    admin_user: string;
+    admin_password: string;
+    admin_email: string | null;
+  }) => this.call<T.Job>('POST', '/api/v1/install', req);
+  jobs = () => this.call<T.Job[]>('GET', '/api/v1/jobs');
+  job = (id: string) => this.call<T.Job>('GET', `/api/v1/jobs/${id}`);
+  resume = (id: string) => this.call<T.Job>('POST', `/api/v1/jobs/${id}/resume`);
+  cancel = (id: string) => this.call<T.Job>('POST', `/api/v1/jobs/${id}/cancel`);
+  audit = () => this.call<T.AuditEntry[]>('GET', '/api/v1/audit');
+  devices = () => this.call<T.Device[]>('GET', '/api/v1/devices');
+  pairing = () => this.call<T.PairingOffer>('POST', '/api/v1/devices/pairing');
+  revoke = (id: string) => this.call<unknown>('DELETE', `/api/v1/devices/${id}`);
+  stepUp = (password: string, otp?: string) =>
+    this.call<{ until: number }>('POST', '/api/v1/auth/step-up', { password, otp: otp || null });
+  settings = () => this.call<T.Settings>('GET', '/api/v1/settings');
+  saveSettings = (s: T.Settings) => this.call<T.Settings>('PUT', '/api/v1/settings', s);
+  helperTask = () => this.call<T.HelperTask>('GET', '/api/v1/helper/task');
+  helperRestart = () => this.call<unknown>('POST', '/api/v1/helper/restart');
+  reports = () => this.call<T.DiagnosticReport[]>('GET', '/api/v1/diagnostics');
+  diagnostics = () => this.call<T.Job>('POST', '/api/v1/diagnostics');
+  drift = () => this.call<T.DriftReport | null>('GET', '/api/v1/drift');
+  driftNow = () => this.call<T.Job>('POST', '/api/v1/drift');
+  downloadReport = (file: string) =>
+    this.transport.download(`/api/v1/diagnostics/${encodeURIComponent(file)}`, file);
+
+  /** Polls a job until it is finished; `onUpdate` sees every state. */
+  async follow(id: string, onUpdate: (job: T.Job) => void, interval = 1200): Promise<T.Job> {
+    for (;;) {
+      const job = await this.job(id);
+      onUpdate(job);
+      if (['done', 'failed', 'cancelled', 'paused'].includes(job.state)) return job;
+      await new Promise((r) => setTimeout(r, interval));
+    }
+  }
+}

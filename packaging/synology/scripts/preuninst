@@ -1,0 +1,6 @@
+#!/bin/sh
+. "$(dirname "$0")/common"
+# The helper's DSM task removes itself when the package folder is gone;
+# ask it to do so now as well.
+"$BIN" retire >/dev/null 2>&1 || true
+exit 0

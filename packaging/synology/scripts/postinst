@@ -1,0 +1,6 @@
+#!/bin/sh
+. "$(dirname "$0")/common"
+select_program || exit 1
+mkdir -p "$VAR/run" "$VAR/jobs" "$VAR/plans" "$VAR/reports"
+chmod 700 "$VAR" "$VAR/run"
+exit 0

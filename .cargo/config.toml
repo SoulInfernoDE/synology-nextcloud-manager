@@ -1,0 +1,9 @@
+# Static programs for DSM (x86_64, aarch64, armv7) without a C cross compiler.
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"
+
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+
+[target.armv7-unknown-linux-musleabihf]
+linker = "rust-lld"

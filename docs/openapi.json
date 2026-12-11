@@ -3205,6 +3205,33 @@
         "summary": "State of the root helper"
       }
     },
+    "/api/v1/helper/restart": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Ask the running helper task to end (after saving a new script)"
+      }
+    },
     "/api/v1/helper/task": {
       "get": {
         "responses": {

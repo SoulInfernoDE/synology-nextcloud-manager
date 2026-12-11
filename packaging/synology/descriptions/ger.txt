@@ -1,0 +1,1 @@
+Richtet Nextcloud auf DSM ein, betreibt und pflegt es: nativ mit Web Station oder im Container Manager, mit Prüfungen, Behebungen mit Vorschau, Sicherung und Rückgängig, geführten Updates und einer Drift-Prüfung nach DSM-Updates. Unabhängiges Projekt, nicht verbunden mit der Synology Inc. oder der Nextcloud GmbH.

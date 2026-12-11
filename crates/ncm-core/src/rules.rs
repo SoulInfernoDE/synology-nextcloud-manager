@@ -228,7 +228,8 @@ fn performance(c: &mut Ctx<'_>) {
         if missing.is_empty() && c.o.php_cli.get("apc.enable_cli").is_none_or(|v| v == "1" || !uses_apcu) {
             c.ok("perf.cli_extensions", g);
         } else {
-            c.add("perf.cli_extensions", g, Severity::Critical, Some(missing.join(", ")), Some("apcu, redis".into()), Some(Fix::PhpCli), &[("missing", missing.join(", "))]);
+            let missing = if missing.is_empty() { "apc.enable_cli".to_string() } else { missing.join(", ") };
+            c.add("perf.cli_extensions", g, Severity::Critical, None, None, Some(Fix::PhpCli), &[("missing", missing)]);
         }
     }
     if let Some(v) = c.o.php_cli.get("memory_limit") {

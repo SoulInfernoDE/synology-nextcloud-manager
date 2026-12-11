@@ -152,8 +152,10 @@ fn read_capped(stream: Option<&mut impl Read>) -> String {
 
 /// The JSON object a Synology tool prints after its log lines.
 pub fn json_after_logs(text: &str) -> Option<serde_json::Value> {
-    let start = text.find("\n{").map(|p| p + 1).or_else(|| text.starts_with('{').then_some(0))?;
-    serde_json::from_str(&text[start..]).ok()
+    // The object starts at the beginning of a line; anything after it (other
+    // log lines) is ignored.
+    let start = if text.starts_with('{') { 0 } else { text.find("\n{")? + 1 };
+    serde_json::Deserializer::from_str(&text[start..]).into_iter::<serde_json::Value>().next()?.ok()
 }
 
 #[cfg(test)]
@@ -178,5 +180,7 @@ mod tests {
     fn reads_synology_output() {
         let text = "[Line 295] Exec WebAPI: x\n{\n \"success\" : true\n}\n";
         assert_eq!(json_after_logs(text).unwrap()["success"], true);
+        let trailing = "{\n \"success\" : true\n}\n[Line 1] more log\n";
+        assert_eq!(json_after_logs(trailing).unwrap()["success"], true);
     }
 }

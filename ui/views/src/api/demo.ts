@@ -1,0 +1,264 @@
+// Sample data for the browser preview and screenshots. Nothing is sent
+// anywhere; all names are examples.
+
+import type { RawResponse, Transport } from './client';
+import type * as T from './types';
+
+const now = () => Math.floor(Date.now() / 1000);
+
+function finding(id: string, group: T.Group, severity: T.Severity, extra: Partial<T.Finding> = {}): T.Finding {
+  return {
+    id,
+    group,
+    severity,
+    title: `finding-${id.replace(/[._]/g, '-')}`,
+    current: null,
+    wanted: null,
+    fixable: severity !== 'ok',
+    needs_step_up: false,
+    ...extra,
+  };
+}
+
+const FINDINGS: T.Finding[] = [
+  finding('upd.cron_task', 'after_update', 'critical'),
+  finding('sec.open_basedir_typo', 'security', 'critical', { current: '/tmp/var/services/web', args: { parts: '/tmp/var/services/web' } }),
+  finding('perf.cli_extensions', 'performance', 'critical', { args: { missing: 'apcu, redis' } }),
+  finding('perf.php_memory', 'performance', 'warning', { current: '128M', wanted: '1G' }),
+  finding('perf.output_buffering', 'performance', 'warning', { current: '4096', wanted: 'off' }),
+  finding('perf.opcache_interned', 'performance', 'warning', { current: '8', wanted: '32' }),
+  finding('sec.https', 'security', 'warning', { wanted: 'https' }),
+  finding('upd.background_mode', 'after_update', 'warning', { current: 'ajax', wanted: 'cron' }),
+  finding('upd.eadir', 'after_update', 'warning', { current: '2', wanted: '0', args: { count: '2' } }),
+  finding('db.buffer_pool', 'database', 'info', { current: '128M', wanted: '1G' }),
+  finding('perf.apache_workers', 'performance', 'info', { current: '150 → 128', wanted: '128' }),
+  finding('sec.permissions', 'security', 'info', { current: 'http:http 755', wanted: 'root:http 750', needs_step_up: true, args: { count: '31840' } }),
+  finding('logs.harmless', 'logs', 'info', { current: '412', fixable: true, args: { source: 'apache', kind: 'favicon-missing', sample: 'AH00128: File does not exist: /volume1/<path>' } }),
+  finding('db.missing_indices', 'database', 'ok'),
+  finding('sec.redis_password', 'security', 'ok'),
+  finding('sec.trusted_domains', 'security', 'ok'),
+  finding('perf.memcache_local', 'performance', 'ok'),
+  finding('logs.loglevel', 'logs', 'ok'),
+];
+
+function counts(list: T.Finding[]): T.FindingCounts {
+  const c = { critical: 0, warning: 0, info: 0, ok: 0 };
+  for (const f of list) c[f.severity]++;
+  return c;
+}
+
+export class DemoTransport implements Transport {
+  readonly kind = 'demo' as const;
+  private findings = [...FINDINGS];
+  private adoptedDocker = false;
+  private jobs = new Map<string, { job: T.Job; started: number }>();
+  private stepUpUntil = 0;
+  private settings: T.Settings = { remote_access: false, drift_check_hours: 6, device_lifetime_days: 90 };
+  private devices: T.Device[] = [
+    { id: 'dev1', name: 'Phone', user: 'admin', created_at: now() - 86400 * 12, last_used: now() - 3600, expires_at: now() + 86400 * 78 },
+  ];
+
+  private summaries(): T.InstanceSummary[] {
+    const c = counts(this.findings);
+    return [
+      {
+        id: 'a1b2c3d4e5f6',
+        kind: 'native',
+        name: 'cloud',
+        path: '/volume1/web/nextcloud',
+        version: '35.0.3',
+        maintenance: false,
+        adopted: true,
+        health: c.critical ? 'problem' : c.warning ? 'attention' : 'good',
+        counts: c,
+        checked_at: now() - 240,
+      },
+      {
+        id: 'f6e5d4c3b2a1',
+        kind: 'docker',
+        name: 'nextcloud-app',
+        path: '/volume1/docker/nextcloud',
+        version: '35.0.3',
+        maintenance: false,
+        adopted: this.adoptedDocker,
+        health: 'good',
+        counts: { critical: 0, warning: 0, info: 1, ok: 14 },
+        checked_at: now() - 240,
+      },
+    ];
+  }
+
+  private profile(): T.Profile {
+    return {
+      template: 'recommended',
+      runtime: { kind: 'native', web_server: 'apache', php_version: '8.4', php_profile: 'Nextcloud', image: 'nextcloud:35-apache' },
+      hostname: 'cloud.example.com',
+      paths: { webroot: '/volume1/web/nextcloud', data: '/volume1/nextcloud-data', database: '/volume1/docker/nextcloud-db/mariadb', sockets: '/volume1/docker/nextcloud-db/sockets', log_file: '', temp: '', backups: '/volume1/docker/nextcloud-db/backups', project: '/volume1/docker/nextcloud-db' },
+      php: { memory_limit: '1G', upload_max_filesize: '16G', post_max_size: '16G', max_execution_time: 3600, max_input_time: 3600, default_socket_timeout: 3600, output_buffering: 'off', opcache_memory_mb: 256, opcache_interned_strings_mb: 32, opcache_enable_cli: true, apcu_shm_size: '128M', apcu_enable_cli: true, sessions_in_redis: true, timezone: 'Europe/Berlin', fpm: { mode: 'dynamic', max_children: 40, start_servers: 8, min_spare_servers: 4, max_spare_servers: 16 }, cli_memory_limit: '1G', extensions: ['bcmath', 'curl', 'exif', 'gd', 'gmp', 'imagick', 'intl', 'mysqli', 'pdo_mysql', 'redis', 'sodium', 'zip'], extra_open_basedir: [] },
+      database: { kind: 'mariadb_container', image: 'mariadb:11.8', buffer_pool_size: '1G', max_connections: 300, transaction_isolation: 'READ-COMMITTED' },
+      cache: { kind: 'redis_container', image: 'redis:8', maxmemory: '512mb', maxmemory_policy: 'volatile-lru' },
+      nextcloud: { default_phone_region: 'DE', loglevel: 2, maintenance_window_start: 1 },
+    };
+  }
+
+  private info(): T.Info {
+    return {
+      version: '0.1.0',
+      api_version: 1,
+      api_minor: 0,
+      helper: { state: 'ready', version: '0.1.0', last_seen: now() },
+      session: { user: 'admin', mode: 'dsm_session', step_up_until: this.stepUpUntil, language: 'en' },
+      settings: this.settings,
+      system: {
+        dsm_version: '7.3.2-86009',
+        model: 'DS920+',
+        arch: 'x86_64',
+        memory_mb: 8192,
+        cpu_cores: 4,
+        timezone: 'Europe/Berlin',
+        php_versions: ['8.2', '8.4'],
+        web_station: true,
+        container_manager: true,
+        apache24: true,
+        interfaces: ['ovs_eth0'],
+        volumes: [
+          { path: '/volume1', filesystem: 'btrfs', free_bytes: 2.1e12, total_bytes: 3.8e12, ssd: false },
+          { path: '/volume2', filesystem: 'btrfs', free_bytes: 4.2e11, total_bytes: 4.8e11, ssd: true },
+        ],
+      },
+    };
+  }
+
+  private startJob(kind: string, steps: string[], instance: string | null = null): T.Job {
+    const job: T.Job = {
+      id: `${kind}-${now()}-${Math.random().toString(36).slice(2, 7)}`,
+      kind,
+      instance,
+      state: 'running',
+      created_at: now(),
+      updated_at: now(),
+      user: 'admin',
+      steps: steps.map((key) => ({ key, state: 'pending', log: '' })),
+      error: null,
+      result: null,
+    };
+    this.jobs.set(job.id, { job, started: Date.now() });
+    return job;
+  }
+
+  private progress(id: string): T.Job | undefined {
+    const entry = this.jobs.get(id);
+    if (!entry) return undefined;
+    const done = Math.floor((Date.now() - entry.started) / 700);
+    const job = entry.job;
+    job.steps = job.steps.map((s, i) => ({ ...s, state: i < done ? 'done' : i === done ? 'running' : 'pending', log: i < done ? 'ok' : '' }));
+    if (done >= job.steps.length) {
+      job.state = 'done';
+      if (job.kind === 'apply') this.findings = this.findings.map((f) => ({ ...f, severity: 'ok' as T.Severity, fixable: false }));
+    }
+    return job;
+  }
+
+  async request(method: string, path: string, body?: unknown): Promise<RawResponse> {
+    await new Promise((r) => setTimeout(r, 120));
+    const ok = (b: unknown): RawResponse => ({ status: 200, body: b });
+    const [, , , resource, id, action] = path.split('?')[0].split('/');
+    if (path === '/api/v1/info') return ok(this.info());
+    if (path === '/api/v1/instances' && method === 'GET') return ok(this.summaries());
+    if (path === '/api/v1/instances/discover') return ok(this.startJob('discover', ['step-facts', 'step-discover', 'step-check', 'step-check']));
+    if (path === '/api/v1/templates') return ok((['recommended', 'lean', 'many_users'] as T.TemplateId[]).map((t) => ({ id: t, title: `template-${t.replace('_', '-')}`, description: `template-${t.replace('_', '-')}-why`, profile: { ...this.profile(), template: t } })));
+    if (path === '/api/v1/validate') return ok({ ok: true, issues: [] });
+    if (resource === 'instances' && id) {
+      const summary = this.summaries().find((s) => s.id === id);
+      if (!summary) return { status: 404, body: { code: 'not-found', message: 'error-not-found' } };
+      if (!action) {
+        return ok({
+          summary,
+          profile: summary.adopted ? this.profile() : null,
+          findings: summary.kind === 'native' ? this.findings : [finding('perf.redis_memory', 'performance', 'info'), finding('sec.https', 'security', 'ok')],
+          observed: {
+            nextcloud_version: '35.0.3',
+            php_version: '8.4.28',
+            maintenance: false,
+            webroot: summary.path,
+            datadirectory: '/volume1/nextcloud-data',
+            web_service: { id: 'd7ba399c-49f8-4383-b3d4-8ae8e7dceac9', backend: 'apache', php_profile: 'Nextcloud' },
+            portal: { id: 'p1', fqdn: 'cloud.example.com', https: true, hsts: true },
+            database: { kind: 'mysql', version: '11.8.9-MariaDB', largest_tables: [['oc_filecache', 304087040], ['oc_activity', 51380224], ['oc_files_metadata', 42991616]] },
+            redis: { version: '8.2.1', used_memory: 2516582, maxmemory: 536870912, hit_rate: 0.96 },
+            runtime: { opcache_used_percent: 51, opcache_hit_rate: 99.9, interned_used_percent: 39, apcu_used_percent: 22 },
+            log: {
+              groups: [
+                { source: 'apache', kind: 'favicon-missing', level: 'info', sample: 'AH00128: File does not exist: /volume1/<path>', count: 412, last: now() - 60, harmless: true },
+                { source: 'nginx', kind: 'fpm-socket-missing', level: 'error', sample: 'connect() to unix:/run/php-fpm/php-#.sock failed (2: No such file or directory)', count: 7, last: now() - 86400, harmless: false },
+                { source: 'nextcloud', kind: 'session-expired', level: 'error', sample: 'OC\\Authentication\\Exceptions\\ExpiredTokenException: Could not find the session token to renew', count: 18, last: now() - 7200, harmless: true },
+                { source: 'nextcloud', kind: 'login-failed', level: 'warning', sample: "Login failed: '<user>' (Remote IP: <ip>)", count: 3, last: now() - 3600, harmless: false },
+              ],
+            },
+          },
+        });
+      }
+      if (action.startsWith('check')) return ok(this.startJob('check', ['step-check'], id));
+      if (action === 'adopt') {
+        this.adoptedDocker = true;
+        return ok(this.profile());
+      }
+      if (action === 'profile') return ok(method === 'PUT' ? { ok: true, issues: [] } : this.profile());
+      if (action === 'plan') {
+        const wanted = (body as { findings?: string[] })?.findings ?? [];
+        const all = wanted.length === 0;
+        const changes: T.Change[] = [];
+        if (all || wanted.includes('perf.php_memory') || wanted.includes('perf.output_buffering') || wanted.includes('sec.open_basedir_typo'))
+          changes.push({ id: 'c1', title: 'change-php-profile', target: 'php-profile:Nextcloud', diff: '--- php-profile:Nextcloud (before)\n+++ php-profile:Nextcloud (after)\n@@ -1,4 +1,4 @@\n-memory_limit = 128M\n+memory_limit = 1G\n-output_buffering = 4096\n+output_buffering = off\n-open_basedir = /proc/meminfo:/dev/urandom:/tmp/var/services/web:/volume1/web/nextcloud\n+open_basedir = /volume1/web/nextcloud:/volume1/nextcloud-data:/tmp:/var/services/tmp:/dev/urandom:/proc/meminfo\n' });
+        if (all || wanted.includes('perf.cli_extensions'))
+          changes.push({ id: 'c2', title: 'change-php-cli', target: '/usr/local/etc/php84/cli/conf.d/zz-nextcloud-manager.ini', diff: '+extension = apcu.so\n+extension = redis.so\n+apc.enable_cli = 1\n+memory_limit = 1G\n' });
+        if (all || wanted.includes('upd.cron_task'))
+          changes.push({ id: 'c3', title: 'change-cron-task', target: 'dsm-task:Nextcloud cron (cloud)', diff: '+/usr/local/bin/php84 -d apc.enable_cli=1 -d memory_limit=1G -f /volume1/web/nextcloud/cron.php (5 min, on)\n' });
+        if (all || wanted.includes('upd.eadir')) changes.push({ id: 'c4', title: 'change-eadir', target: '/volume1/web/nextcloud', diff: '- 2 @eaDir\n' });
+        if (all || wanted.includes('sec.https')) changes.push({ id: 'c5', title: 'change-nc-system', target: 'occ', diff: '+ occ config:system:set overwriteprotocol --value=https --type=string\n' });
+        return ok({ id: `plan-${now()}`, instance: id, created_at: now(), changes, warnings: [], needs_step_up: all || wanted.includes('sec.permissions'), maintenance: changes.some((c) => c.title === 'change-php-profile') } satisfies T.Plan);
+      }
+      if (action === 'apply') return ok(this.startJob('apply', ['step-maintenance-on', 'change-php-profile', 'change-php-cli', 'change-cron-task', 'change-eadir', 'step-maintenance-off', 'step-check'], id));
+      if (action === 'update' && method === 'GET') return ok({ current: '35.0.3', next_major: 36, php_ok: true, database_ok: true, blockers: [] });
+      if (action === 'update') return ok(this.startJob('update', ['step-maintenance-on', 'step-backup-database', 'step-permissions-updater', 'step-updater', 'step-upgrade', 'step-db-indices', 'step-repair', 'step-htaccess', 'step-eadir', 'step-permissions-hardened', 'step-maintenance-off', 'step-check-deep'], id));
+      if (action === 'backups') return ok([{ id: 'plan-1', instance: id, created_at: now() - 86400 * 2, reason: 'apply', items: ['php-profile:Nextcloud', '/usr/local/etc/php84/cli/conf.d/zz-nextcloud-manager.ini'], restorable: true }]);
+      if (action === 'restore') return ok(this.startJob('restore', ['step-restore', 'step-check'], id));
+    }
+    if (path === '/api/v1/install') return ok(this.startJob('install', ['step-folder-project', 'step-folder-data', 'step-secrets', 'step-compose', 'step-containers', 'step-php-profile', 'step-php-cli', 'step-download', 'step-nextcloud-install', 'step-admin-password', 'step-web-service', 'step-nextcloud-config', 'step-cron', 'step-tuning', 'step-permissions-hardened', 'step-check-deep']));
+    if (resource === 'jobs' && id) {
+      const job = this.progress(id);
+      return job ? ok(job) : { status: 404, body: { code: 'job-missing', message: 'error-job-missing' } };
+    }
+    if (path === '/api/v1/jobs') return ok([...this.jobs.values()].map((j) => j.job));
+    if (path === '/api/v1/auth/step-up') {
+      this.stepUpUntil = now() + 300;
+      return ok({ until: this.stepUpUntil });
+    }
+    if (path === '/api/v1/settings') {
+      if (method === 'PUT') this.settings = body as T.Settings;
+      return ok(this.settings);
+    }
+    if (path === '/api/v1/devices') return ok(this.devices);
+    if (path === '/api/v1/devices/pairing') {
+      const code = 'demo-Ab3dEf7hJk9mNp2qRs4t';
+      return ok({ code, expires_at: now() + 600, qr: JSON.stringify({ v: 1, url: 'https://nas.example.com:5001/webman/3rdparty/NCManager/api.cgi', pin: 'ab12…', code }) });
+    }
+    if (resource === 'devices' && method === 'DELETE') {
+      this.devices = this.devices.filter((d) => d.id !== id);
+      return ok({ removed: true });
+    }
+    if (path === '/api/v1/audit')
+      return ok([
+        { time: now() - 3600, user: 'admin', via: 'dsm_session', from: '192.0.2.10', action: 'apply', target: 'a1b2c3d4e5f6 plan-1', result: 'job apply-1' },
+        { time: now() - 3700, user: 'admin', via: 'dsm_session', from: '192.0.2.10', action: 'step-up', target: '', result: 'ok' },
+        { time: now() - 86400, user: 'admin', via: 'device:Phone', from: '198.51.100.20', action: 'check', target: 'a1b2c3d4e5f6', result: 'job check-1' },
+      ]);
+    if (path === '/api/v1/diagnostics' && method === 'GET') return ok([{ id: '1', created_at: now() - 7200, size: 187_432, verified: true, file_name: 'diagnostic-report-1.tar.gz' }]);
+    if (path === '/api/v1/diagnostics') return ok(this.startJob('diagnostics', ['step-diagnostics']));
+    if (path === '/api/v1/drift') return method === 'POST' ? ok(this.startJob('drift', ['step-check'])) : ok({ checked_at: now() - 1800, dsm_version: '7.3.2-86009', instances: { a1b2c3d4e5f6: [] } });
+    if (path === '/api/v1/helper') return ok(this.info().helper);
+    return { status: 404, body: { code: 'not-found', message: 'error-not-found' } };
+  }
+
+  async download(): Promise<void> {}
+}

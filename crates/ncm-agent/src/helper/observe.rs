@@ -229,7 +229,8 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
                 }
             }
         }
-    o.background_mode = o.app_config.get("core.backgroundjobs_mode").cloned();
+    // Nextcloud's default when nothing is set is AJAX.
+    o.background_mode = Some(o.app_config.get("core.backgroundjobs_mode").cloned().unwrap_or_else(|| "ajax".into()));
     o.last_cron = o.app_config.get("core.lastcron").and_then(|v| v.parse().ok());
     let list = occ(i, &["app:list".into(), "--output=json".into()], 60);
     if let Some(Value::Object(enabled)) = json_in(&list.stdout).and_then(|v| v.get("enabled").cloned()) {

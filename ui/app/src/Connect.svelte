@@ -1,0 +1,69 @@
+<script lang="ts">
+  import { t } from '@ncmanager/views';
+  import { connectAccount, connectPairing, type Connection } from './tauri';
+
+  let { onconnected, ondemo }: { onconnected: (c: Connection) => void; ondemo: () => void } = $props();
+  let mode = $state<'account' | 'pair'>('account');
+  let url = $state('');
+  let user = $state('');
+  let password = $state('');
+  let otp = $state('');
+  let payload = $state('');
+  let name = $state('');
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+
+  async function submit(e: Event) {
+    e.preventDefault();
+    busy = true;
+    error = null;
+    try {
+      const c = mode === 'account' ? await connectAccount(url.trim(), user.trim(), password, otp || null) : await connectPairing(payload.trim(), name.trim() || 'App');
+      password = '';
+      onconnected(c);
+    } catch (err) {
+      const key = typeof err === 'string' ? err : String(err);
+      error = t(key.startsWith('error-') ? key : 'error-network');
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<main class="connect">
+  <form class="card stack" onsubmit={submit}>
+    <h1>{t('connect-title')}</h1>
+    <div class="row" role="tablist">
+      <button type="button" role="tab" class="btn" class:primary={mode === 'account'} aria-selected={mode === 'account'} onclick={() => (mode = 'account')}>{t('connect-mode-account')}</button>
+      <button type="button" role="tab" class="btn" class:primary={mode === 'pair'} aria-selected={mode === 'pair'} onclick={() => (mode = 'pair')}>{t('connect-mode-pair')}</button>
+    </div>
+    {#if mode === 'account'}
+      <label class="field">{t('connect-address')}<input type="url" bind:value={url} placeholder="https://nas.example.com:5001" required /><span class="hint">{t('connect-address-hint')}</span></label>
+      <label class="field">{t('connect-user')}<input type="text" bind:value={user} autocomplete="username" required /></label>
+      <label class="field">{t('connect-password')}<input type="password" bind:value={password} autocomplete="current-password" required /></label>
+      <label class="field">{t('connect-otp')}<input type="text" inputmode="numeric" autocomplete="one-time-code" bind:value={otp} /></label>
+    {:else}
+      <p class="muted">{t('connect-scan')}</p>
+      <label class="field">{t('connect-code')}<textarea rows="4" bind:value={payload} required></textarea></label>
+      <label class="field">{t('devices-title')}<input type="text" bind:value={name} placeholder="Laptop" /></label>
+    {/if}
+    {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
+    <div class="row spread">
+      <button type="button" class="btn ghost" onclick={ondemo}>{t('connect-demo')}</button>
+      <button type="submit" class="btn primary" disabled={busy}>{busy ? t('working') : t('connect-button')}</button>
+    </div>
+    <p class="muted small">{t('unofficial')}</p>
+  </form>
+</main>
+
+<style>
+  .connect {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+  }
+  form {
+    width: min(460px, 100%);
+  }
+</style>

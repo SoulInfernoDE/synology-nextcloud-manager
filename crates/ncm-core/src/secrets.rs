@@ -39,7 +39,7 @@ fn patterns() -> &'static Patterns {
         hostname: Regex::new(r"(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,24})\b").expect("regex"),
         user: Regex::new(r#"(?i)(user(?:name)?|login|uid|for user|account)(["']?\s*[:=]?\s*["']?)([^\s"',;\]\)]+)"#).expect("regex"),
         quoted_login: Regex::new(r"(?i)(login failed:?\s*|user\s+|for\s+)['\x22][^'\x22]{1,128}['\x22]").expect("regex"),
-        long_token: Regex::new(r"\b[A-Za-z0-9+/_-]{32,}={0,2}").expect("regex"),
+        long_token: Regex::new(r"\b[A-Za-z0-9+_-]{32,}={0,2}").expect("regex"),
         volume_path: Regex::new(r"/(volume[0-9]+)(/[^\s'\x22:;,)\]]*)?").expect("regex"),
     })
 }

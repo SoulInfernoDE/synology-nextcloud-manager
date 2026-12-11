@@ -1,0 +1,114 @@
+<script lang="ts">
+  import type { Group } from '../api/types';
+  import FindingCard from '../components/FindingCard.svelte';
+  import PlanDialog from '../components/PlanDialog.svelte';
+  import { ago, bytes, t } from '../i18n.svelte';
+  import { useState } from '../state.svelte';
+
+  let { group }: { group: Group } = $props();
+  const s = useState();
+  let fixing = $state<string[] | null>(null);
+  let showOk = $state(false);
+
+  const findings = $derived((s.detail?.findings ?? []).filter((f) => f.group === group));
+  const open = $derived(findings.filter((f) => f.severity !== 'ok'));
+  const fine = $derived(findings.filter((f) => f.severity === 'ok'));
+  const fixable = $derived(open.filter((f) => f.fixable));
+  const adopted = $derived(!!s.current?.adopted);
+  const o = $derived(s.detail?.observed);
+</script>
+
+<div class="stack">
+  <div class="row spread">
+    <h1>{t(`group-${group}`)}</h1>
+    {#if adopted && fixable.length > 1}
+      <button class="btn primary" onclick={() => (fixing = fixable.map((f) => f.id))}>{t('action-fix-all')}</button>
+    {/if}
+  </div>
+
+  {#if group === 'performance' && o?.runtime}
+    <section class="card stats">
+      <div><span class="muted small">{t('stat-opcache')}</span><strong>{o.runtime.opcache_used_percent?.toFixed(0) ?? '–'} %</strong></div>
+      <div><span class="muted small">{t('stat-hit-rate')}</span><strong>{o.runtime.opcache_hit_rate?.toFixed(1) ?? '–'} %</strong></div>
+      <div><span class="muted small">{t('stat-interned')}</span><strong>{o.runtime.interned_used_percent?.toFixed(0) ?? '–'} %</strong></div>
+      <div><span class="muted small">{t('stat-apcu')}</span><strong>{o.runtime.apcu_used_percent?.toFixed(0) ?? '–'} %</strong></div>
+      {#if o.redis}<div><span class="muted small">{t('stat-redis')}</span><strong>{bytes(o.redis.used_memory)}</strong></div>{/if}
+    </section>
+  {/if}
+
+  {#if group === 'database' && o?.database}
+    <section class="card">
+      <p class="muted small">{o.database.kind} {o.database.version ?? ''}</p>
+      <table>
+        <thead><tr><th scope="col">{t('db-table')}</th><th scope="col">{t('db-size')}</th></tr></thead>
+        <tbody>
+          {#each o.database.largest_tables.slice(0, 6) as [name, size] (name)}
+            <tr><td><code>{name}</code></td><td>{bytes(size)}</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </section>
+  {/if}
+
+  {#if open.length === 0}<p class="notice good">{t('findings-empty')}</p>{/if}
+  {#each open as f (f.id + (f.args?.name ?? '') + (f.args?.sample ?? ''))}
+    <FindingCard finding={f} onfix={adopted ? (id) => (fixing = [id]) : undefined} />
+  {/each}
+
+  {#if group === 'logs' && o?.log}
+    <section class="card">
+      <h2>{t('nav-logs')}</h2>
+      <ul class="logs">
+        {#each o.log.groups as g, i (i)}
+          <li>
+            <div class="row spread">
+              <span><span class="badge {g.harmless ? 'ok' : g.level === 'error' ? 'critical' : 'info'}">{t(`log-source-${g.source}`)}</span> {t('log-count', { count: g.count })}{#if g.harmless} · <span class="muted">{t('log-harmless')}</span>{/if}</span>
+              {#if g.last}<span class="muted small">{ago(g.last)}</span>{/if}
+            </div>
+            {#if g.kind}<p class="small">{t(`log-kind-${g.kind}`)}</p>{/if}
+            <code class="sample">{g.sample}</code>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if fine.length > 0}
+    <button class="btn ghost" aria-expanded={showOk} onclick={() => (showOk = !showOk)}>{t('overview-ok-count', { count: fine.length })}</button>
+    {#if showOk}
+      {#each fine as f (f.id)}<FindingCard finding={f} />{/each}
+    {/if}
+  {/if}
+</div>
+
+{#if fixing}<PlanDialog findings={fixing} onclose={() => (fixing = null)} />{/if}
+
+<style>
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 12px;
+  }
+  .stats div {
+    display: flex;
+    flex-direction: column;
+  }
+  .stats strong {
+    font-size: 1.4rem;
+  }
+  .logs {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sample {
+    display: block;
+    padding: 6px 8px;
+    background: var(--ncm-surface-2);
+    border-radius: 8px;
+    word-break: break-word;
+  }
+</style>

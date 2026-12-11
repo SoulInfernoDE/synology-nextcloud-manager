@@ -111,6 +111,7 @@ const ROUTES: &[(&str, &str, &str, Option<&str>, &str, bool)] = &[
     ("put", "/api/v1/settings", "Change settings (step-up to switch remote access on)", Some("Settings"), "Settings", false),
     ("get", "/api/v1/helper", "State of the root helper", None, "HelperStatus", false),
     ("get", "/api/v1/helper/task", "Script for the helper's DSM task", None, "HelperTask", false),
+    ("post", "/api/v1/helper/restart", "Ask the running helper task to end (after saving a new script)", None, "object", false),
     ("get", "/api/v1/diagnostics", "Diagnostic reports", None, "DiagnosticReport[]", false),
     ("post", "/api/v1/diagnostics", "Make an anonymized diagnostic report (job)", None, "Job", false),
     ("get", "/api/v1/diagnostics/{file}", "Download a report (application/gzip)", None, "binary", false),

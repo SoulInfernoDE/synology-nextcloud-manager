@@ -13,7 +13,8 @@ use crate::state::PACKAGE;
 /// Version of the script; a newer package asks to renew the task.
 pub const SCRIPT_VERSION: u32 = 1;
 
-/// Ed25519 public key of release signatures (PEM). Release builds sign the
+/// ECDSA P-256 public key of release signatures (PEM); DSM's OpenSSL 1.1.1
+/// verifies it with `openssl dgst -sha256`. Release builds sign the
 /// program; `ncmanager.sig` lies next to it.
 pub const RELEASE_KEY: &str = include_str!("../share/release-signing.pem");
 
@@ -33,12 +34,22 @@ chown "root:$GID" "$RUN"
 chmod 750 "$RUN"
 cat > "$RUN/release.pem" <<'NCM_KEY'
 @KEY@NCM_KEY
+START=$(date +%s)
+# The package may ask a running script to end (after a new script was saved).
+restart_requested() {
+  M="/var/packages/$PKG/var/run/helper-restart"
+  [ -f "$M" ] && [ "$(stat -c %Y "$M")" -gt "$START" ]
+}
 state() {
   printf '{"state":"%s","sha256":"%s","script":@VERSION@,"time":%s}\n' "$1" "$2" "$(date +%s)" > "$RUN/task.json"
   chgrp "$GID" "$RUN/task.json"
   chmod 640 "$RUN/task.json"
 }
 while :; do
+  if restart_requested; then
+    state stopped ""
+    exit 0
+  fi
   if [ ! -d "/var/packages/$PKG" ]; then
     synowebapi --exec api=SYNO.Core.EventScheduler method=delete version=1 task_name='"@TASK@"' >/dev/null 2>&1
     rm -rf "$RUN"
@@ -51,7 +62,7 @@ while :; do
     SUM=$(sha256sum "$RUN/ncm.new" | cut -d' ' -f1)
     OK=0
     [ "$SUM" = "$TRUSTED" ] && OK=1
-    if [ "$OK" = 0 ] && [ -s "$RUN/ncm.sig" ] && openssl pkeyutl -verify -pubin -inkey "$RUN/release.pem" -rawin -in "$RUN/ncm.new" -sigfile "$RUN/ncm.sig" >/dev/null 2>&1; then
+    if [ "$OK" = 0 ] && [ -s "$RUN/ncm.sig" ] && openssl dgst -sha256 -verify "$RUN/release.pem" -signature "$RUN/ncm.sig" "$RUN/ncm.new" >/dev/null 2>&1; then
       OK=1
     fi
     if [ "$OK" = 1 ]; then

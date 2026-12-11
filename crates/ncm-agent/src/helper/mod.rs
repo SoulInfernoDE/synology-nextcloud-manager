@@ -74,11 +74,17 @@ pub fn serve(config: &Config) -> i32 {
     // Watch for a new package program and for removal of the package.
     let watch_dir = dir.clone();
     let package_root = PathBuf::from(format!("/var/packages/{}", config.package));
+    let restart_marker = package_root.join("var/run/helper-restart");
+    let started = std::time::SystemTime::now();
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(30));
         write_status(&watch_dir, "ready");
         if !package_root.exists() {
             std::process::exit(0);
+        }
+        if std::fs::metadata(&restart_marker).and_then(|m| m.modified()).is_ok_and(|t| t > started) {
+            write_status(&watch_dir, "restarting");
+            std::process::exit(75);
         }
         if let (Some(own), Some(new)) = (own_hash.as_deref(), hash_file(&package_bin))
             && own != new {

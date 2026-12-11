@@ -1,0 +1,41 @@
+#!/bin/sh
+# DSM service control: the agent runs in the background.
+. "$(dirname "$0")/common"
+
+running() {
+  [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null
+}
+
+case "$1" in
+  start)
+    running && exit 0
+    [ -x "$BIN" ] || select_program || exit 1
+    # Keep the log small: one old copy.
+    if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1048576 ]; then mv -f "$LOG" "$LOG.1"; fi
+    NCM_VAR="$VAR" setsid "$BIN" serve </dev/null >>"$LOG" 2>&1 &
+    echo $! > "$PIDFILE"
+    i=0
+    while [ ! -S "$VAR/run/agent.sock" ] && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+    running
+    ;;
+  stop)
+    if running; then
+      kill "$(cat "$PIDFILE")" 2>/dev/null
+      i=0
+      while running && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+    fi
+    rm -f "$PIDFILE"
+    exit 0
+    ;;
+  status)
+    running && exit 0
+    exit 3
+    ;;
+  log)
+    echo "$LOG"
+    exit 0
+    ;;
+  *)
+    exit 0
+    ;;
+esac

@@ -1,0 +1,1 @@
+Sets up, runs and maintains Nextcloud on DSM: native with Web Station or in Container Manager, with checks, fixes with preview, backup and undo, guided updates and a drift check after DSM updates. Independent project, not affiliated with Synology Inc. or Nextcloud GmbH.

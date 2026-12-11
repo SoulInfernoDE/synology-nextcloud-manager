@@ -1,0 +1,677 @@
+# Manager for Nextcloud. English is the base and fallback locale.
+
+-app = Manager for Nextcloud
+-nc = Nextcloud
+-dsm = DSM
+
+app-name = { -app }
+app-tagline = Set up, run and look after { -nc } on your Synology NAS.
+unofficial = Independent project. Not affiliated with Synology Inc. or Nextcloud GmbH.
+
+## Navigation
+
+nav-label = Sections
+nav-overview = Overview
+nav-performance = Performance
+nav-database = Database
+nav-security = Security
+nav-logs = Logs
+nav-after-update = After DSM updates
+nav-expert = Expert
+nav-install = New installation
+nav-update = Update { -nc }
+nav-backups = Changes and undo
+nav-diagnostics = Diagnostic report
+nav-devices = Devices and remote access
+nav-activity = Activity
+nav-settings = Settings
+nav-instance = Installation
+nav-tools = Tools
+nav-manager = Manager
+
+## Common words
+
+action-check = Check now
+action-check-deep = Thorough check
+action-fix = Fix
+action-fix-all = Fix all recommended
+action-details = Details
+action-hide = Hide
+action-apply = Apply changes
+action-cancel = Cancel
+action-close = Close
+action-back = Back
+action-next = Next
+action-start = Start
+action-retry = Try again
+action-resume = Continue
+action-undo = Undo these changes
+action-save = Save
+action-adopt = Take over
+action-download = Download
+action-revoke = Revoke
+action-copy = Copy
+action-confirm = Confirm
+action-refresh = Refresh
+action-setup-helper = Allow management
+action-discover = Search again
+loading = Loading …
+working = Working …
+none = None
+yes = Yes
+no = No
+unknown = Unknown
+on = On
+off = Off
+just-now = just now
+minutes-ago = { $count ->
+    [one] one minute ago
+   *[other] { $count } minutes ago
+}
+hours-ago = { $count ->
+    [one] one hour ago
+   *[other] { $count } hours ago
+}
+days-ago = { $count ->
+    [one] one day ago
+   *[other] { $count } days ago
+}
+current-value = Now
+wanted-value = Recommended
+group-performance = Performance
+group-database = Database
+group-security = Security
+group-logs = Logs
+group-after_update = After DSM updates
+group-expert = Expert
+
+## Figures
+
+stat-opcache = PHP code cache (OPcache)
+stat-hit-rate = Cache hits
+stat-interned = PHP strings
+stat-apcu = Memory cache (APCu)
+stat-redis = Redis memory
+db-table = Table
+db-size = Size
+
+## Health
+
+health-good = All good
+health-attention = Needs attention
+health-problem = Problem
+health-unknown = Not checked yet
+severity-critical = Problem
+severity-warning = Warning
+severity-info = Note
+severity-ok = Fine
+counts = { $critical ->
+    [one] 1 problem
+   *[other] { $critical } problems
+} · { $warning ->
+    [one] 1 warning
+   *[other] { $warning } warnings
+} · { $info ->
+    [one] 1 note
+   *[other] { $info } notes
+}
+checked-at = Checked { $when }
+never-checked = Never checked
+
+## Overview
+
+overview-title = Your { -nc }
+overview-empty-title = No { -nc } found yet
+overview-empty-text = The manager looks in Web Station, in the web share and in Container Manager. You can also set up a new installation.
+overview-install = Set up { -nc }
+overview-not-adopted = Found, not taken over yet
+overview-not-adopted-text = Nothing changes until you take it over. Taking over makes the current settings the wanted state, so your own adjustments are kept.
+overview-aio = { -nc } All-in-One manages itself. The manager only shows its state here.
+overview-version = { -nc } { $version }
+overview-maintenance = Maintenance mode is on
+overview-kind-native = Web Station
+overview-kind-docker = Container Manager
+overview-kind-aio = All-in-One
+overview-ok-list = What is fine
+overview-ok-count = { $count ->
+    [one] One check passed
+   *[other] { $count } checks passed
+}
+overview-drift = Drift after the last DSM or PHP update
+overview-drift-none = Nothing drifted since the last check.
+
+## Helper
+
+helper-title = Allow the manager to make changes
+helper-text = Changes to Web Station, PHP, the web server, permissions and the kernel need administrator rights. A DSM task runs a small helper as root for them. It accepts only a fixed list of tasks and is checked before every start. { -dsm } asks for your password once to create it.
+helper-ready = The helper is ready.
+helper-missing = The helper is not set up yet. Until then, the manager can only show what it read before.
+helper-needs-approval = The package was updated. Please confirm the new helper once.
+helper-not-running = The helper is set up but does not answer. Restarting the NAS or confirming it again helps.
+helper-created = The helper is set up.
+helper-password = Your { -dsm } password
+helper-otp = 2-step verification code (if you use it)
+helper-only-dsm = Set up the helper in the { -dsm } window of the package or with an app signed in with your { -dsm } account.
+
+## Step-up
+
+stepup-title = Confirm with your password
+stepup-text = This change is important. Please confirm it with your { -dsm } password.
+stepup-password = Password
+stepup-otp = 2-step verification code
+stepup-otp-hint = Only needed if your account uses 2-step verification.
+stepup-ok = Confirmed for five minutes.
+
+## Findings
+
+findings-empty = Nothing to do here.
+findings-fixable = Can be fixed automatically
+findings-manual = Needs a decision from you
+finding-why = Why this matters
+fix-preview-title = What will change
+fix-preview-text = Nothing has changed yet. A backup of every file is made first; you can undo the changes afterwards.
+fix-preview-empty = Everything already matches. Nothing to change.
+fix-preview-maintenance = { -nc } goes into maintenance mode for a moment while the changes are made.
+fix-done = Done. The changes are saved in “Changes and undo”.
+fix-failed = The change did not work. Nothing was left half done: maintenance mode is off again. Details are below.
+
+## Jobs
+
+job-title-discover = Searching for { -nc }
+job-title-check = Checking
+job-title-apply = Making the changes
+job-title-restore = Restoring
+job-title-update = Updating { -nc }
+job-title-install = Setting up { -nc }
+job-title-diagnostics = Making the diagnostic report
+job-title-drift = Checking for drift
+job-state-queued = Waiting
+job-state-running = Running
+job-state-paused = Paused
+job-state-done = Done
+job-state-failed = Failed
+job-state-cancelled = Cancelled
+job-paused-text = The job stopped at the marked step. You can continue it from there.
+job-log = Show details
+
+## Install wizard
+
+install-title = Set up { -nc }
+install-step-way = How
+install-step-address = Address
+install-step-storage = Storage
+install-step-template = Settings
+install-step-account = Account
+install-step-summary = Summary
+install-way-native = With Web Station (recommended)
+install-way-native-text = { -nc } runs in { -dsm }'s Web Station with PHP-FPM; database and cache run in Container Manager and talk through local sockets only. Fast and easy to back up.
+install-way-docker = In Container Manager
+install-way-docker-text = Everything runs in containers with the official image. Good if you know Docker; updates replace the image.
+install-web-server = Web server
+install-web-apache = Apache (recommended, reads Nextcloud's .htaccess)
+install-web-nginx = nginx (the manager writes the security rules)
+install-hostname = Address of your { -nc }
+install-hostname-hint = For example cloud.example.com. It needs a DNS entry pointing to your NAS and a certificate in { -dsm }.
+install-webroot = Program folder
+install-data = Data folder
+install-data-hint = Outside the program folder. A new folder directly on a volume becomes a shared folder, so Hyper Backup sees it.
+install-project = Folder for database and cache
+install-backups = Folder for backups
+install-template = Starting point
+install-template-hint = Every value can be changed later.
+install-admin = Administrator account of { -nc }
+install-admin-user = User name
+install-admin-password = Password
+install-admin-password-hint = At least 10 characters. It is used once and not stored.
+install-admin-email = Mail address (for the mail test)
+install-summary-text = The manager now creates the folders, the database and cache containers, the PHP profile and the web service, downloads { -nc } and checks its checksum, installs it and applies all recommended settings.
+install-start = Set up now
+
+## Templates
+
+template-recommended = Recommended
+template-recommended-why = Proven values for a NAS with 8 GB of memory or more.
+template-lean = Lean
+template-lean-why = For little memory, for example ARM models with 1 or 2 GB.
+template-many-users = Many users
+template-many-users-why = More PHP workers, database connections and cache for many users and devices at once.
+template-custom = Custom
+template-custom-why = Your own values.
+
+## Update
+
+update-title = Update { -nc }
+update-current = Installed version
+update-next = Next major version
+update-none = No newer major version is known. Minor updates are installed the same way.
+update-text = The manager switches on maintenance mode, backs up the database, gives the updater the rights it needs, runs the update one version at a time, repairs the database, tightens the rights again, removes @eaDir folders, checks the files and switches maintenance mode off.
+update-backup = Back up the database first
+update-start = Update now
+update-blocker-php = The PHP version does not fit the next { -nc } version. Install a newer PHP package and choose it in the expert settings first.
+update-blocker-database = The database is too old for the next { -nc } version.
+update-blocker-docker = Container installations are updated by changing the image version in the expert settings.
+
+## Backups
+
+backups-title = Changes and undo
+backups-text = Before every change the manager saves the files and settings it changes. You can go back to that state.
+backups-empty = No changes made yet.
+backups-items = { $count ->
+    [one] one item
+   *[other] { $count } items
+}
+backups-restore-confirm = Go back to the state before this change? Changes made later to the same files are lost.
+
+## Diagnostics
+
+diag-title = Anonymized diagnostic report
+diag-text = The report collects settings and logs and replaces domains, addresses, names, mail addresses and passwords before anything is written. A final check compares the report with every raw value; only a clean report is kept. You can share it when you ask for help.
+diag-create = Make a report
+diag-empty = No reports yet.
+diag-verified = Checked: no raw values found
+
+## Devices
+
+devices-title = Devices and remote access
+devices-remote = Remote access
+devices-remote-text = Lets paired phones and computers and apps signed in with your { -dsm } account use the manager. They connect only through { -dsm }'s own HTTPS port; no extra port is opened. A VPN is safer than opening { -dsm } to the internet.
+devices-remote-on = Remote access is on.
+devices-remote-off = Remote access is off.
+devices-pair = Pair a device
+devices-pair-text = Scan the code with the app on your phone or enter the code on your computer. It is valid for 10 minutes and works once.
+devices-code = Code
+devices-empty = No paired devices.
+devices-expires = Valid until { $date }
+devices-last-used = Last used { $when }
+
+## Activity
+
+activity-title = Activity
+activity-text = Every change with who, what, when and from where. The same entries go to { -dsm }'s Log Center.
+activity-empty = Nothing yet.
+activity-time = When
+activity-user = Who
+activity-action = What
+activity-target = Target
+activity-from = From
+activity-result = Result
+audit-discover = Searched for installations
+audit-check = Started a check
+audit-adopt = Took over an installation
+audit-profile = Saved the wanted state
+audit-apply = Made changes
+audit-update = Started an update
+audit-restore = Restored a backup
+audit-install = Started an installation
+audit-resume = Continued a job
+audit-cancel = Cancelled a job
+audit-pairing-offer = Made a pairing code
+audit-pair = Paired a device
+audit-revoke-device = Revoked a device
+audit-step-up = Confirmed the password
+audit-settings = Changed settings
+audit-helper-task = Requested the helper task
+audit-helper-restart = Requested a helper restart
+audit-diagnostics = Made a diagnostic report
+audit-download-report = Downloaded a diagnostic report
+audit-drift = Started the drift check
+
+## Settings
+
+settings-title = Settings
+settings-drift = Drift check every
+settings-drift-hours = { $count ->
+    [one] hour
+   *[other] hours
+}
+settings-drift-off = Never
+settings-device-days = Paired devices expire after unused days
+settings-theme = Appearance
+settings-theme-auto = Like the system
+settings-theme-light = Light
+settings-theme-dark = Dark
+settings-language = Language
+settings-language-auto = Like { -dsm }
+settings-saved = Saved.
+settings-about = About
+settings-version = Version { $version }
+settings-api = API { $version }
+settings-system = { -dsm } { $dsm } · { $memory } MB memory · { $cores } processor cores
+
+## Expert
+
+expert-title = Expert settings
+expert-text = The wanted state of this installation. Every value is checked before it is saved. Changes take effect when you apply them.
+expert-not-adopted = Take the installation over first.
+expert-raw = Edit as JSON
+expert-saved = Saved. Use “Fix all recommended” to apply the new values.
+expert-issues = Please check these values
+
+## Connect (apps)
+
+connect-title = Connect to your NAS
+connect-address = Address of your NAS
+connect-address-hint = For example https://nas.example.com:5001
+connect-mode-account = Sign in with { -dsm } account
+connect-mode-pair = Pair with a code
+connect-user = User name
+connect-password = Password
+connect-otp = 2-step verification code
+connect-code = Pairing code
+connect-scan = Scan the QR code shown in the package on your NAS.
+connect-button = Connect
+connect-pin-changed = The certificate of the NAS has changed since pairing. Only continue if you renewed it yourself.
+connect-disconnect = Disconnect
+connect-demo = Try with sample data
+
+## Errors
+
+error-generic = Something went wrong.
+error-not-found = Not found.
+error-step-up-required = Please confirm with your password first.
+error-invalid-profile = Some values are not valid.
+error-invalid = The request was not valid.
+error-hostname-missing = Please enter the address of your { -nc }.
+error-not-adopted = Take the installation over first.
+error-not-checked = Please check the installation first.
+error-no-profile = No wanted state yet.
+error-plan-expired = The preview is too old. Please look at the changes again.
+error-plan-missing = The preview is no longer there. Please look at the changes again.
+error-aio-read-only = All-in-One manages itself.
+error-busy = Another change is running. Please wait until it is done.
+error-too-large = The request is too large.
+error-rate-limited = Too many requests. Please wait a moment.
+error-auth-missing = Please sign in to { -dsm } again.
+error-auth-unknown-device = This device is not paired (any more).
+error-auth-device-expired = The pairing of this device has expired. Please pair it again.
+error-auth-bad-signature = The request could not be checked.
+error-auth-clock = The clock of this device is wrong.
+error-auth-replay = The request was sent twice.
+error-auth-remote-off = Remote access is switched off in the manager.
+error-pairing-from-dsm-only = This works only in { -dsm } itself.
+error-pairing-code = The code is wrong or expired.
+error-step-up-code-needed = Please enter your 2-step verification code.
+error-step-up-code-wrong = The 2-step verification code was wrong.
+error-step-up-blocked = { -dsm } has blocked further attempts for now.
+error-step-up-unavailable = { -dsm } could not be asked. Please try again.
+error-step-up-wrong = The password was wrong.
+error-job-missing = The job is no longer there.
+error-internal = Internal error.
+error-helper = The helper could not do it.
+error-helper-unreachable = The helper does not answer. Is it set up?
+error-job-interrupted = The job was interrupted.
+error-job-cancelled = The job was cancelled.
+error-update-native-only = Only Web Station installations are updated here.
+error-install-timeout = { -nc } did not finish its installation in time.
+error-php-missing = The PHP package { $version } is not installed.
+error-client-header = The request did not come from the app.
+error-origin = The request came from another site.
+error-not-admin = Only administrators may use the manager.
+error-agent-unreachable = The manager's service is not running. Start the package in the Package Center.
+error-network = The NAS could not be reached.
+
+## Validation
+
+valid-hostname = Not a valid host name.
+valid-volume-path = Must be a folder on a volume, e.g. /volume1/… .
+valid-data-outside-webroot = The data folder should be outside the program folder.
+valid-data-outside-webroot-nginx = With nginx the data folder must be outside the program folder.
+valid-post-below-upload = post_max_size must be at least as large as upload_max_filesize.
+valid-size = Not a valid size (e.g. 512M or 16G).
+valid-memory-below-512 = { -nc } recommends at least 512M.
+valid-memory-high = More than half of the NAS's memory.
+valid-output-buffering = Must be “off” for { -nc } 29.0.8 and later.
+valid-fpm-mode = Must be static, dynamic or ondemand.
+valid-fpm-order = The worker numbers do not fit together (min ≤ start ≤ max spare ≤ max).
+valid-fpm-memory = { $workers } workers can use more memory than the NAS has.
+valid-apache-multiple-32 = Apache rounds this down to a multiple of 32.
+valid-apache-below-fpm = Apache accepts fewer requests than PHP has workers.
+valid-open-basedir-path = Not a valid folder for open_basedir.
+valid-extension-missing = The PHP extension { $extension } is missing.
+valid-redis-extension = Redis needs the PHP extension redis.
+valid-timezone = Not a valid time zone (e.g. Europe/Berlin).
+valid-buffer-pool-small = Very small for { -nc }.
+valid-buffer-pool-large = More than half of the NAS's memory.
+valid-read-committed = { -nc } recommends READ-COMMITTED.
+valid-utf8mb4 = { -nc } needs utf8mb4.
+valid-identifier = Letters, digits and underscores only.
+valid-db-user = Letters, digits and underscores; not root.
+valid-db-connections = Fewer connections than PHP workers.
+valid-mariadb10-old = Synology's MariaDB 10 stays at 10.11; newer { -nc } versions will need more.
+valid-binlog-forever = Binary logs would be kept forever.
+valid-redis-unlimited = Redis without a memory limit can fill the memory.
+valid-redis-noeviction = With “noeviction” a full cache blocks { -nc }.
+valid-redis-policy = Unknown policy.
+valid-redis-session-db = Sessions should not share database 0 with the cache.
+valid-sessions-need-redis = Sessions in Redis need Redis.
+valid-hour = An hour from 0 to 23.
+valid-loglevel = A level from 0 to 4.
+valid-loglevel-verbose = Logs a lot; use only to look for a problem.
+valid-phone-region = Two capital letters, e.g. DE.
+valid-quota = Like 10 GB, with a dot as decimal mark.
+valid-proxies-wide = { $proxy } trusts far too many addresses.
+valid-mail-secure = ssl, tls or empty.
+valid-timeout-short = Large uploads may break off.
+valid-sysctl-key = { $key } is not a value the manager sets.
+valid-sysctl-value = Numbers only.
+valid-cron-interval = Between 1 and 60 minutes.
+valid-cron-five = { -nc } recommends every 5 minutes.
+valid-ini-key = Not a valid setting name.
+valid-ini-reserved = { $key } is set by the manager itself.
+valid-ini-value = Line breaks and quotes are not allowed.
+valid-config-key = Not allowed here.
+
+## Plan warnings
+
+plan-fix-not-for-runtime = Some fixes do not apply to this kind of installation.
+plan-php-backend-missing = The PHP package of the profile is not installed.
+plan-nginx-service-missing = There is no Web Station service yet.
+plan-mariadb10-restart = Restart MariaDB 10 in the Package Center afterwards.
+plan-db-not-managed = This database is not managed by the manager; change it yourself.
+plan-redis-not-managed = This Redis is not managed by the manager; change it yourself.
+
+## Changes
+
+change-php-profile = PHP profile in Web Station
+change-php-cli = PHP for the command line (occ, cron)
+change-apache-conf = Apache settings
+change-nginx-conf = nginx rules of the web service
+change-sysctl = Kernel values
+change-sysctl-apply = Apply kernel values
+change-nc-system = { -nc } setting
+change-nc-app = { -nc } app setting
+change-nc-cron = Background jobs with cron
+change-nc-htaccess = Rewrite .htaccess
+change-cron-task = DSM task for background jobs
+change-permissions = Tighten permissions
+change-eadir = Remove @eaDir folders
+change-db-indices = Add missing database indices
+change-db-config = Database settings
+change-db-restart = Restart the database
+change-secret-redis = Password for Redis
+change-redis-config = Redis settings
+change-compose-env = Passwords of the containers
+change-redis-restart = Restart Redis
+change-portal-hsts = Switch on HSTS
+change-maintenance-off = Switch off maintenance mode
+
+## Job steps
+
+step-check = Check
+step-check-deep = Thorough check
+step-facts = Read the NAS
+step-discover = Search for installations
+step-restore = Restore the backup
+step-diagnostics = Collect, anonymize and check
+step-maintenance-on = Maintenance mode on
+step-maintenance-off = Maintenance mode off
+step-backup-database = Back up the database
+step-permissions-updater = Rights for the updater
+step-updater = Download and install the update
+step-upgrade = Update the database (occ upgrade)
+step-db-indices = Add missing indices
+step-db-columns = Add missing columns
+step-db-keys = Add missing primary keys
+step-repair = Repair and migrations
+step-htaccess = Rewrite .htaccess
+step-eadir = Remove @eaDir folders
+step-permissions-hardened = Tighten permissions
+step-folder-project = Folder for database and cache
+step-folder-backups = Folder for backups
+step-folder-data = Data folder
+step-folder-database = Database folder
+step-folder-sockets = Socket folders
+step-folder-webroot = Program folder
+step-secrets = Generate passwords
+step-compose = Container configuration
+step-containers = Start database and cache
+step-php-profile = PHP profile
+step-php-cli = PHP for the command line
+step-download = Download { -nc } and check it
+step-nextcloud-install = Install { -nc }
+step-admin-password = Set the administrator password
+step-web-service = Web service and address
+step-nextcloud-config = { -nc } settings
+step-cron = Background jobs
+step-tuning = Kernel and web server tuning
+
+## Log centre
+
+log-source-nextcloud = { -nc }
+log-source-apache = Apache
+log-source-nginx = nginx
+log-source-php-fpm = PHP-FPM
+log-count = { $count } ×
+log-harmless = Harmless
+log-kind-fpm-socket-missing = PHP-FPM was briefly gone (502). This happens when Web Station rewrites the PHP profile or the service. Change PHP settings in maintenance mode.
+log-kind-not-found = Requests for files that do not exist (often scanners or the browser). Harmless.
+log-kind-upstream-reset = PHP closed the connection early.
+log-kind-body-too-large = An upload was larger than allowed.
+log-kind-upstream-timeout = PHP answered too slowly.
+log-kind-favicon-missing = Browsers ask for /favicon.ico, which { -nc } does not have. Web Station logs this information as if it were an error. The manager can redirect these requests.
+log-kind-apache-info = An information message that Web Station logs like an error.
+log-kind-open-basedir = PHP was denied a folder by open_basedir.
+log-kind-fpm-max-children = All PHP workers were busy.
+log-kind-fpm-busy = PHP was busy.
+log-kind-session-expired = An old sign-in of an app or browser expired. Harmless.
+log-kind-headers-sent = Output before the headers; often an app.
+log-kind-login-failed = Failed sign-ins (names and addresses hidden).
+log-kind-cache = Cache problem.
+log-kind-database = Database problem.
+
+## Findings (title and explanation)
+
+finding-nc-not-installed = { -nc } is not installed completely
+finding-nc-not-installed-why = The installation was not finished. Finish it or remove the folder.
+finding-perf-memcache-local = No local memory cache
+finding-perf-memcache-local-why = APCu keeps often used data in memory. Without it every page is slower.
+finding-perf-memcache-redis = Redis is not used for locking and shared cache
+finding-perf-memcache-redis-why = Without Redis, { -nc } locks files in the database, which is slow and causes “file is locked” errors.
+finding-perf-php-memory = PHP has little memory
+finding-perf-php-memory-why = { -nc } recommends at least 512 MB. With less, large folders and previews fail.
+finding-perf-output-buffering = Output buffering is on
+finding-perf-output-buffering-why = Since { -nc } 29.0.8 it must be “off”, otherwise downloads and some apps break.
+finding-perf-opcache-memory = Little memory for compiled PHP
+finding-perf-opcache-memory-why = The OPcache keeps compiled code in memory. Too little makes PHP compile again and again.
+finding-perf-opcache-interned = Little memory for PHP strings
+finding-perf-opcache-interned-why = { -nc } recommends at least 16 MB for interned strings.
+finding-perf-fpm-workers = Number of PHP workers
+finding-perf-fpm-workers-why = Each worker answers one request at a time. Too few make { -nc } slow with several users and apps.
+finding-perf-apache-workers = Apache accepts fewer requests than set
+finding-perf-apache-workers-why = Synology sets 150, which Apache rounds down to 128. The manager sets a fitting value and a server name.
+finding-perf-cli-extensions = occ and background jobs lack { $missing }
+finding-perf-cli-extensions-why = The command line uses its own PHP settings. Without APCu and Redis there, occ and cron.php fail.
+finding-perf-cli-memory = occ has little memory
+finding-perf-cli-memory-why = The command line uses 128 MB by default; { -nc } warns below 512 MB.
+finding-perf-timezone = PHP uses another time zone than { -dsm }
+finding-perf-timezone-why = Synology sets Europe/Amsterdam for PHP. Times in logs and reminders are off if it differs.
+finding-perf-overcommit = Kernel value for Redis
+finding-perf-overcommit-why = With vm.overcommit_memory = 1 Redis can save its data even when memory is tight.
+finding-perf-opcache-full = The OPcache is almost full
+finding-perf-opcache-full-why = When it is full, PHP restarts it and gets slow for a moment.
+finding-perf-interned-full = Memory for strings is almost full
+finding-perf-interned-full-why = Give it more memory to keep PHP fast.
+finding-perf-apcu-full = APCu is almost full
+finding-perf-apcu-full-why = Give it more memory, or entries are thrown out early.
+finding-perf-redis-memory = Redis has no fitting memory limit
+finding-perf-redis-memory-why = When Redis is full and may not throw anything out, { -nc } cannot lock files or keep sessions.
+finding-db-missing-indices = The database lacks indices
+finding-db-missing-indices-why = After updates { -nc } may need new indices. Without them some pages are slow.
+finding-db-transaction-isolation = Database isolation level
+finding-db-transaction-isolation-why = { -nc } recommends READ-COMMITTED to avoid deadlocks.
+finding-db-buffer-pool = Small database cache
+finding-db-buffer-pool-why = The InnoDB buffer pool keeps tables in memory. Too small makes the database read from disk.
+finding-db-charset = Database character set
+finding-db-charset-why = { -nc } needs utf8mb4 for emoji and all languages.
+finding-db-binlog-forever = Binary logs are kept forever
+finding-db-binlog-forever-why = They fill the disk. Set how long they are kept or switch them off.
+finding-db-slow-log-noise = The slow query log logs everything
+finding-db-slow-log-noise-why = With log_queries_not_using_indexes almost every query lands in it. Switch it on only to look for a problem.
+finding-db-version = Database version
+finding-db-version-why = The database is older than { -nc } (or its next version) needs. At least { $minimum } is needed.
+finding-db-mariadb10-package = Synology's MariaDB 10 package
+finding-db-mariadb10-package-why = It stays at 10.11. When { -nc } drops 10.11, updates stop. A move to a container is possible.
+finding-sec-https = { -nc } does not know it runs on HTTPS
+finding-sec-https-why = Without overwriteprotocol = https, links and redirects can use http.
+finding-sec-trusted-domains = The address is not a trusted domain
+finding-sec-trusted-domains-why = { -nc } answers only on trusted domains.
+finding-sec-trusted-proxies = Too many trusted proxies
+finding-sec-trusted-proxies-why = Trusting a whole network lets others fake their address and avoid the brute force protection.
+finding-sec-hsts = HSTS is off
+finding-sec-hsts-why = HSTS makes browsers always use HTTPS for your { -nc }.
+finding-sec-config-readable = config.php can be read by everyone
+finding-sec-config-readable-why = It holds database passwords and secrets.
+finding-sec-permissions = Permissions are not tightened
+finding-sec-permissions-why = Files that everyone can read or that the web server can change make attacks easier. The manager sets root:http with 750/640.
+finding-sec-open-basedir-typo = open_basedir has a typo
+finding-sec-open-basedir-typo-why = A missing colon glues two folders together ({ $parts }); then neither of them works.
+finding-sec-open-basedir-data = The data folder is missing in open_basedir
+finding-sec-open-basedir-data-why = PHP may not open it; { -nc } then fails with errors like “passwordsalt”.
+finding-sec-data-in-webroot = The data folder is inside the program folder
+finding-sec-data-in-webroot-why = Only .htaccess protects it there. With nginx it would be readable from the internet.
+finding-sec-nginx-rules = nginx has no { -nc } rules
+finding-sec-nginx-rules-why = Without the rules, config and data folders could be reachable, and uploaded files could run as PHP.
+finding-sec-redis-password = Redis has no password
+finding-sec-redis-password-why = Every process on the NAS could read and change the cache and sessions.
+finding-sec-user-enumeration = The share dialog shows all users
+finding-sec-user-enumeration-why = Everybody can see all user names when sharing.
+finding-sec-quota-format = The default quota has an odd format
+finding-sec-quota-format-why = A comma as decimal mark (like 200,3 MB) is read as 200 bytes.
+finding-sec-setup-check = { -nc } reports a problem: { $name }
+finding-sec-setup-check-why = See { -nc }'s administration overview for details.
+finding-logs-loglevel = The log is very detailed
+finding-logs-loglevel-why = Debug and info entries fill the log; after updates the level should go back to 2.
+finding-logs-rotation = The log is never rotated
+finding-logs-rotation-why = The log grows without limit.
+finding-logs-harmless = Harmless log entries from { $source }
+finding-logs-harmless-why = These entries look like errors but are not.
+finding-logs-fpm-socket = Short 502 errors ({ $count } ×)
+finding-logs-fpm-socket-why = PHP-FPM was briefly gone, typically when Web Station rewrote the PHP profile. Change PHP settings in maintenance mode.
+finding-logs-errors = Repeated errors in the { $source } log ({ $count } ×)
+finding-logs-errors-why = See the log centre for the message.
+finding-upd-maintenance = Maintenance mode is on
+finding-upd-maintenance-why = Users cannot use { -nc } while it is on.
+finding-upd-db-upgrade = The database needs an update
+finding-upd-db-upgrade-why = { -nc } was updated but the database was not. Run the update in “Update { -nc }”.
+finding-upd-redis-extension-list = A PHP update reset the extension list
+finding-upd-redis-extension-list-why = The PHP package removed redis from its list. Saving the profile in Web Station would then drop redis and break sessions. The manager sets the profile through the API, which keeps redis.
+finding-upd-sysctl = Kernel values are missing
+finding-upd-sysctl-why = After a DSM update these values may be gone: { $keys }.
+finding-upd-apache-conf = The manager's Apache settings are missing
+finding-upd-apache-conf-why = Timeouts, workers and the favicon redirects are not active.
+finding-upd-cron-task = Background jobs do not run
+finding-upd-cron-task-why = Without a DSM task, { -nc } does its maintenance only when pages are opened, which is slow and unreliable.
+finding-upd-cron-php = The cron task uses another PHP version
+finding-upd-cron-php-why = After a PHP change the DSM task still calls the old version.
+finding-upd-cron-mail = No mail when the cron task fails
+finding-upd-cron-mail-why = Errors of background jobs would go unnoticed.
+finding-upd-background-mode = Background jobs are not set to cron
+finding-upd-background-mode-why = { -nc } should use the DSM task.
+finding-upd-cron-stale = Background jobs last ran { $minutes } minutes ago
+finding-upd-cron-stale-why = The task may hang or fail. Check its mails and the task history in { -dsm }.
+finding-upd-eadir = @eaDir folders in the program folder ({ $count })
+finding-upd-eadir-why = DSM's indexing creates them; { -nc }'s integrity check then reports extra files.
+finding-upd-integrity = The integrity check found differences
+finding-upd-integrity-why = Files in the program folder differ from the release. Often @eaDir folders; otherwise check { -nc }'s administration overview.
+finding-upd-nc-config = { -nc } settings differ from the wanted state
+finding-upd-nc-config-why = These settings changed: { $keys }.

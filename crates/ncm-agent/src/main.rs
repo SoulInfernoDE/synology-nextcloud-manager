@@ -3,6 +3,8 @@
 //! - `serve`               API server on the package's Unix socket
 //! - `cgi`                 DSM gateway (run as `api.cgi`)
 //! - `helper`              root helper (run by the DSM task)
+//! - `retire`              ask the helper to remove its DSM task
+//! - `call '<json>'`       send one request to the helper (tests, support)
 //! - `openapi`             print the OpenAPI document
 //! - `task-script <sha>`   print the DSM task script
 //! - `version`
@@ -65,6 +67,40 @@ fn main() -> ExitCode {
                 socket: arg(&args, "--socket").map_or_else(|| PathBuf::from("/run/ncm-helper/helper.sock"), PathBuf::from),
             };
             ExitCode::from(u8::try_from(ncm_agent::helper::serve(&config)).unwrap_or(1))
+        }
+        "retire" => {
+            // Asks the root helper to remove its DSM task (package removal).
+            match ncm_agent::helper_client::call(&ncm_core::protocol::Request::Retire, std::time::Duration::from_secs(60)) {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("retire: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "call" => {
+            // Sends one JSON request to the helper and prints the answer (tests, support).
+            let Some(text) = args.get(2) else {
+                eprintln!("usage: ncmanager call '<json request>'");
+                return ExitCode::from(2);
+            };
+            let request: ncm_core::protocol::Request = match serde_json::from_str(text) {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("request: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            match ncm_agent::helper_client::call_raw(&request, std::time::Duration::from_secs(3600)) {
+                Ok(r) => {
+                    println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+                    if r.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            }
         }
         "openapi" => {
             println!("{}", serde_json::to_string_pretty(&ncm_agent::openapi::document()).unwrap_or_default());

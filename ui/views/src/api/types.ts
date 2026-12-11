@@ -1,0 +1,241 @@
+// Types of the agent API (version 1). The authoritative description is
+// docs/openapi.json; only the fields the views use are listed here.
+
+export type Severity = 'ok' | 'info' | 'warning' | 'critical';
+export type Group = 'performance' | 'database' | 'security' | 'logs' | 'after_update' | 'expert';
+export type Health = 'unknown' | 'good' | 'attention' | 'problem';
+export type InstanceKind = 'native' | 'docker' | 'aio';
+export type JobState = 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled';
+export type StepState = 'pending' | 'running' | 'done' | 'skipped' | 'failed';
+export type HelperState = 'missing' | 'ready' | 'needs_approval' | 'not_running';
+export type TemplateId = 'recommended' | 'lean' | 'many_users' | 'custom';
+
+export type Args = Record<string, string>;
+
+export interface ApiError {
+  code: string;
+  message: string;
+  args?: Args;
+}
+
+export interface Settings {
+  remote_access: boolean;
+  drift_check_hours: number;
+  device_lifetime_days: number;
+}
+
+export interface SystemFacts {
+  dsm_version: string;
+  model: string;
+  arch: string;
+  memory_mb: number;
+  cpu_cores: number;
+  timezone: string;
+  php_versions: string[];
+  web_station: boolean;
+  container_manager: boolean;
+  apache24: boolean;
+  interfaces: string[];
+  volumes: { path: string; filesystem: string; free_bytes: number; total_bytes: number; ssd: boolean }[];
+}
+
+export interface Info {
+  version: string;
+  api_version: number;
+  api_minor: number;
+  helper: { state: HelperState; version: string | null; last_seen: number | null };
+  session: { user: string; mode: 'dsm_session' | 'device'; step_up_until: number; language: string };
+  settings: Settings;
+  system: SystemFacts;
+}
+
+export interface FindingCounts {
+  critical: number;
+  warning: number;
+  info: number;
+  ok: number;
+}
+
+export interface InstanceSummary {
+  id: string;
+  kind: InstanceKind;
+  name: string;
+  path: string;
+  version: string | null;
+  maintenance: boolean;
+  adopted: boolean;
+  health: Health;
+  counts: FindingCounts;
+  checked_at: number | null;
+}
+
+export interface Finding {
+  id: string;
+  group: Group;
+  severity: Severity;
+  title: string;
+  args?: Args;
+  current: string | null;
+  wanted: string | null;
+  fixable: boolean;
+  needs_step_up: boolean;
+}
+
+export interface LogGroup {
+  source: string;
+  kind: string;
+  level: string;
+  sample: string;
+  count: number;
+  last: number | null;
+  harmless: boolean;
+}
+
+export interface Observed {
+  nextcloud_version: string | null;
+  php_version: string | null;
+  maintenance: boolean;
+  webroot: string;
+  datadirectory: string | null;
+  log: { groups: LogGroup[] } | null;
+  database: { kind: string; version: string | null; largest_tables: [string, number][] } | null;
+  redis: { version: string | null; used_memory: number | null; maxmemory: number | null; hit_rate: number | null } | null;
+  runtime: {
+    opcache_used_percent: number | null;
+    opcache_hit_rate: number | null;
+    interned_used_percent: number | null;
+    apcu_used_percent: number | null;
+  } | null;
+  web_service: { id: string; backend: string; php_profile: string | null } | null;
+  portal: { id: string; fqdn: string; https: boolean; hsts: boolean } | null;
+  [key: string]: unknown;
+}
+
+// The profile is edited as a whole; its shape is defined by the agent.
+export type Profile = Record<string, any>;
+
+export interface InstanceDetail {
+  summary: InstanceSummary;
+  observed: Observed | null;
+  profile: Profile | null;
+  findings: Finding[];
+}
+
+export interface Change {
+  id: string;
+  title: string;
+  args?: Args;
+  target: string;
+  diff: string;
+}
+
+export interface Plan {
+  id: string;
+  instance: string;
+  created_at: number;
+  changes: Change[];
+  warnings: string[];
+  needs_step_up: boolean;
+  maintenance: boolean;
+}
+
+export interface JobStep {
+  key: string;
+  args?: Args;
+  state: StepState;
+  log: string;
+}
+
+export interface Job {
+  id: string;
+  kind: string;
+  instance: string | null;
+  state: JobState;
+  created_at: number;
+  updated_at: number;
+  user: string;
+  steps: JobStep[];
+  error: ApiError | null;
+  result: Record<string, unknown> | null;
+}
+
+export interface ValidationIssue {
+  field: string;
+  severity: Severity;
+  message: string;
+  args?: Args;
+}
+
+export interface Validation {
+  ok: boolean;
+  issues: ValidationIssue[];
+}
+
+export interface TemplateInfo {
+  id: TemplateId;
+  title: string;
+  description: string;
+  profile: Profile;
+}
+
+export interface Backup {
+  id: string;
+  instance: string;
+  created_at: number;
+  reason: string;
+  items: string[];
+  restorable: boolean;
+}
+
+export interface UpdateInfo {
+  current: string | null;
+  next_major: number | null;
+  php_ok: boolean;
+  database_ok: boolean;
+  blockers: string[];
+}
+
+export interface AuditEntry {
+  time: number;
+  user: string;
+  via: string;
+  from: string;
+  action: string;
+  target: string;
+  result: string;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  user: string;
+  created_at: number;
+  last_used: number | null;
+  expires_at: number;
+}
+
+export interface PairingOffer {
+  qr: string;
+  code: string;
+  expires_at: number;
+}
+
+export interface DiagnosticReport {
+  id: string;
+  created_at: number;
+  size: number;
+  verified: boolean;
+  file_name: string;
+}
+
+export interface DriftReport {
+  checked_at: number;
+  dsm_version: string;
+  instances: Record<string, Finding[]>;
+}
+
+export interface HelperTask {
+  task_name: string;
+  script: string;
+  trusted_sha256: string;
+}
