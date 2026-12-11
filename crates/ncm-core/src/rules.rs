@@ -170,7 +170,8 @@ fn performance(c: &mut Ctx<'_>) {
         None => {}
     }
     match c.fpm("output_buffering") {
-        Some(v) if v.eq_ignore_ascii_case("off") => c.ok("perf.output_buffering", g),
+        // PHP reports `off` as an empty value.
+        Some(v) if v.eq_ignore_ascii_case("off") || v.is_empty() => c.ok("perf.output_buffering", g),
         Some(v) => c.add("perf.output_buffering", g, Severity::Warning, Some(v.into()), Some("off".into()), Some(Fix::PhpProfile), &[]),
         None => {}
     }

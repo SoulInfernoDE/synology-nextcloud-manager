@@ -411,7 +411,11 @@ pub fn permissions(webroot: &str, data: Option<&str>) -> Option<PermissionReport
                 break;
             }
             let path = e.path();
-            if data.is_some_and(|d| path.starts_with(d)) {
+            // The data folder has its own rules; .htaccess must stay readable.
+            if data.is_some_and(|d| path.starts_with(d)) || (dir.as_path() == Path::new(webroot) && e.file_name() == "data") {
+                continue;
+            }
+            if e.file_name() == ".htaccess" {
                 continue;
             }
             let Ok(meta) = e.metadata() else { continue };

@@ -36,7 +36,7 @@ pub fn facts(app: &App) -> SystemFacts {
 
 /// The profile checks compare against: the user's, or what is there.
 pub fn effective_profile(record: &InstanceRecord, observed: &Observed, facts: &SystemFacts) -> Profile {
-    record.profile.clone().unwrap_or_else(|| ncm_core::adopt::profile_from(observed, record.kind, facts))
+    record.profile.clone().unwrap_or_else(|| ncm_core::adopt::with_template(observed, record.kind, facts, ncm_core::templates::suggested(facts)))
 }
 
 /// Observes an installation and recomputes its findings.
@@ -95,6 +95,7 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
         container: record.container.clone(),
         files: BTreeMap::new(),
         php_profile: None,
+        project_managed: false,
     };
     if record.kind == InstanceKind::Native {
         let wanted = php::fpm_settings(p);
@@ -339,6 +340,10 @@ fn apply(run: &Run, instance: &str, plan_id: &str) -> Outcome {
     let i = record.reference();
     let mut requests: Vec<Request> = Vec::new();
     let mut keys: Vec<ncm_api::JobStep> = Vec::new();
+    if stored.steps.iter().any(|s| matches!(s.request, Request::Occ { .. })) {
+        keys.push(step("step-backup-config"));
+        requests.push(Request::BackupConfig { instance: i.clone(), backup: plan_id.to_string() });
+    }
     if stored.plan.maintenance {
         keys.push(step("step-maintenance-on"));
         requests.push(occ(&i, &["maintenance:mode", "--on"]));
@@ -733,7 +738,10 @@ fn drift(run: &Run) -> Outcome {
         run.start_step(n);
         match check(app, id, changed) {
             Ok(f) => {
-                let drift: Vec<Finding> = f.into_iter().filter(|x| x.group == ncm_api::Group::AfterUpdate && x.severity > ncm_api::Severity::Info).collect();
+                let drift: Vec<Finding> = f
+                    .into_iter()
+                    .filter(|x| (x.group == ncm_api::Group::AfterUpdate && x.severity > ncm_api::Severity::Info) || x.severity == ncm_api::Severity::Critical)
+                    .collect();
                 run.end_step(n, StepState::Done, &format!("{} drift findings", drift.len()));
                 report.instances.insert(id.clone(), drift);
             }
@@ -759,8 +767,10 @@ pub fn drift_loop(app: Arc<App>) {
     });
 }
 
-/// Makes what is there the wanted state of an installation.
-pub fn adopt(app: &App, id: &str) -> Result<Profile, ApiError> {
+/// Makes what is there the wanted state of an installation; with a
+/// template, its values become the wanted state for the installation's
+/// structure.
+pub fn adopt(app: &App, id: &str, template: Option<ncm_api::TemplateId>) -> Result<Profile, ApiError> {
     let facts = app.store.read(|s| s.system.clone());
     app.store.write(|s| {
         let r = s.instances.get_mut(id).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
@@ -768,7 +778,10 @@ pub fn adopt(app: &App, id: &str) -> Result<Profile, ApiError> {
             return Err(ApiError::new("aio-read-only", "error-aio-read-only"));
         }
         let observed = r.observed.clone().ok_or_else(|| ApiError::new("not-checked", "error-not-checked"))?;
-        let profile = ncm_core::adopt::profile_from(&observed, r.kind, &facts);
+        let profile = match template {
+            Some(t) => ncm_core::adopt::with_template(&observed, r.kind, &facts, t),
+            None => ncm_core::adopt::profile_from(&observed, r.kind, &facts),
+        };
         r.profile = Some(profile.clone());
         r.adopted = true;
         Ok(profile)

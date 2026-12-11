@@ -87,7 +87,7 @@ const ROUTES: &[(&str, &str, &str, Option<&str>, &str, bool)] = &[
     ("post", "/api/v1/instances/discover", "Find installations (job)", None, "Job", false),
     ("get", "/api/v1/instances/{id}", "One installation with findings", None, "InstanceDetail", false),
     ("post", "/api/v1/instances/{id}/check", "Check again (job); `?deep=true` includes slow checks", None, "Job", false),
-    ("post", "/api/v1/instances/{id}/adopt", "Make the current state the wanted state", None, "Profile", false),
+    ("post", "/api/v1/instances/{id}/adopt", "Make the current state the wanted state; `?template=recommended` takes the template's values for the installation's structure", None, "Profile", false),
     ("get", "/api/v1/instances/{id}/profile", "The wanted state", None, "Profile", false),
     ("put", "/api/v1/instances/{id}/profile", "Save the wanted state (validated)", Some("Profile"), "Validation", false),
     ("post", "/api/v1/instances/{id}/plan", "Compute the changes for findings or a profile", Some("PlanRequest"), "Plan", false),

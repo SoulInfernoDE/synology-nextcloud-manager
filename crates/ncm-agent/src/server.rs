@@ -291,8 +291,13 @@ async fn check(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>
     start(&app, &caller, Spec::Check { instance: id.clone(), deep: q.deep }, "check", &id)
 }
 
-async fn adopt(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<Profile> {
-    let profile = crate::engine::adopt(&app, &id)?;
+#[derive(Deserialize)]
+struct AdoptQuery {
+    template: Option<ncm_api::TemplateId>,
+}
+
+async fn adopt(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Query(q): Query<AdoptQuery>) -> R<Profile> {
+    let profile = crate::engine::adopt(&app, &id, q.template)?;
     record(&app, &caller, "adopt", &id, "ok");
     Ok(Json(profile))
 }

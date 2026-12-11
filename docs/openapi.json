@@ -3452,7 +3452,7 @@
             "description": "Error"
           }
         },
-        "summary": "Make the current state the wanted state"
+        "summary": "Make the current state the wanted state; `?template=recommended` takes the template's values for the installation's structure"
       }
     },
     "/api/v1/instances/{id}/apply": {

@@ -36,10 +36,10 @@
       error = s.message(e);
     }
   }
-  async function adopt() {
+  async function adopt(recommended: boolean) {
     if (!s.selected) return;
     try {
-      await s.api.adopt(s.selected);
+      await s.api.adopt(s.selected, recommended ? 'recommended' : undefined);
       await s.refresh();
     } catch (e) {
       error = s.message(e);
@@ -82,7 +82,10 @@
         <div class="notice">
           <strong>{t('overview-not-adopted')}</strong>
           <p class="small">{t('overview-not-adopted-text')}</p>
-          <button class="btn primary" onclick={adopt}>{t('action-adopt')}</button>
+          <div class="row">
+            <button class="btn primary" onclick={() => adopt(true)}>{t('action-adopt-recommended')}</button>
+            <button class="btn" onclick={() => adopt(false)}>{t('action-adopt')}</button>
+          </div>
         </div>
       {/if}
       <div class="row">

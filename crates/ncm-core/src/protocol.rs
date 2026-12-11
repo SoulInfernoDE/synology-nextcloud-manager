@@ -145,6 +145,9 @@ pub enum Request {
     DumpDatabase { instance: InstanceRef, target_dir: String },
     /// Restore the files of a backup.
     Restore { backup: String },
+    /// Put `config/config.php` of a native installation into a backup
+    /// (before `occ` changes it).
+    BackupConfig { instance: InstanceRef, backup: String },
     /// Request a URL of this NAS by host name and return the status code.
     Probe { fqdn: String, path: String },
     /// Run Nextcloud's updater for the next version.
@@ -215,7 +218,8 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
         | Request::RemoveEaDir { instance }
         | Request::Logs { instance }
         | Request::Updater { instance }
-        | Request::SetFavicon { instance } => check_instance(instance),
+        | Request::SetFavicon { instance }
+        | Request::BackupConfig { instance, .. } => check_instance(instance),
         Request::SetUserPassword { instance, user, password } => {
             check_instance(instance)?;
             let ok = !user.is_empty() && user.len() <= 64 && user.chars().all(|c| c.is_ascii_alphanumeric() || "._-@".contains(c));

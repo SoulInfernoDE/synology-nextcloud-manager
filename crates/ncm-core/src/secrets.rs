@@ -37,7 +37,7 @@ fn patterns() -> &'static Patterns {
         ipv4: Regex::new(r"\b(?:\d{1,3}\.){3}\d{1,3}\b").expect("regex"),
         ipv6: Regex::new(r"(?i)\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}\b|::(?:[0-9a-f]{1,4}:?){1,7}").expect("regex"),
         hostname: Regex::new(r"(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,24})\b").expect("regex"),
-        user: Regex::new(r#"(?i)(user(?:name)?|login|uid|for user|account)(["']?\s*[:=]?\s*["']?)([^\s"',;\]\)]+)"#).expect("regex"),
+        user: Regex::new(r#"(?i)\b(user(?:name)?|login|uid|account)(["']?\s*[:=]\s*["']?|\s+["'])([^\s"',;\]\)]+)"#).expect("regex"),
         quoted_login: Regex::new(r"(?i)(login failed:?\s*|user\s+|for\s+)['\x22][^'\x22]{1,128}['\x22]").expect("regex"),
         long_token: Regex::new(r"\b[A-Za-z0-9+_-]{32,}={0,2}").expect("regex"),
         volume_path: Regex::new(r"/(volume[0-9]+)(/[^\s'\x22:;,)\]]*)?").expect("regex"),
@@ -79,13 +79,17 @@ pub fn mask_line(line: &str) -> String {
     });
     let s = p.hostname.replace_all(&s, |c: &regex::Captures<'_>| {
         let m = &c[0];
-        if SAFE_NAMES.iter().any(|n| n.eq_ignore_ascii_case(m)) || looks_like_file(m) || looks_like_code(m) {
+        if SAFE_NAMES.iter().any(|n| n.eq_ignore_ascii_case(m)) || looks_like_file(m) || looks_like_code(m) || !public_suffix(m) {
             m.to_string()
         } else {
             "<host>".to_string()
         }
     });
-    let s = p.long_token.replace_all(&s, "<token>");
+    let s = p.long_token.replace_all(&s, |c: &regex::Captures<'_>| {
+        // Tokens mix letters and digits; long snake_case names do not.
+        let m = &c[0];
+        if m.chars().any(|ch| ch.is_ascii_digit()) && m.chars().any(|ch| ch.is_ascii_alphabetic()) { "<token>".to_string() } else { m.to_string() }
+    });
     s.into_owned()
 }
 
@@ -110,6 +114,20 @@ pub fn shorten(masked: &str, max: usize) -> String {
 /// Mask, then shorten: the only safe order.
 pub fn mask_and_shorten(line: &str, max: usize) -> String {
     shorten(&mask_line(line), max)
+}
+
+/// Whether the last label is a real top-level domain (so `overwrite.cli.url`
+/// or `net.core.somaxconn` are not taken for host names). Two-letter country
+/// codes count, except a few that are common file extensions.
+fn public_suffix(name: &str) -> bool {
+    const GENERIC: &[&str] = &[
+        "com", "net", "org", "info", "biz", "io", "app", "dev", "cloud", "online", "site", "xyz", "eu", "name", "pro",
+        "mobi", "tech", "page", "space", "website", "store", "shop", "blog", "home", "lan", "local", "internal", "arpa",
+        "example", "invalid", "test", "localhost", "box", "network", "systems", "services", "email", "host", "server",
+    ];
+    const NOT_COUNTRY: &[&str] = &["js", "md", "sh", "py", "rb", "so", "ts", "cs", "gz", "xz", "db", "id", "ok", "rs"];
+    let tld = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    GENERIC.contains(&tld.as_str()) || (tld.len() == 2 && tld.chars().all(|c| c.is_ascii_lowercase()) && !NOT_COUNTRY.contains(&tld.as_str()))
 }
 
 fn looks_like_file(name: &str) -> bool {
@@ -198,6 +216,17 @@ mod tests {
     fn shortens_at_word_edges() {
         let s = shorten("one two three four five", 10);
         assert_eq!(s, "one two…");
+    }
+
+    #[test]
+    fn config_keys_are_no_hosts() {
+        let m = mask_line("System config value overwrite.cli.url set to string https://cloud.example.com; net.core.somaxconn = 65535; shareapi_allow_share_dialog_user_enumeration");
+        assert!(m.contains("overwrite.cli.url"), "{m}");
+        assert!(m.contains("net.core.somaxconn"), "{m}");
+        assert!(m.contains("shareapi_allow_share_dialog_user_enumeration"), "{m}");
+        assert!(!m.contains("cloud.example.com"), "{m}");
+        let host = mask_line("connect to nas.fritz.box and cloud.example.de");
+        assert!(!host.contains("fritz.box") && !host.contains("example.de"), "{host}");
     }
 
     #[test]

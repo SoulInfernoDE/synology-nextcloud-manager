@@ -153,6 +153,14 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
         p.database.kind = DatabaseKind::Mariadb10Package;
     }
     p.database.socket = dbhost.contains(".sock") || dbhost.contains(":/");
+    // A database socket in a project folder (`<project>/sockets/…`) names the project.
+    if let Some(path) = dbhost.split_once(":/").map(|(_, rest)| format!("/{rest}")) {
+        if let Some(idx) = path.find("/sockets/") {
+            p.paths.project = path[..idx].to_string();
+            p.paths.sockets = format!("{}/sockets", p.paths.project);
+            p.paths.backups = format!("{}/backups", p.paths.project);
+        }
+    }
     if let Some(name) = sys("dbname") {
         p.database.name = name;
     }
@@ -253,4 +261,53 @@ mod tests {
         assert_eq!(p.nextcloud.sharing.default_quota, "200,3 MB");
         assert_eq!(p.nextcloud.trusted_domains.len(), 2);
     }
+}
+
+/// The installation's structure (paths, building blocks, address, names)
+/// with the values of a template: what "recommended" means for it.
+pub fn with_template(o: &Observed, kind: InstanceKind, facts: &SystemFacts, template: TemplateId) -> Profile {
+    let current = profile_from(o, kind, facts);
+    let mut p = templates::build(if template == TemplateId::Custom { templates::suggested(facts) } else { template }, facts);
+    p.runtime = current.runtime.clone();
+    p.hostname = current.hostname.clone();
+    p.paths = current.paths.clone();
+    p.cache.kind = current.cache.kind;
+    p.cache.socket = current.cache.socket;
+    p.database.kind = current.database.kind;
+    p.database.socket = current.database.socket;
+    p.database.name = current.database.name.clone();
+    p.database.user = current.database.user.clone();
+    p.php.sessions_in_redis = current.cache.kind != CacheKind::ApcuOnly && p.php.sessions_in_redis;
+    p.php.extra_open_basedir = current.php.extra_open_basedir.clone();
+    let mut extensions = p.php.extensions.clone();
+    for e in &current.php.extensions {
+        if !extensions.contains(e) {
+            extensions.push(e.clone());
+        }
+    }
+    if current.cache.kind == CacheKind::ApcuOnly {
+        extensions.retain(|e| e != "redis");
+    }
+    p.php.extensions = extensions;
+    p.nextcloud.trusted_domains = current.nextcloud.trusted_domains.clone();
+    if !current.nextcloud.trusted_proxies.is_empty() {
+        p.nextcloud.trusted_proxies = current.nextcloud.trusted_proxies.clone();
+    }
+    for (field, value) in [
+        (&mut p.nextcloud.default_phone_region, &current.nextcloud.default_phone_region),
+        (&mut p.nextcloud.default_language, &current.nextcloud.default_language),
+        (&mut p.nextcloud.default_locale, &current.nextcloud.default_locale),
+    ] {
+        if !value.is_empty() {
+            field.clone_from(value);
+        }
+    }
+    p.nextcloud.sharing.default_quota = if crate::units::valid_quota(&current.nextcloud.sharing.default_quota) {
+        current.nextcloud.sharing.default_quota.clone()
+    } else {
+        String::new()
+    };
+    p.web.max_request_workers = templates::apache_workers(p.php.fpm.max_children);
+    p.template = template;
+    p
 }

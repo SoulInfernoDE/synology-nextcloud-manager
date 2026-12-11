@@ -30,6 +30,10 @@ pub struct Surroundings {
     pub files: BTreeMap<String, String>,
     /// Current Web Station profile as JSON (secrets masked).
     pub php_profile: Option<serde_json::Value>,
+    /// The database and cache project belongs to the manager (it carries
+    /// the manager's marker); other projects are never changed.
+    #[serde(default)]
+    pub project_managed: bool,
 }
 
 /// One step of a plan.
@@ -110,6 +114,11 @@ pub fn build(
     plan_id: &str,
 ) -> (Vec<Step>, Vec<String>) {
     let mut fixes: Vec<Fix> = fixes.to_vec();
+    // Nextcloud's cache settings need APCu and Redis on the command line
+    // first, or every later occ call fails.
+    if fixes.contains(&Fix::NextcloudConfig) && p.runtime.kind == RuntimeKind::Native {
+        fixes.push(Fix::PhpCli);
+    }
     fixes.sort();
     fixes.dedup();
     let mut b = Builder { p, o, facts, instance, s, plan_id, steps: Vec::new(), warnings: Vec::new() };
@@ -257,6 +266,7 @@ fn nc_config(b: &mut Builder<'_>) {
 
 fn db_config(b: &mut Builder<'_>) {
     match b.p.database.kind {
+        DatabaseKind::MariadbContainer if !b.s.project_managed => b.warnings.push("plan-db-not-managed".into()),
         DatabaseKind::MariadbContainer => {
             let project = b.p.paths.project.clone();
             let cnf = mariadb::server_cnf(b.p, Some("/run/mysqld/mysqld.sock"));
@@ -274,7 +284,7 @@ fn db_config(b: &mut Builder<'_>) {
 }
 
 fn redis_config(b: &mut Builder<'_>) {
-    if b.p.cache.kind != CacheKind::RedisContainer {
+    if b.p.cache.kind != CacheKind::RedisContainer || !b.s.project_managed {
         b.warnings.push("plan-redis-not-managed".into());
         return;
     }

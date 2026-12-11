@@ -221,6 +221,7 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::SetSecret { name, value } => result(files::set_secret(&name, &value).map(|()| json!({})).map_err(|e| e.to_string())),
         Request::DumpDatabase { instance, target_dir } => result(ops::dump_database(&instance, &target_dir)),
         Request::Restore { backup } => result(restore(&backup)),
+        Request::BackupConfig { instance, backup } => result(backup_config(&instance, &backup)),
         Request::Probe { fqdn, path } => result(ops::probe(&fqdn, &path)),
         Request::Updater { instance } => result(ops::updater(&instance).map(|log| json!({ "log": log }))),
         Request::Logs { instance } => result(ops::logs(&instance)),
@@ -235,7 +236,8 @@ pub fn dispatch(request: Request, package: &str) -> Response {
 fn read_file(file: &ManagedFile) -> Result<Value, String> {
     let t = files::target(file)?;
     let content = std::fs::read_to_string(&t.path).unwrap_or_default();
-    Ok(json!({ "content": files::mask(&content), "exists": t.path.exists() }))
+    let managed = t.project.as_ref().is_some_and(|p| p.join(files::PROJECT_MARKER).exists());
+    Ok(json!({ "content": files::mask(&content), "exists": t.path.exists(), "managed": managed }))
 }
 
 fn write_managed(file: &ManagedFile, content: &str, backup: &str) -> Result<Value, String> {
@@ -355,6 +357,18 @@ fn ensure_folder(path: &str, uid: u32, gid: u32, mode: u32) -> Result<Value, Str
     rustix::fs::chown(&real, Some(rustix::fs::Uid::from_raw(uid)), Some(rustix::fs::Gid::from_raw(gid))).map_err(|e| e.to_string())?;
     std::fs::set_permissions(&real, std::fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())?;
     Ok(json!({ "path": s, "created": !existed }))
+}
+
+fn backup_config(instance: &ncm_core::protocol::InstanceRef, backup: &str) -> Result<Value, String> {
+    if instance.kind != ncm_api::InstanceKind::Native {
+        return Ok(json!({ "skipped": true }));
+    }
+    let real = std::fs::canonicalize(&instance.path).map_err(|e| e.to_string())?;
+    if !ncm_core::validate::valid_volume_path(&real.to_string_lossy()) || !real.join("occ").is_file() {
+        return Err("path-refused".into());
+    }
+    files::backup_file(backup, &real.join("config/config.php"))?;
+    Ok(json!({}))
 }
 
 fn restore(backup: &str) -> Result<Value, String> {
