@@ -377,7 +377,7 @@ mod tests {
         let o = Observed { installed: true, webroot: p.paths.webroot.clone(), background_mode: Some("ajax".into()), ..Observed::default() };
         let i = InstanceRef { kind: InstanceKind::Native, path: p.paths.webroot.clone(), container: String::new(), php: "8.4".into() };
         let s = Surroundings {
-            php_profile_uuid: Some("bce5016e-ecae-4458-b318-066444779cb6".into()),
+            php_profile_uuid: Some("123e4567-e89b-42d3-a456-426614174000".into()),
             php_backend: Some(13),
             cron_name: "Nextcloud cron (nc)".into(),
             ..Surroundings::default()

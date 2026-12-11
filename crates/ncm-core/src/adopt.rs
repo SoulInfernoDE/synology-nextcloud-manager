@@ -288,7 +288,7 @@ mod tests {
         let mut o = Observed {
             installed: true,
             webroot: "/volume1/web/cloud".into(),
-            datadirectory: Some("/volume2/cloud-data".into()),
+            datadirectory: Some("/volume1/other/cloud-data".into()),
             ..Observed::default()
         };
         o.system_config.insert("overwrite.cli.url".into(), json!("https://cloud.example.com"));
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(p.template, TemplateId::Custom);
         assert_eq!(p.hostname, "cloud.example.com");
         assert_eq!(p.paths.webroot, "/volume1/web/cloud");
-        assert_eq!(p.paths.data, "/volume2/cloud-data");
+        assert_eq!(p.paths.data, "/volume1/other/cloud-data");
         assert_eq!(p.php.memory_limit, "2G");
         assert!(p.php.sessions_in_redis);
         assert_eq!(p.cache.kind, CacheKind::RedisContainer);

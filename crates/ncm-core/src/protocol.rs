@@ -680,7 +680,7 @@ mod tests {
                 backup: "b".into(),
             })
         };
-        let uuid = "bce5016e-ecae-4458-b318-066444779cb6";
+        let uuid = "123e4567-e89b-42d3-a456-426614174000";
         assert!(service("/volume1/web/nextcloud", uuid).is_ok());
         assert!(service("/volume1/homes", uuid).is_err());
         assert!(service("/volume1", uuid).is_err());

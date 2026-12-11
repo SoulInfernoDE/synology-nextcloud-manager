@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn service_ids() {
-        assert!(valid_service_id("d7ba399c-49f8-4383-b3d4-8ae8e7dceac9"));
+        assert!(valid_service_id("123e4567-e89b-42d3-a456-426614174001"));
         assert!(!valid_service_id("../../etc/passwd"));
         assert!(user_conf_path("x/../y").is_none());
     }

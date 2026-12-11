@@ -235,7 +235,7 @@ export class DemoTransport implements Transport {
             ssd: false,
           },
           {
-            path: '/volume2',
+            path: '/volume4',
             filesystem: 'btrfs',
             free_bytes: 4.2e11,
             total_bytes: 4.8e11,
@@ -326,7 +326,7 @@ export class DemoTransport implements Transport {
             webroot: summary.path,
             datadirectory: '/volume1/nextcloud-data',
             web_service: {
-              id: 'd7ba399c-49f8-4383-b3d4-8ae8e7dceac9',
+              id: '123e4567-e89b-42d3-a456-426614174001',
               backend: 'apache',
               php_profile: 'Nextcloud',
             },

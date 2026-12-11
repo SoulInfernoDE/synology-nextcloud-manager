@@ -904,7 +904,7 @@ mod tests {
         for p in profiles() {
             let project = ManagedFile::Compose { project: p.paths.project.clone() };
             managed_file(&ManagedFile::PhpCliIni { php: "8.4".into() }, &php::cli_ini(&p)).unwrap();
-            let ws = php::web_station_profile(&p, &facts(), Some("bce5016e-ecae-4458-b318-066444779cb6"), 13);
+            let ws = php::web_station_profile(&p, &facts(), Some("123e4567-e89b-42d3-a456-426614174000"), 13);
             php_profile(&ws).unwrap_or_else(|e| panic!("{e}: {ws}"));
             managed_file(&project, &compose::native_services(&p)).unwrap();
             managed_file(&project, &compose::docker_services(&p, 18080)).unwrap_or_else(|e| panic!("{e}"));
@@ -918,7 +918,7 @@ mod tests {
             .unwrap();
             managed_file(&ManagedFile::RedisConf { project: p.paths.project.clone() }, &redis::redis_conf(&p, Some("/run/redis"))).unwrap();
             managed_file(&ManagedFile::RedisConf { project: p.paths.project.clone() }, &redis::redis_conf(&p, None)).unwrap();
-            let socket = "/run/php-fpm/php-bce5016e-ecae-4458-b318-066444779cb6.sock";
+            let socket = "/run/php-fpm/php-123e4567-e89b-42d3-a456-426614174000.sock";
             managed_file(&ManagedFile::NginxUserConf { service: "x".into() }, &nginx::native_user_conf(&p, socket)).unwrap();
             block_file(BlockFile::ApacheUserConf, &apache::user_conf_block(&p)).unwrap();
             let mut kernel = std::collections::BTreeMap::new();

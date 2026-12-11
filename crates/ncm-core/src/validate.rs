@@ -374,7 +374,7 @@ mod tests {
     #[test]
     fn paths_must_be_plain() {
         assert!(valid_volume_path("/volume1/web/nextcloud"));
-        assert!(valid_volume_path("/volume2/@nc data"));
+        assert!(valid_volume_path("/volume1/@nc data"));
         assert!(!valid_volume_path("/volume1/web/../etc"));
         assert!(!valid_volume_path("/etc/passwd"));
         assert!(!valid_volume_path("/volume1/web/"));

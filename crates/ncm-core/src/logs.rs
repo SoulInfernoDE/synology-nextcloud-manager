@@ -187,7 +187,7 @@ mod tests {
         ];
         summarize(Source::Nginx, &nginx, &mut g);
         let apache = [
-            "d7ba399c-49f8-4383-b3d4-8ae8e7dceac9;Thu Dec 10 10:00:00 2026;203.0.113.9;info;\"AH00128: File does not exist: /volume1/web/nextcloud/favicon.ico\"",
+            "123e4567-e89b-42d3-a456-426614174001;Thu Dec 10 10:00:00 2026;203.0.113.9;info;\"AH00128: File does not exist: /volume1/web/nextcloud/favicon.ico\"",
         ];
         summarize(Source::Apache, &apache, &mut g);
         let nc =

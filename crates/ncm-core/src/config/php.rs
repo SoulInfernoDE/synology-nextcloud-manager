@@ -331,7 +331,7 @@ mod tests {
     fn finds_a_missing_colon() {
         let bad = "/proc/meminfo:/dev/urandom:/tmp/var/services/web:/volume1/web";
         assert_eq!(suspicious_open_basedir(bad), vec!["/tmp/var/services/web"]);
-        assert!(suspicious_open_basedir("/volume1/web:/volume2/data").is_empty());
+        assert!(suspicious_open_basedir("/volume1/web:/volume1/data").is_empty());
     }
 
     #[test]
