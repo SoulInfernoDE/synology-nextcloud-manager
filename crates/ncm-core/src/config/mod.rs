@@ -9,6 +9,7 @@ pub mod apache;
 pub mod blocks;
 pub mod compose;
 pub mod cron;
+pub mod guard;
 pub mod mariadb;
 pub mod nextcloud;
 pub mod nginx;

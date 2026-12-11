@@ -3503,7 +3503,8 @@
             "description": "Error"
           }
         },
-        "summary": "Apply a plan (job; step-up if the plan says so)"
+        "summary": "Apply a plan (job)",
+        "x-ncm-step-up": true
       }
     },
     "/api/v1/instances/{id}/backups": {

@@ -431,9 +431,8 @@ async fn apply(
     if stored.plan.instance != id {
         return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
     }
-    if stored.plan.needs_step_up {
-        require_step_up(&app, &caller)?;
-    }
+    // Always, whatever the stored plan says: every change reaches root.
+    require_step_up(&app, &caller)?;
     start(&app, &caller, Spec::Apply { instance: id.clone(), plan: req.plan.clone() }, "apply", &format!("{id} {}", req.plan))
 }
 

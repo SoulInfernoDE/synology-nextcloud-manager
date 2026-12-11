@@ -28,7 +28,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use ncm_core::protocol::{self, ManagedFile, Request, Response, WebStation};
+use ncm_core::config::guard;
+use ncm_core::protocol::{self, InstanceRef, ManagedFile, Request, Response, WebStation};
 use serde_json::{Value, json};
 
 /// Folder of the helper's socket and status.
@@ -168,7 +169,65 @@ fn handle(stream: UnixStream, package: &str) {
         Err(refused) => Response::fail("refused", refused.to_string()),
         Ok(()) => dispatch(request, package),
     };
-    let _ = reply(&stream, &response);
+    let _ = reply(&stream, &mask_response(response));
+}
+
+/// The stored secrets with their placeholders, longest first.
+fn secret_values() -> Vec<(String, String)> {
+    let mut list: Vec<(String, String)> = ncm_core::config::secret::ALL
+        .iter()
+        .filter_map(|name| files::secret(name).map(|v| (v, ncm_core::config::secret(name))))
+        .filter(|(v, _)| v.chars().count() >= 4)
+        .collect();
+    list.sort_by_key(|(v, _)| std::cmp::Reverse(v.len()));
+    list
+}
+
+fn mask_with(text: &str, secrets: &[(String, String)]) -> String {
+    let mut out = text.to_string();
+    for (value, placeholder) in secrets {
+        if out.contains(value.as_str()) {
+            out = out.replace(value.as_str(), placeholder);
+        }
+    }
+    out
+}
+
+fn mask_value(v: &mut Value, secrets: &[(String, String)]) {
+    match v {
+        Value::String(s) => *s = mask_with(s, secrets),
+        Value::Array(items) => items.iter_mut().for_each(|i| mask_value(i, secrets)),
+        Value::Object(map) => {
+            let entries: Vec<(String, Value)> = std::mem::take(map).into_iter().collect();
+            for (k, mut x) in entries {
+                mask_value(&mut x, secrets);
+                map.insert(mask_with(&k, secrets), x);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every answer leaves the helper with every stored secret replaced by its
+/// placeholder: error codes, logs and data alike. Parser output of `httpd
+/// -t` or `nginx -t` may quote a filled-in line, `occ` may print values.
+pub fn mask_response(mut r: Response) -> Response {
+    let secrets = secret_values();
+    if secrets.is_empty() {
+        return r;
+    }
+    r.error = mask_with(&r.error, &secrets);
+    r.log = mask_with(&r.log, &secrets);
+    mask_value(&mut r.data, &secrets);
+    r
+}
+
+/// A short excerpt of a parser's output: secrets and personal data masked
+/// first, then only the last lines, each shortened.
+fn excerpt(text: &str) -> String {
+    let masked = files::mask(text);
+    let lines: Vec<String> = masked.lines().filter(|l| !l.trim().is_empty()).map(|l| ncm_core::secrets::mask_and_shorten(l, 200)).collect();
+    lines[lines.len().saturating_sub(3)..].join("\n")
 }
 
 fn result(r: Result<Value, String>) -> Response {
@@ -177,7 +236,9 @@ fn result(r: Result<Value, String>) -> Response {
         Err(e) => {
             let (code, log) = e.split_once(": ").map_or((e.as_str(), ""), |(c, l)| (c, l));
             let code = if code.chars().all(|c| c.is_ascii_lowercase() || c == '-' || c.is_ascii_digit()) { code } else { "failed" };
-            Response::fail(code, ncm_core::secrets::mask_and_tail(if log.is_empty() { &e } else { log }, 2000))
+            // Mask before the tail is cut, so no part of a secret survives.
+            let log = files::mask(if log.is_empty() { &e } else { log });
+            Response::fail(code, ncm_core::secrets::mask_and_tail(&log, 2000))
         }
     }
 }
@@ -197,8 +258,17 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::WriteBlock { file, body, backup } => result(write_block(file, &body, &backup)),
         Request::WebStation { call, backup } => result(web_station(call, &backup)),
         Request::Occ { instance, args } => {
+            if args[0] == "config:system:set" && args.iter().any(|a| a.contains(ncm_core::config::SECRET_PREFIX)) {
+                return result(occ_set_secret(&instance, &args));
+            }
+            // Only the installer takes a secret as argument (a known limit);
+            // the precheck refuses placeholders everywhere else.
             let mut filled = Vec::with_capacity(args.len());
             for a in &args {
+                if args[0] != "maintenance:install" {
+                    filled.push(a.clone());
+                    continue;
+                }
                 match files::fill(a) {
                     Ok(x) => filled.push(x),
                     Err(name) => return Response::fail("secret-missing", name),
@@ -280,14 +350,15 @@ fn write_managed(file: &ManagedFile, content: &str, backup: &str) -> Result<Valu
         }
     }
     let filled = files::fill(content).map_err(|name| format!("secret-missing: {name}"))?;
+    // What root (or a program root starts) will read: checked filled in.
+    guard::managed_file(file, &filled).map_err(|e| format!("content-refused: {e}"))?;
     files::backup_file(backup, &t.path)?;
     if let ManagedFile::NginxUserConf { service } = file {
         if !webstation::services().iter().any(|s| &s.id == service) {
             return Err("service-missing".into());
         }
-        let found = ncm_core::config::nginx::forbidden_directives(&filled);
-        if !found.is_empty() || !ncm_core::config::nginx::braces_balanced(&filled) {
-            return Err(format!("nginx-unsafe: {}", found.join(", ")));
+        if !ncm_core::config::nginx::braces_balanced(&filled) {
+            return Err("nginx-unsafe: braces".into());
         }
         if let Some(dir) = t.path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -302,26 +373,30 @@ fn write_managed(file: &ManagedFile, content: &str, backup: &str) -> Result<Valu
                     let _ = std::fs::remove_file(&t.path);
                 }
             }
-            return Err(format!("nginx-test-failed: {}", test.text()));
+            return Err(format!("nginx-test-failed: {}", excerpt(&test.text())));
         }
         let reload = exec::Run::new("/usr/syno/bin/synosystemctl", ["reload", "nginx"]).timeout(60).run();
         return Ok(json!({ "path": t.path, "reload": reload.ok() }));
     }
     files::write_file(&t.path, filled.as_bytes(), t.mode, 0, 0)?;
     if let ManagedFile::PhpCliIni { php } = file {
-        // A broken ini makes every occ call fail: check it at once.
+        // A broken ini makes every occ call fail: check it at once. Never
+        // as root: the ini decides what PHP loads before any code runs.
         let bin = ncm_core::config::php::php_binary(php);
-        let check = exec::Run::new(&bin, ["-r", "echo 'ok';"]).timeout(30).run();
+        let (uid, gid) = sys::user("http").ok_or("http-user-missing")?;
+        let check = exec::Run::new(&bin, ["-r", "echo 'ok';"]).cwd("/tmp").user(uid, gid).timeout(30).run();
         if !check.stdout.contains("ok") || check.stderr.contains("PHP Warning") && check.stderr.contains("Syntax error") {
             let manifest = files::load_manifest(backup).ok_or("backup-missing")?;
             files::restore_files(&manifest)?;
-            return Err(format!("php-ini-test-failed: {}", check.text()));
+            return Err(format!("php-ini-test-failed: {}", excerpt(&check.text())));
         }
     }
     Ok(json!({ "path": t.path }))
 }
 
 fn write_block(file: ncm_core::protocol::BlockFile, body: &str, backup: &str) -> Result<Value, String> {
+    let filled = files::fill(body).map_err(|name| format!("secret-missing: {name}"))?;
+    guard::block_file(file, &filled).map_err(|e| format!("content-refused: {e}"))?;
     let path = files::write_block(file, body, backup)?;
     if path.is_empty() {
         return Ok(json!({ "changed": false }));
@@ -332,7 +407,7 @@ fn write_block(file: ncm_core::protocol::BlockFile, body: &str, backup: &str) ->
             if let Some(m) = files::load_manifest(backup) {
                 files::restore_files(&m)?;
             }
-            return Err(format!("apache-test-failed: {}", test.text()));
+            return Err(format!("apache-test-failed: {}", excerpt(&test.text())));
         }
         let reload = exec::Run::new("/usr/syno/bin/synosystemctl", ["reload", "pkg-apache24"]).timeout(60).run();
         if !reload.ok() {
@@ -347,6 +422,7 @@ fn web_station(call: WebStation, backup: &str) -> Result<Value, String> {
         WebStation::PhpProfile { profile } => {
             let profile = serde_json::from_str::<Value>(&files::fill(&profile.to_string()).map_err(|n| format!("secret-missing: {n}"))?)
                 .map_err(|e| e.to_string())?;
+            guard::php_profile(&profile).map_err(|e| format!("content-refused: {e}"))?;
             if let Some(uuid) = profile.get("uuid").and_then(Value::as_str)
                 && let Some(old) = webstation::php_profile(uuid)
             {
@@ -355,7 +431,17 @@ fn web_station(call: WebStation, backup: &str) -> Result<Value, String> {
             webstation::put_php_profile(&profile).map(|uuid| json!({ "uuid": uuid }))
         }
         WebStation::CreateService { root, backend, php_profile, display_name, timeout } => {
-            webstation::create_service(&root, backend, &php_profile, &display_name, timeout).map(|id| json!({ "id": id }))
+            // Web Station gives `http` access to the root: only a Nextcloud webroot.
+            let real = std::fs::canonicalize(&root).map_err(|e| format!("path-refused: {e}"))?;
+            let real_s = real.to_string_lossy().into_owned();
+            if !ncm_core::validate::valid_volume_path(&real_s)
+                || real_s.split('/').count() < 4
+                || !real.join("occ").is_file()
+                || !real.join("version.php").is_file()
+            {
+                return Err("path-refused".into());
+            }
+            webstation::create_service(&real_s, backend, &php_profile, &display_name, timeout).map(|id| json!({ "id": id }))
         }
         WebStation::ServiceTimeouts { service, timeout } => webstation::service_timeouts(&service, timeout).map(|()| json!({})),
         WebStation::CreatePortal { service, fqdn, hsts } => webstation::create_portal(&service, &fqdn, hsts).map(|id| json!({ "id": id })),
@@ -472,6 +558,74 @@ fn restore(backup: &str) -> Result<Value, String> {
     Ok(json!({ "items": manifest.items.len(), "profiles": profiles.len() }))
 }
 
+/// `occ config:system:set` of a secret: the value goes to `occ
+/// config:import` on standard input, never on a command line (which every
+/// account on the NAS can read in the process list).
+fn occ_set_secret(instance: &InstanceRef, args: &[String]) -> Result<Value, String> {
+    let keys: Vec<&str> = args[1..].iter().map(String::as_str).filter(|a| !a.starts_with('-')).collect();
+    let placeholder = args.iter().find_map(|a| a.strip_prefix("--value=")).ok_or("refused: value")?;
+    let value = files::fill(placeholder).map_err(|n| format!("secret-missing: {n}"))?;
+    let (top, entry) = match keys.as_slice() {
+        [key] => ((*key).to_string(), Value::String(value)),
+        [key, sub] => {
+            // `config:import` replaces a whole top-level value: merge into
+            // what is there.
+            let current = observe::occ(instance, &["config:system:get".into(), (*key).to_string(), "--output=json".into()], 120);
+            let mut object = if current.ok() {
+                serde_json::from_str::<Value>(current.stdout.trim()).ok().filter(Value::is_object).unwrap_or_else(|| json!({}))
+            } else {
+                json!({})
+            };
+            object[*sub] = Value::String(value);
+            ((*key).to_string(), object)
+        }
+        _ => return Err("refused: key".into()),
+    };
+    let mut system = serde_json::Map::new();
+    system.insert(top, entry);
+    let body = json!({ "system": system }).to_string().into_bytes();
+    let out = occ_stdin(instance, &["config:import".into()], body, 300);
+    if out.ok() {
+        Ok(json!({ "output": "" }))
+    } else {
+        Err(format!("{}: {}", if out.timed_out { "occ-timeout" } else { "occ-failed" }, excerpt(&out.text())))
+    }
+}
+
+/// Runs `occ` like [`observe::occ`], with data on standard input.
+fn occ_stdin(i: &InstanceRef, args: &[String], input: Vec<u8>, timeout: u64) -> exec::Output {
+    match i.kind {
+        ncm_api::InstanceKind::Native => {
+            let Some((uid, gid)) = observe::owner(&i.path) else { return exec::Output { stderr: "owner".into(), ..Default::default() } };
+            let bin = ncm_core::config::php::php_binary(&i.php);
+            let mut full = vec![
+                "-d".to_string(),
+                "memory_limit=1G".into(),
+                "-d".into(),
+                "apc.enable_cli=1".into(),
+                format!("{}/occ", i.path),
+                "--no-interaction".into(),
+            ];
+            full.extend(args.iter().cloned());
+            exec::Run::new(&bin, full).cwd(&i.path).user(uid, gid).stdin(input).timeout(timeout).run()
+        }
+        _ => {
+            let mut full = vec![
+                "exec".to_string(),
+                "-i".into(),
+                "-u".into(),
+                "www-data".into(),
+                i.container.clone(),
+                "php".into(),
+                "occ".into(),
+                "--no-interaction".into(),
+            ];
+            full.extend(args.iter().cloned());
+            exec::Run::new("/usr/local/bin/docker", full).stdin(input).timeout(timeout).run()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -526,5 +680,29 @@ mod tests {
         std::os::unix::fs::symlink(dir.path(), &a).unwrap();
         assert!(!same_folder(&a, &st));
         assert!(open_dir_nofollow(&a).is_err());
+    }
+
+    #[test]
+    fn secrets_are_masked_everywhere() {
+        let secrets = vec![("Sup3rS3cretValue".to_string(), "@@NCM_SECRET:redis_password@@".to_string())];
+        let mut r = Response {
+            ok: false,
+            error: "x".into(),
+            log: "AH00526: Invalid command 'Sup3rS3cretValue', perhaps misspelled".into(),
+            data: json!({ "output": ["a Sup3rS3cretValue b"], "Sup3rS3cretValue": 1 }),
+        };
+        r.log = mask_with(&r.log, &secrets);
+        mask_value(&mut r.data, &secrets);
+        let text = serde_json::to_string(&r).unwrap();
+        assert!(!text.contains("Sup3rS3cretValue"), "{text}");
+        assert!(text.contains("@@NCM_SECRET:redis_password@@"));
+    }
+
+    #[test]
+    fn excerpts_are_short() {
+        let long = (0..50).map(|i| format!("line {i} {}", "x".repeat(400))).collect::<Vec<_>>().join("\n");
+        let e = excerpt(&long);
+        assert_eq!(e.lines().count(), 3);
+        assert!(e.lines().all(|l| l.chars().count() <= 201));
     }
 }

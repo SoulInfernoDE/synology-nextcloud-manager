@@ -26,6 +26,22 @@ pub fn compose(project: &str, action: ComposeAction) -> Result<String, String> {
     if !ncm_core::protocol::valid_project(&real_s) || !real.join(files::PROJECT_MARKER).exists() || !real.join("compose.yaml").is_file() {
         return Err("path-refused".into());
     }
+    // Compose runs as root and reads `compose.yaml` and `.env`: both must be
+    // root's own files in a folder only root can change, and pass the guards.
+    let root_only = |p: &Path, dir: bool| {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::symlink_metadata(p)
+            .is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0 && if dir { m.is_dir() } else { m.file_type().is_file() })
+    };
+    let env = real.join(".env");
+    if !root_only(&real, true) || !root_only(&real.join("compose.yaml"), false) || env.exists() && !root_only(&env, false) {
+        return Err("path-refused: owner".into());
+    }
+    let yaml = std::fs::read_to_string(real.join("compose.yaml")).map_err(|e| e.to_string())?;
+    ncm_core::config::guard::compose_yaml(&yaml).map_err(|e| format!("content-refused: {e}"))?;
+    if let Ok(text) = std::fs::read_to_string(&env) {
+        ncm_core::config::guard::compose_env(&text).map_err(|e| format!("content-refused: {e}"))?;
+    }
     let file = format!("{real_s}/compose.yaml");
     let mut args = vec!["compose".to_string(), "-f".into(), file, "--project-directory".into(), real_s.clone()];
     match action {

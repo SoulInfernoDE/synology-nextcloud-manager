@@ -3,6 +3,12 @@
 //! `config.php` is never edited as text (typographic quotes copied from blogs
 //! break it silently); every value is set with `occ config:system:set` and a
 //! type, every app value with `occ config:app:set`.
+//!
+//! Secrets stay placeholders in these commands (plans show them so). The
+//! helper never puts a filled-in secret on a command line, where every
+//! account can read it: a `config:system:set` with a placeholder (only the
+//! pairs in [`crate::protocol::OCC_SECRETS`]) becomes `occ config:import`
+//! with the value as JSON on standard input.
 
 use std::collections::BTreeMap;
 

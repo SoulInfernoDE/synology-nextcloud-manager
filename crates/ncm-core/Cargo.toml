@@ -18,10 +18,10 @@ sha2.workspace = true
 hex.workspace = true
 similar = "2"
 regex = "1"
+yaml-rust2 = "0.10"
 
 [dev-dependencies]
 proptest = "1"
-yaml-rust2 = "0.10"
 
 [lints]
 workspace = true

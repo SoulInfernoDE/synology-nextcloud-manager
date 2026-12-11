@@ -121,7 +121,7 @@ pub fn validate(p: &Profile, facts: &SystemFacts) -> Validation {
         }
     }
     for path in &p.php.extra_open_basedir {
-        if !path.starts_with('/') || path.contains(':') || path.contains("..") {
+        if !crate::config::guard::open_basedir_part(path) {
             i.error("php.extra_open_basedir", "valid-open-basedir-path", &[("path", path.clone())]);
         }
     }
@@ -249,16 +249,16 @@ pub fn validate(p: &Profile, facts: &SystemFacts) -> Validation {
     }
 
     // Expert
-    for key in p.expert.php_ini.keys() {
+    // Only settings the root helper will write (see `config::guard`).
+    for (key, value) in &p.expert.php_ini {
         if !valid_ini_key(key) {
             i.error("expert.php_ini", "valid-ini-key", &[("key", key.clone())]);
         } else if ["open_basedir", "disable_functions", "extension", "zend_extension"].contains(&key.as_str()) {
             i.error("expert.php_ini", "valid-ini-reserved", &[("key", key.clone())]);
-        }
-    }
-    for value in p.expert.php_ini.values() {
-        if value.contains(['\n', '\r', '"']) {
-            i.error("expert.php_ini", "valid-ini-value", &[]);
+        } else if !crate::config::guard::php_key_allowed(key) {
+            i.error("expert.php_ini", "valid-ini-not-allowed", &[("key", key.clone())]);
+        } else if value.contains(['\n', '\r', '"']) || crate::config::guard::php_setting(key, value).is_err() {
+            i.error("expert.php_ini", "valid-ini-value", &[("key", key.clone())]);
         }
     }
     for key in p.expert.system_config.keys() {
@@ -416,5 +416,27 @@ mod tests {
         let mut p = templates::build(TemplateId::Recommended, &facts());
         p.expert.php_ini.insert("open_basedir".into(), "/".into());
         assert!(!validate(&p, &facts()).ok);
+    }
+
+    #[test]
+    fn only_safe_ini_settings() {
+        let mut p = templates::build(TemplateId::Recommended, &facts());
+        p.expert.php_ini.insert("max_input_vars".into(), "2000".into());
+        assert!(validate(&p, &facts()).ok);
+        for (k, v) in [
+            ("auto_prepend_file", "data://text/plain;base64,PD9waHA="),
+            ("allow_url_include", "1"),
+            ("include_path", "/tmp"),
+            ("opcache.preload", "/tmp/x.php"),
+            ("sendmail_path", "/tmp/x"),
+            ("memory_limit", "1G;x"),
+        ] {
+            let mut bad = p.clone();
+            bad.expert.php_ini.insert(k.into(), v.into());
+            assert!(!validate(&bad, &facts()).ok, "{k}");
+        }
+        let mut bad = p;
+        bad.php.extra_open_basedir.push("/etc".into());
+        assert!(!validate(&bad, &facts()).ok);
     }
 }

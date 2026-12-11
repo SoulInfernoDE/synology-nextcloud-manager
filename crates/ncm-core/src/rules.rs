@@ -51,9 +51,11 @@ impl Fix {
         }
     }
 
-    /// Changes that need the password again.
+    /// Changes that need the password again. Every fix runs through the
+    /// root helper (even a PHP setting can run code there), so a caller
+    /// without a fresh password check must never reach it: all of them.
     pub fn dangerous(self) -> bool {
-        matches!(self, Self::Permissions | Self::NginxConf | Self::Sysctl | Self::DbConfig | Self::RedisConfig | Self::WebService)
+        true
     }
 }
 
@@ -924,6 +926,8 @@ mod tests {
         let perm = r.iter().find(|x| x.finding.id == "sec.permissions").unwrap();
         assert!(perm.finding.needs_step_up);
         let memory = r.iter().find(|x| x.finding.id == "perf.php_memory").unwrap();
-        assert!(!memory.finding.needs_step_up);
+        assert!(memory.finding.needs_step_up);
+        let cli = r.iter().find(|x| x.fix == Some(Fix::PhpCli));
+        assert!(cli.is_none_or(|c| c.finding.needs_step_up));
     }
 }

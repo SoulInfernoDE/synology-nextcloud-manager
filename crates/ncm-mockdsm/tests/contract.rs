@@ -158,7 +158,7 @@ async fn check_plan_apply_cycle() {
     let plan = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({ "findings": [] }))).await.unwrap();
     assert_eq!(plan.status, 200, "{plan:?}");
     conforms("Plan", &plan.body);
-    assert!(plan.body["needs_step_up"].as_bool().unwrap(), "permissions need the password");
+    assert!(plan.body["needs_step_up"].as_bool().unwrap(), "every change needs the password");
     let titles: Vec<&str> = plan.body["changes"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap()).collect();
     for t in ["change-php-profile", "change-php-cli", "change-apache-conf", "change-cron-task", "change-permissions", "change-eadir"] {
         assert!(titles.contains(&t), "{t} missing in {titles:?}");

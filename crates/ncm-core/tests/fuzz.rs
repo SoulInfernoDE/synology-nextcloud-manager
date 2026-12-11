@@ -27,7 +27,7 @@ proptest! {
         let _ = ncm_core::config::php::suspicious_open_basedir(&text);
         let _ = ncm_core::config::sysctl::parse(&text);
         let _ = nginx::braces_balanced(&text);
-        let _ = nginx::forbidden_directives(&text);
+        let _ = nginx::unsafe_directives(&text);
         let _ = blocks::extract(&text, "#");
         let mut groups = std::collections::HashMap::new();
         for source in [logs::Source::Nextcloud, logs::Source::Apache, logs::Source::Nginx, logs::Source::PhpFpm] {
@@ -119,6 +119,126 @@ proptest! {
         p.web.hsts = hsts;
         let conf = nginx::native_user_conf(&p, "/run/php-fpm/php-00000000-0000-0000-0000-000000000000.sock");
         prop_assert!(nginx::braces_balanced(&conf));
-        prop_assert!(nginx::forbidden_directives(&conf).is_empty());
+        prop_assert!(nginx::unsafe_directives(&conf).is_empty());
+    }
+
+    #[test]
+    fn guards_never_panic(text in any_text()) {
+        use ncm_core::config::guard;
+        let _ = guard::php_cli_ini(&text);
+        let _ = guard::apache_block(&text);
+        let _ = guard::nginx_user_conf(&text);
+        let _ = guard::sysctl_block(&text);
+        let _ = guard::mariadb_cnf(&text);
+        let _ = guard::redis_conf(&text);
+        let _ = guard::compose_env(&text);
+        let _ = guard::compose_yaml(&text);
+        let _ = guard::open_basedir_part(&text);
+        let _ = guard::php_setting("memory_limit", &text);
+        let _ = guard::php_setting("session.save_path", &text);
+    }
+
+    #[test]
+    fn php_values_never_carry_code(key in prop::sample::select(vec!["memory_limit", "date.timezone", "session.save_path", "mysqli.default_socket", "opcache.jit", "pm.max_children"]), value in any_text()) {
+        if ncm_core::config::guard::php_setting(key, &value).is_ok() {
+            let inner = value.trim_matches('"');
+            prop_assert!(!inner.contains(['"', '$', ';', '\n', '`', '{', '\\']), "{value}");
+            prop_assert!(!inner.to_ascii_lowercase().ends_with(".so"));
+            prop_assert!(!inner.contains(".."));
+            prop_assert!(!inner.contains("://") || key == "session.save_path");
+        }
+    }
+
+    #[test]
+    fn generated_files_pass_the_guards(
+        memory in prop::sample::select(vec!["512M", "1G", "2G", "-1"]),
+        workers in 32u32..512,
+        timeout in 30u32..7200,
+        backlog in 128u32..65535,
+        binlog in any::<bool>(),
+        slow in any::<bool>(),
+        sessions in any::<bool>(),
+        socket in any::<bool>(),
+        tz in prop::sample::select(vec!["", "UTC", "Europe/Berlin", "America/Argentina/Buenos_Aires"]),
+        docker in any::<bool>(),
+        cache in prop::sample::select(vec![ncm_api::CacheKind::RedisContainer, ncm_api::CacheKind::RedisPackage, ncm_api::CacheKind::ApcuOnly]),
+    ) {
+        use ncm_core::config::{apache, compose, guard, mariadb, php, redis};
+        use ncm_core::protocol::{BlockFile, ManagedFile};
+        let mut p = ncm_api::Profile { hostname: "cloud.example.com".into(), ..ncm_api::Profile::default() };
+        p.php.memory_limit = memory.into();
+        p.php.cli_memory_limit = memory.into();
+        p.web.max_request_workers = workers;
+        p.web.timeout_seconds = timeout;
+        p.cache.tcp_backlog = backlog;
+        p.cache.kind = cache;
+        p.cache.socket = socket;
+        p.database.socket = socket;
+        p.database.binlog = binlog;
+        p.database.slow_log = slow;
+        p.php.sessions_in_redis = sessions;
+        p.php.timezone = tz.into();
+        p.database.timezone = tz.into();
+        if docker {
+            p.runtime.kind = ncm_api::RuntimeKind::Docker;
+        }
+        let facts = ncm_api::SystemFacts { interfaces: vec!["eth0".into(), "ovs_bond0".into()], ..ncm_api::SystemFacts::default() };
+        let project = p.paths.project.clone();
+        let checks = [
+            guard::managed_file(&ManagedFile::PhpCliIni { php: "8.4".into() }, &php::cli_ini(&p)),
+            guard::php_profile(&php::web_station_profile(&p, &facts, None, 13)),
+            guard::managed_file(&ManagedFile::Compose { project: project.clone() }, &compose::native_services(&p)),
+            guard::managed_file(&ManagedFile::Compose { project: project.clone() }, &compose::docker_services(&p, 18080)),
+            guard::managed_file(&ManagedFile::ComposeEnv { project: project.clone() }, &compose::env_file(&p)),
+            guard::managed_file(&ManagedFile::MariadbCnf { project: project.clone() }, &mariadb::server_cnf(&p, Some("/run/mysqld/mysqld.sock"))),
+            guard::managed_file(&ManagedFile::RedisConf { project: project.clone() }, &redis::redis_conf(&p, (!docker).then_some("/run/redis"))),
+            guard::managed_file(&ManagedFile::NginxUserConf { service: String::new() }, &nginx::native_user_conf(&p, "/run/php-fpm/php-00000000-0000-0000-0000-000000000000.sock")),
+            guard::block_file(BlockFile::ApacheUserConf, &apache::user_conf_block(&p)),
+        ];
+        for (n, c) in checks.iter().enumerate() {
+            prop_assert!(c.is_ok(), "{n}: {c:?}");
+        }
+    }
+
+    #[test]
+    fn injected_lines_are_refused(
+        line in prop::sample::select(vec![
+            "Include /etc/shadow",
+            "LoadModule x /tmp/x.so",
+            "ErrorLog \"|/bin/sh\"",
+            "include /etc/shadow;",
+            "alias /;",
+            "auto_prepend_file = /tmp/x.php",
+            "allow_url_include = 1",
+            "kernel.core_pattern = |/tmp/x",
+            "plugin_load_add = x.so",
+            "[mysqld_safe]",
+            "loadmodule /tmp/x.so",
+            "dir /etc",
+            "COMPOSE_FILE=/tmp/x.yaml",
+        ]),
+        at in 0usize..40,
+    ) {
+        use ncm_core::config::{apache, compose, guard, mariadb, php, redis};
+        use ncm_core::protocol::{BlockFile, ManagedFile};
+        let p = ncm_api::Profile::default();
+        let insert = |text: String| {
+            let mut lines: Vec<&str> = text.lines().collect();
+            let pos = at.min(lines.len());
+            lines.insert(pos, line);
+            lines.join("\n") + "\n"
+        };
+        let project = p.paths.project.clone();
+        let results = [
+            guard::managed_file(&ManagedFile::PhpCliIni { php: "8.4".into() }, &insert(php::cli_ini(&p))),
+            guard::block_file(BlockFile::ApacheUserConf, &insert(apache::user_conf_block(&p))),
+            guard::managed_file(&ManagedFile::MariadbCnf { project: project.clone() }, &insert(mariadb::server_cnf(&p, None))),
+            guard::managed_file(&ManagedFile::RedisConf { project: project.clone() }, &insert(redis::redis_conf(&p, Some("/run/redis")))),
+            guard::managed_file(&ManagedFile::ComposeEnv { project }, &insert(compose::env_file(&p))),
+            guard::block_file(BlockFile::Sysctl, &insert("vm.overcommit_memory = 1\n".into())),
+        ];
+        for (n, r) in results.iter().enumerate() {
+            prop_assert!(r.is_err(), "{n}: {line}");
+        }
     }
 }
