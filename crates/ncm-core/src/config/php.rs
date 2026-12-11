@@ -157,9 +157,13 @@ fn redis_session_path(p: &Profile) -> String {
 }
 
 /// Settings of the command line: `occ` and `cron.php` need APCu and Redis
-/// and more memory than Synology's 128M.
+/// and more memory than Synology's 128M. There is one such file per PHP
+/// version for all installations on it, so it holds nothing that belongs to
+/// one installation (the database socket is part of `dbhost` instead).
 pub fn cli_ini(p: &Profile) -> String {
     let mut m = common_settings(p);
+    m.remove("mysqli.default_socket");
+    m.remove("pdo_mysql.default_socket");
     m.insert("memory_limit".into(), p.php.cli_memory_limit.clone());
     m.insert("apc.enable_cli".into(), if p.php.apcu_enable_cli { "1" } else { "0" }.into());
     m.insert("apc.shm_size".into(), p.php.apcu_shm_size.clone());
@@ -171,9 +175,7 @@ pub fn cli_ini(p: &Profile) -> String {
         "; Written by Manager for Nextcloud. Settings for occ and cron.php.\n; Changes here are overwritten; use the app instead.\n",
     );
     out.push_str("extension = apcu.so\n");
-    if p.cache.kind != CacheKind::ApcuOnly {
-        out.push_str("extension = redis.so\n");
-    }
+    out.push_str("extension = redis.so\n");
     for (k, v) in m {
         out.push_str(&format!("{k} = {}\n", ini_value(&v)));
     }
@@ -227,9 +229,61 @@ fn quoted(m: BTreeMap<String, String>) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// Extensions a Web Station PHP profile can switch on: the packages'
+/// `extension_list.json` (PHP 8.2 to 8.4) plus `redis`, which the API takes
+/// as well. Modules built into PHP (`core`, `cgi-fcgi`, `standard` …) are
+/// not among them.
+pub const PROFILE_EXTENSIONS: &[&str] = &[
+    "bcmath",
+    "bz2",
+    "calendar",
+    "curl",
+    "dba",
+    "exif",
+    "ftp",
+    "gd",
+    "gettext",
+    "gmp",
+    "iconv",
+    "imagick",
+    "imap",
+    "intl",
+    "ldap",
+    "mailparse",
+    "memcached",
+    "mysqli",
+    "openssl",
+    "pdo_dblib",
+    "pdo_mysql",
+    "pdo_pgsql",
+    "pdo_sqlite",
+    "pgsql",
+    "phar",
+    "posix",
+    "redis",
+    "shmop",
+    "smbclient",
+    "soap",
+    "sockets",
+    "sodium",
+    "sqlite3",
+    "ssh2",
+    "sysvmsg",
+    "sysvsem",
+    "sysvshm",
+    "xsl",
+    "zip",
+    "zlib",
+];
+
+/// Whether a loaded extension belongs into a Web Station profile.
+pub fn profile_extension(name: &str) -> bool {
+    PROFILE_EXTENSIONS.contains(&name)
+}
+
 /// Web Station lists APCu under the PHP settings, not as an extension.
 fn extensions_for_profile(p: &Profile) -> Vec<String> {
-    let mut list: Vec<String> = p.php.extensions.iter().filter(|e| *e != "apcu").cloned().collect();
+    let mut list: Vec<String> = p.php.extensions.iter().filter(|e| profile_extension(e)).cloned().collect();
     if p.cache.kind != CacheKind::ApcuOnly && !list.iter().any(|e| e == "redis") {
         list.push("redis".into());
     }
@@ -246,6 +300,17 @@ mod tests {
 
     fn facts() -> SystemFacts {
         SystemFacts { memory_mb: 8192, interfaces: vec!["ovs_eth0".into()], ..SystemFacts::default() }
+    }
+
+    #[test]
+    fn cli_ini_is_the_same_for_every_installation() {
+        let mut a = templates::build(TemplateId::Recommended, &facts());
+        let mut b = a.clone();
+        a.paths.sockets = "/volume1/docker/one/sockets".into();
+        b.paths.sockets = "/volume1/docker/two/sockets".into();
+        b.cache.kind = CacheKind::ApcuOnly;
+        assert_eq!(cli_ini(&a), cli_ini(&b));
+        assert!(!cli_ini(&a).contains(".default_socket"));
     }
 
     #[test]

@@ -189,8 +189,19 @@ fn refused(reason: String) -> super::exec::Output {
     super::exec::Output { stderr: format!("owner: {reason}"), ..Default::default() }
 }
 
-/// Runs PHP code in the installation as its owner.
+/// Runs PHP code in the installation as its owner, with the memory and
+/// APCu settings occ gets.
 pub fn php_code(i: &InstanceRef, code: &str, timeout: u64) -> super::exec::Output {
+    php_code_with(i, code, timeout, true)
+}
+
+/// Runs PHP code with the plain CLI settings, as `occ` sees them when an
+/// admin runs it by hand (for the CLI checks).
+pub fn php_code_plain(i: &InstanceRef, code: &str, timeout: u64) -> super::exec::Output {
+    php_code_with(i, code, timeout, false)
+}
+
+fn php_code_with(i: &InstanceRef, code: &str, timeout: u64, overrides: bool) -> super::exec::Output {
     match i.kind {
         InstanceKind::Native => {
             let (root, (uid, gid)) = match native_target(&i.path) {
@@ -198,7 +209,9 @@ pub fn php_code(i: &InstanceRef, code: &str, timeout: u64) -> super::exec::Outpu
                 Err(e) => return refused(e),
             };
             let bin = php::php_binary(&i.php);
-            Run::new(&bin, ["-d", "memory_limit=1G", "-d", "apc.enable_cli=1", "-r", code]).cwd(&root).user(uid, gid).timeout(timeout).run()
+            let args: Vec<&str> =
+                if overrides { vec!["-d", "memory_limit=1G", "-d", "apc.enable_cli=1", "-r", code] } else { vec!["-r", code] };
+            Run::new(&bin, args).cwd(&root).user(uid, gid).timeout(timeout).run()
         }
         _ => {
             if let Err(e) = check_container(i) {
@@ -294,7 +307,7 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
     o.needs_db_upgrade = s.get("needsDbUpgrade").and_then(Value::as_bool).unwrap_or(false);
 
     // config without secrets, database, Redis, CLI facts
-    let probe = php_code(i, PROBE_CLI, 60);
+    let probe = php_code_plain(i, PROBE_CLI, 60);
     if let Some(p) = after_marker(&probe.stdout) {
         if let Some(Value::Object(sys)) = p.get("system") {
             o.system_config = sys.clone().into_iter().collect();

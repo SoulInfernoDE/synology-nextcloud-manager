@@ -273,7 +273,13 @@ pub fn helper_status(app: &App) -> HelperStatus {
     let ping = app.helper.call(&ncm_core::protocol::Request::Ping, std::time::Duration::from_secs(5));
     match (ping, task) {
         (Ok(v), t) => HelperStatus {
-            state: HelperState::Ready,
+            // A task script older than this package lacks its checks: the
+            // admin confirms the helper once more, which stores the new one.
+            state: if t.as_ref().is_some_and(|t| t.script < crate::task_script::SCRIPT_VERSION) {
+                HelperState::NeedsApproval
+            } else {
+                HelperState::Ready
+            },
             version: v.get("version").and_then(Value::as_str).map(str::to_string),
             last_seen: t.map(|t| t.time).or(Some(ncm_core::now())),
         },

@@ -290,7 +290,10 @@ fn db_config(b: &mut Builder<'_>) {
         DatabaseKind::MariadbContainer if !b.s.project_managed => b.warnings.push("plan-db-not-managed".into()),
         DatabaseKind::MariadbContainer => {
             let project = b.p.paths.project.clone();
-            let cnf = mariadb::server_cnf(b.p, Some("/run/mysqld/mysqld.sock"));
+            // Natively Nextcloud reaches MariaDB through the socket only; in
+            // containers it talks to it over the project network.
+            let socket = (b.p.runtime.kind == RuntimeKind::Native).then_some("/run/mysqld/mysqld.sock");
+            let cnf = mariadb::server_cnf(b.p, socket);
             b.write_file(
                 "change-db-config",
                 ManagedFile::MariadbCnf { project: project.clone() },
@@ -377,6 +380,21 @@ mod tests {
             ..Surroundings::default()
         };
         (p, o, facts, i, s)
+    }
+
+    #[test]
+    fn database_networking_follows_the_runtime() {
+        let (mut p, o, facts, i, mut s) = setup();
+        s.project_managed = true;
+        let cnf = |p: &Profile| {
+            let (steps, _) = build(&[Fix::DbConfig], p, &o, &facts, &i, &s, "plan1");
+            steps.iter().find(|s| s.change.title == "change-db-config").map(|s| s.change.diff.clone()).unwrap_or_default()
+        };
+        p.database.kind = DatabaseKind::MariadbContainer;
+        assert!(cnf(&p).contains("skip_networking"));
+        p.runtime.kind = RuntimeKind::Docker;
+        let docker = cnf(&p);
+        assert!(docker.contains("character_set_server") && !docker.contains("skip_networking"), "{docker}");
     }
 
     #[test]

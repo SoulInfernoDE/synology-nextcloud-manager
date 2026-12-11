@@ -555,7 +555,28 @@ fn restore(backup: &str) -> Result<Value, String> {
         .ok()
         .then(|| exec::Run::new("/usr/syno/bin/synosystemctl", ["reload", "nginx"]).timeout(60).run());
     let _ = exec::Run::new("/usr/syno/bin/synosystemctl", ["reload", "pkg-apache24"]).timeout(60).run();
-    Ok(json!({ "items": manifest.items.len(), "profiles": profiles.len() }))
+    // Containers read their configuration only when they start; kernel
+    // values only when they are applied.
+    let mut projects = std::collections::BTreeSet::new();
+    let mut sysctl = false;
+    for item in &manifest.items {
+        if let files::Item::File { path, .. } = item {
+            let path = Path::new(path);
+            sysctl |= path == Path::new("/etc/sysctl.conf");
+            for dir in path.ancestors().skip(1).take(2) {
+                if dir.join(files::PROJECT_MARKER).is_file() {
+                    projects.insert(dir.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    if sysctl {
+        ops::sysctl_apply()?;
+    }
+    for project in &projects {
+        ops::compose(project, ncm_core::protocol::ComposeAction::Restart)?;
+    }
+    Ok(json!({ "items": manifest.items.len(), "profiles": profiles.len(), "restarted": projects.len() }))
 }
 
 /// `occ config:system:set` of a secret: the value goes to `occ

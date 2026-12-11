@@ -166,10 +166,9 @@ fn limit_fixes(rated: &mut [rules::Rated], p: &Profile, s: &Surroundings) {
     }
 }
 
-/// Extensions Web Station knows as profile extensions (the probe lists core ones too).
+/// Extensions Web Station knows (the probe lists built-in modules too).
 fn wanted_extension(e: &str) -> bool {
-    ncm_api::default_extensions().iter().any(|x| x == e)
-        || ["ldap", "memcached", "pgsql", "pdo_pgsql", "ssh2", "sysvmsg", "sysvshm", "calendar", "xsl", "smbclient"].contains(&e)
+    php::profile_extension(e)
 }
 
 /// Computes a plan for findings or for the whole profile.
@@ -403,16 +402,23 @@ fn apply(run: &Run, instance: &str, plan_id: &str) -> Outcome {
         keys.push(step("step-backup-config"));
         requests.push(Request::BackupConfig { instance: i.clone(), backup: plan_id.to_string() });
     }
+    // The command line settings come first: occ, maintenance mode included,
+    // fails while APCu or Redis are missing there.
+    let (first, rest): (Vec<&Step>, Vec<&Step>) = stored.steps.iter().partition(|s| s.change.title == "change-php-cli");
+    let add = |list: &[&Step], keys: &mut Vec<ncm_api::JobStep>, requests: &mut Vec<Request>| {
+        for Step { change, request } in list {
+            let mut s = step(&change.title);
+            s.args.insert("target".into(), change.target.clone());
+            keys.push(s);
+            requests.push(request.clone());
+        }
+    };
+    add(&first, &mut keys, &mut requests);
     if stored.plan.maintenance {
         keys.push(step("step-maintenance-on"));
         requests.push(occ(&i, &["maintenance:mode", "--on"]));
     }
-    for Step { change, request } in &stored.steps {
-        let mut s = step(&change.title);
-        s.args.insert("target".into(), change.target.clone());
-        keys.push(s);
-        requests.push(request.clone());
-    }
+    add(&rest, &mut keys, &mut requests);
     if stored.plan.maintenance {
         keys.push(step("step-maintenance-off"));
         requests.push(occ(&i, &["maintenance:mode", "--off"]));
@@ -562,7 +568,8 @@ fn install_steps(r: &InstallRequest, facts: &SystemFacts) -> Result<(Vec<ncm_api
     if p.database.kind == DatabaseKind::MariadbContainer {
         add(
             "step-folder-database",
-            Request::EnsureFolder { path: p.paths.database.clone(), uid: compose::MARIADB_UID, gid: compose::MARIADB_UID, mode: 0o750 },
+            // 0700: group 999 is DSM's `synopkgs`, which every package user is in.
+            Request::EnsureFolder { path: p.paths.database.clone(), uid: compose::MARIADB_UID, gid: compose::MARIADB_UID, mode: 0o700 },
         );
     }
     if native {

@@ -105,7 +105,8 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
         p.php.fpm = f.clone();
     }
     if !o.php_extensions_fpm.is_empty() {
-        p.php.extensions = o.php_extensions_fpm.clone();
+        p.php.extensions =
+            o.php_extensions_fpm.iter().filter(|e| *e == "apcu" || crate::config::php::profile_extension(e)).cloned().collect();
     }
     if let Some(v) = o.php_cli.get("memory_limit") {
         p.php.cli_memory_limit = v.clone();
