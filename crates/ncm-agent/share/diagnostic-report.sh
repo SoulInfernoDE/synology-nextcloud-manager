@@ -614,6 +614,19 @@ def is_public_ip(s):
         return None
     return ip if ip.is_global else None
 
+def is_lan_ip(s):
+    """Private addresses of the user's networks (LAN, VPN, containers): they
+    describe the network and are replaced too. Loopback stays."""
+    try:
+        ip = ipaddress.ip_address(s)
+    except ValueError:
+        return None
+    if ip.is_loopback or ip.is_unspecified or ip.is_multicast or s in PUBLIC_DNS:
+        return None
+    if ip.version == 4 and s.endswith('.0'):
+        return None  # network addresses in rules (192.168.0.0/16) say nothing about the user
+    return ip if (ip.is_private or ip.is_link_local) and not ip.is_global else None
+
 # ---- canary collection (pass 1) ---------------------------------------------
 secrets, domains, emails, ips, hostnames, struct_domains = set(), set(), set(), set(), set(), set()
 
@@ -673,7 +686,7 @@ def collect(text):
             domains.add(d)
     for rx in (IPV4, IPV6):
         for m in rx.finditer(text):
-            if is_public_ip(m.group(0)):
+            if is_public_ip(m.group(0)) or is_lan_ip(m.group(0)):
                 ips.add(m.group(0).lower())
 
 # ---- rewriting (pass 2) -----------------------------------------------------
@@ -729,7 +742,13 @@ def sanitize(text):
     def ip(m):
         s = m.group(0); ipo = is_public_ip(s)
         if not ipo:
-            return s
+            lan = is_lan_ip(s)
+            if not lan:
+                return s
+            stats['ip'] += 1
+            if lan.version == 4:
+                return P.ip4.setdefault(s, '198.18.0.%d' % (len(P.ip4) + 1))
+            return P.ip6.setdefault(s.lower(), 'fd00:db8::%x' % (len(P.ip6) + 1))
         stats['ip'] += 1
         if ipo.version == 4:
             return P.ip4.setdefault(s, '203.0.113.%d' % (len(P.ip4) + 1))
