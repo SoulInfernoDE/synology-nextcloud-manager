@@ -9,8 +9,12 @@
   }
 </script>
 
-<pre class="diff">{#each lines as l, i (i)}<span class={kind(l)}>{l}</span>
-  {/each}</pre>
+<!-- Lines are blocks inside a normal box, so template whitespace never shows. -->
+<div class="diff">
+  {#each lines as l, i (i)}
+    <span class={kind(l)}>{l || ' '}</span>
+  {/each}
+</div>
 
 <style>
   .diff {
@@ -20,8 +24,13 @@
     border: 1px solid var(--ncm-border);
     border-radius: var(--ncm-radius-s);
     overflow-x: auto;
-    white-space: pre;
+    font-family: var(--ncm-mono);
+    font-size: 0.85rem;
     line-height: 1.45;
+  }
+  .diff span {
+    display: block;
+    white-space: pre;
   }
   .add {
     color: var(--ncm-good);

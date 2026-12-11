@@ -12,7 +12,7 @@
   async function load() {
     if (!s.selected) return;
     try {
-      list = await s.api.backups(s.selected);
+      list = (await s.api.backups(s.selected)).filter((b) => b.items.length > 0);
     } catch (e) {
       error = s.message(e);
     }

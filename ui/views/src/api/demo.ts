@@ -413,7 +413,7 @@ export class DemoTransport implements Transport {
             id: 'c1',
             title: 'change-php-profile',
             target: 'php-profile:Nextcloud',
-            diff: '--- php-profile:Nextcloud (before)\n+++ php-profile:Nextcloud (after)\n@@ -1,4 +1,4 @@\n-memory_limit = 128M\n+memory_limit = 1G\n-output_buffering = 4096\n+output_buffering = off\n-open_basedir = /proc/meminfo:/dev/urandom:/tmp/var/services/web:/volume1/web/nextcloud\n+open_basedir = /volume1/web/nextcloud:/volume1/nextcloud-data:/tmp:/var/services/tmp:/dev/urandom:/proc/meminfo\n',
+            diff: '--- a/php-profile:Nextcloud\n+++ b/php-profile:Nextcloud\n@@ -1,4 +1,4 @@\n-memory_limit = 128M\n+memory_limit = 1G\n-output_buffering = 4096\n+output_buffering = off\n-open_basedir = /proc/meminfo:/dev/urandom:/tmp/var/services/web:/volume1/web/nextcloud\n+open_basedir = /volume1/web/nextcloud:/volume1/nextcloud-data:/tmp:/var/services/tmp:/dev/urandom:/proc/meminfo\n',
           });
         if (all || wanted.includes('perf.cli_extensions'))
           changes.push({

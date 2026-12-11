@@ -55,7 +55,10 @@ pub fn block_key(file: BlockFile) -> String {
 /// A unified diff, secrets masked.
 pub fn diff(before: &str, after: &str, name: &str) -> String {
     let d = similar::TextDiff::from_lines(before, after);
-    d.unified_diff().context_radius(3).header(&format!("{name} (before)"), &format!("{name} (after)")).to_string()
+    d.unified_diff()
+        .context_radius(3)
+        .header(&format!("a/{}", name.trim_start_matches('/')), &format!("b/{}", name.trim_start_matches('/')))
+        .to_string()
 }
 
 struct Builder<'a> {
