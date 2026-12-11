@@ -122,6 +122,9 @@ pub struct SystemFacts {
     pub timezone: String,
     /// PHP versions installed as packages, e.g. `8.4`.
     pub php_versions: Vec<String>,
+    /// Web Station backend number of each PHP version (`8.4` → 13).
+    #[serde(default)]
+    pub php_backends: BTreeMap<String, u32>,
     pub web_station: bool,
     pub container_manager: bool,
     pub apache24: bool,
@@ -306,6 +309,8 @@ pub struct WebServiceInfo {
     pub id: String,
     pub backend: String,
     pub php_profile: Option<String>,
+    #[serde(default)]
+    pub php_profile_uuid: Option<String>,
     pub connect_timeout: u32,
     pub read_timeout: u32,
     pub send_timeout: u32,

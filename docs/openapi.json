@@ -1,0 +1,4114 @@
+{
+  "components": {
+    "schemas": {
+      "ApiError": {
+        "description": "An error answer. `code` is stable and machine readable; `message` is a\nlocale key with `args` for the clients' catalogs.",
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ApplyRequest": {
+        "properties": {
+          "plan": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "type": "object"
+      },
+      "AuditEntry": {
+        "description": "Entry of the audit log.",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "from": {
+            "description": "Address the request came from.",
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "time": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "user": {
+            "type": "string"
+          },
+          "via": {
+            "description": "`dsm_session` or `device:<name>`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "user",
+          "via",
+          "from",
+          "action",
+          "target",
+          "result"
+        ],
+        "type": "object"
+      },
+      "AuthMode": {
+        "enum": [
+          "dsm_session",
+          "device"
+        ],
+        "type": "string"
+      },
+      "Backup": {
+        "description": "A backup made before a change.",
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "description": "The plan or job this backup belongs to.",
+            "type": "string"
+          },
+          "restorable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "instance",
+          "created_at",
+          "reason",
+          "items",
+          "restorable"
+        ],
+        "type": "object"
+      },
+      "CacheKind": {
+        "enum": [
+          "redis_container",
+          "redis_package",
+          "apcu_only"
+        ],
+        "type": "string"
+      },
+      "CacheSettings": {
+        "properties": {
+          "image": {
+            "default": "redis:8",
+            "type": "string"
+          },
+          "kind": {
+            "default": "redis_container",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CacheKind"
+              }
+            ]
+          },
+          "maxmemory": {
+            "default": "512mb",
+            "description": "Memory for the cache, e.g. `512mb`; `0` = no limit.",
+            "type": "string"
+          },
+          "maxmemory_policy": {
+            "default": "volatile-lru",
+            "description": "What Redis does when the memory is full.",
+            "type": "string"
+          },
+          "session_db": {
+            "default": 10,
+            "description": "Redis database for PHP sessions (separate from the cache).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "socket": {
+            "default": true,
+            "type": "boolean"
+          },
+          "tcp_backlog": {
+            "default": 511,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Change": {
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "diff": {
+            "description": "Unified diff of the text before and after; secrets are masked.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "target": {
+            "description": "What is changed, e.g. `/usr/local/etc/apache24/sites-enabled/user.conf`\nor `php-profile:NextCloud`.",
+            "type": "string"
+          },
+          "title": {
+            "description": "Locale key describing the change.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "target",
+          "diff"
+        ],
+        "type": "object"
+      },
+      "CronSettings": {
+        "properties": {
+          "interval_minutes": {
+            "default": 5,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mail_on_error": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "CronTaskInfo": {
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "interval_minutes": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mail_on_error": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "enabled",
+          "command",
+          "interval_minutes",
+          "mail_on_error"
+        ],
+        "type": "object"
+      },
+      "DatabaseInfo": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "largest_tables": {
+            "description": "Largest tables, name and size in bytes.",
+            "items": {
+              "items": false,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "socket": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "variables",
+          "largest_tables"
+        ],
+        "type": "object"
+      },
+      "DatabaseKind": {
+        "enum": [
+          "mariadb_container",
+          "mariadb10_package",
+          "postgresql_package",
+          "postgresql_container"
+        ],
+        "type": "string"
+      },
+      "DatabaseSettings": {
+        "properties": {
+          "binlog": {
+            "default": false,
+            "type": "boolean"
+          },
+          "binlog_expire_days": {
+            "default": 7,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "buffer_pool_size": {
+            "default": "1G",
+            "type": "string"
+          },
+          "character_set": {
+            "default": "utf8mb4",
+            "type": "string"
+          },
+          "collation": {
+            "default": "utf8mb4_general_ci",
+            "type": "string"
+          },
+          "host": {
+            "default": "localhost",
+            "type": "string"
+          },
+          "image": {
+            "default": "mariadb:11.8",
+            "description": "Image of the container, e.g. `mariadb:11.8`.",
+            "type": "string"
+          },
+          "kind": {
+            "default": "mariadb_container",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseKind"
+              }
+            ]
+          },
+          "log_buffer_size": {
+            "default": "64M",
+            "type": "string"
+          },
+          "log_file_size": {
+            "default": "256M",
+            "type": "string"
+          },
+          "max_allowed_packet": {
+            "default": "128M",
+            "type": "string"
+          },
+          "max_connections": {
+            "default": 300,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "default": "nextcloud",
+            "type": "string"
+          },
+          "port": {
+            "default": 3306,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "slow_log": {
+            "default": false,
+            "type": "boolean"
+          },
+          "socket": {
+            "default": true,
+            "description": "Connect over the Unix socket (recommended) instead of TCP.",
+            "type": "boolean"
+          },
+          "timezone": {
+            "default": "",
+            "description": "Empty = take the time zone of DSM.",
+            "type": "string"
+          },
+          "tmp_table_size": {
+            "default": "64M",
+            "type": "string"
+          },
+          "transaction_isolation": {
+            "default": "READ-COMMITTED",
+            "type": "string"
+          },
+          "user": {
+            "default": "nextcloud",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Device": {
+        "description": "A paired device.",
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "user",
+          "created_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "DiagnosticReport": {
+        "description": "A diagnostic report.",
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "verified": {
+            "description": "The check against all raw values found nothing.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "size",
+          "verified",
+          "file_name"
+        ],
+        "type": "object"
+      },
+      "DockerInfo": {
+        "properties": {
+          "container": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "project": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "running": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "container",
+          "image",
+          "running"
+        ],
+        "type": "object"
+      },
+      "DriftReport": {
+        "description": "Result of the last drift check.",
+        "properties": {
+          "checked_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dsm_version": {
+            "description": "DSM version at the check; a change triggers a full check.",
+            "type": "string"
+          },
+          "instances": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Finding"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "php_packages": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "checked_at",
+          "dsm_version",
+          "php_packages",
+          "instances"
+        ],
+        "type": "object"
+      },
+      "ExpertSettings": {
+        "properties": {
+          "php_ini": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "Extra PHP ini lines `key = value` for FPM and CLI.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "system_config": {
+            "additionalProperties": {},
+            "default": {},
+            "description": "Extra Nextcloud system config values (JSON).",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "Finding": {
+        "description": "One result of a check.",
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "current": {
+            "description": "The current value, if it is not secret.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fixable": {
+            "description": "Whether the manager can fix it.",
+            "type": "boolean"
+          },
+          "group": {
+            "$ref": "#/components/schemas/Group"
+          },
+          "id": {
+            "description": "Stable id of the rule, e.g. `php.output_buffering`.",
+            "type": "string"
+          },
+          "needs_step_up": {
+            "description": "Fixing needs the password again.",
+            "type": "boolean"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "title": {
+            "description": "Locale key of the title; the explanation is `<key>-why`.",
+            "type": "string"
+          },
+          "wanted": {
+            "description": "The wanted value.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "group",
+          "severity",
+          "title",
+          "fixable",
+          "needs_step_up"
+        ],
+        "type": "object"
+      },
+      "FindingCounts": {
+        "properties": {
+          "critical": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "info": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "warning": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "critical",
+          "warning",
+          "info",
+          "ok"
+        ],
+        "type": "object"
+      },
+      "FpmSettings": {
+        "properties": {
+          "max_children": {
+            "default": 40,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_spare_servers": {
+            "default": 16,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "min_spare_servers": {
+            "default": 4,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "default": "dynamic",
+            "description": "`dynamic`, `static` or `ondemand`.",
+            "type": "string"
+          },
+          "start_servers": {
+            "default": 8,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Group": {
+        "description": "Groups in the interface.",
+        "enum": [
+          "performance",
+          "database",
+          "security",
+          "logs",
+          "after_update",
+          "expert"
+        ],
+        "type": "string"
+      },
+      "Health": {
+        "description": "Traffic light.",
+        "enum": [
+          "unknown",
+          "good",
+          "attention",
+          "problem"
+        ],
+        "type": "string"
+      },
+      "HelperState": {
+        "enum": [
+          "missing",
+          "ready",
+          "needs_approval",
+          "not_running"
+        ],
+        "type": "string"
+      },
+      "HelperStatus": {
+        "description": "State of the root helper (a DSM task that runs as root).",
+        "properties": {
+          "last_seen": {
+            "description": "Unix time of the last sign of life.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/HelperState"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "HelperTask": {
+        "description": "Script and settings for the DSM task that runs the root helper.",
+        "properties": {
+          "script": {
+            "description": "The script DSM stores in the task; it only reads data of the package.",
+            "type": "string"
+          },
+          "task_name": {
+            "type": "string"
+          },
+          "trusted_sha256": {
+            "description": "SHA-256 of the helper program this script trusts.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_name",
+          "script",
+          "trusted_sha256"
+        ],
+        "type": "object"
+      },
+      "Info": {
+        "description": "Answer of `GET /api/v1/info`.",
+        "properties": {
+          "api_minor": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "api_version": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "helper": {
+            "$ref": "#/components/schemas/HelperStatus"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SessionInfo"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/Settings"
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemFacts",
+            "description": "Facts about the NAS the templates are sized for."
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "api_version",
+          "api_minor",
+          "helper",
+          "session",
+          "settings",
+          "system"
+        ],
+        "type": "object"
+      },
+      "InstallRequest": {
+        "description": "Request to install a new Nextcloud.",
+        "properties": {
+          "admin_email": {
+            "description": "Mail address of the administrator, needed for the mail test.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "admin_password": {
+            "description": "Its password; used once and never stored.",
+            "type": "string"
+          },
+          "admin_user": {
+            "description": "Name of the first administrator account of Nextcloud.",
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          }
+        },
+        "required": [
+          "profile",
+          "admin_user",
+          "admin_password"
+        ],
+        "type": "object"
+      },
+      "InstanceDetail": {
+        "description": "Detail of one installation.",
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array"
+          },
+          "observed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Observed"
+              }
+            ]
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Profile"
+              }
+            ]
+          },
+          "summary": {
+            "$ref": "#/components/schemas/InstanceSummary"
+          }
+        },
+        "required": [
+          "summary",
+          "findings"
+        ],
+        "type": "object"
+      },
+      "InstanceKind": {
+        "description": "How a Nextcloud runs.",
+        "enum": [
+          "native",
+          "docker",
+          "aio"
+        ],
+        "type": "string"
+      },
+      "InstanceSummary": {
+        "description": "A Nextcloud installation the agent knows.",
+        "properties": {
+          "adopted": {
+            "description": "The installation was found but not adopted yet: nothing will be changed.",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "description": "Unix time of the last check.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/FindingCounts"
+          },
+          "health": {
+            "$ref": "#/components/schemas/Health"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InstanceKind"
+          },
+          "maintenance": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "description": "Webroot (native) or project folder (Docker).",
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "path",
+          "maintenance",
+          "adopted",
+          "health",
+          "counts"
+        ],
+        "type": "object"
+      },
+      "Job": {
+        "description": "A long operation, run step by step; its state survives restarts.",
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ApiError",
+                "description": "Locale key of the error, if it failed."
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "instance": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`install`, `update`, `apply`, `restore`, `check`, `discover`, `diagnostics`, `drift`.",
+            "type": "string"
+          },
+          "result": {
+            "description": "Result of the job, e.g. the id of a new installation or report."
+          },
+          "state": {
+            "$ref": "#/components/schemas/JobState"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/JobStep"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "created_at",
+          "updated_at",
+          "user",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "JobState": {
+        "enum": [
+          "queued",
+          "running",
+          "paused",
+          "done",
+          "failed",
+          "cancelled"
+        ],
+        "type": "string"
+      },
+      "JobStep": {
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "key": {
+            "description": "Locale key, e.g. `step-maintenance-on`.",
+            "type": "string"
+          },
+          "log": {
+            "description": "Output of the step, shortened and masked.",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/StepState"
+          }
+        },
+        "required": [
+          "key",
+          "state",
+          "log"
+        ],
+        "type": "object"
+      },
+      "KernelSettings": {
+        "properties": {
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {
+              "net.core.netdev_max_backlog": "2000",
+              "net.core.somaxconn": "65535",
+              "net.ipv4.tcp_max_syn_backlog": "2048",
+              "vm.overcommit_memory": "1"
+            },
+            "description": "Only keys listed here are written to `/etc/sysctl.conf`.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "LogGroup": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "harmless": {
+            "description": "Harmless messages that only look like errors.",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "Known meaning, e.g. `fpm-socket-missing`; empty if unknown.",
+            "type": "string"
+          },
+          "last": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "level": {
+            "type": "string"
+          },
+          "sample": {
+            "description": "The message with names, addresses and paths masked.",
+            "type": "string"
+          },
+          "source": {
+            "description": "`nextcloud`, `apache`, `nginx`, `php-fpm`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "kind",
+          "level",
+          "sample",
+          "count",
+          "harmless"
+        ],
+        "type": "object"
+      },
+      "LogSummary": {
+        "description": "Errors in the logs, grouped and anonymized.",
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/LogGroup"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "type": "object"
+      },
+      "MailSettings": {
+        "properties": {
+          "auth": {
+            "default": true,
+            "type": "boolean"
+          },
+          "domain": {
+            "default": "",
+            "type": "string"
+          },
+          "from_address": {
+            "default": "nextcloud",
+            "type": "string"
+          },
+          "host": {
+            "default": "",
+            "type": "string"
+          },
+          "port": {
+            "default": 465,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "secure": {
+            "default": "ssl",
+            "description": "`ssl` or `tls` (STARTTLS), empty = none.",
+            "type": "string"
+          },
+          "user": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "NextcloudSettings": {
+        "properties": {
+          "app_bundles": {
+            "default": [],
+            "description": "App bundles to enable: `groupware`, `security`, `media`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default_language": {
+            "default": "",
+            "type": "string"
+          },
+          "default_locale": {
+            "default": "",
+            "type": "string"
+          },
+          "default_phone_region": {
+            "default": "",
+            "type": "string"
+          },
+          "log_rotate_size": {
+            "default": 104857600,
+            "description": "Rotate the log at this size (bytes).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "loglevel": {
+            "default": 2,
+            "description": "0 debug … 4 fatal; 2 = warnings.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mail": {
+            "default": null,
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MailSettings"
+              }
+            ]
+          },
+          "maintenance_window_start": {
+            "default": 1,
+            "description": "Hour (UTC) when heavy background jobs may run.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "overwrite_protocol": {
+            "default": "https",
+            "type": "string"
+          },
+          "png_favicon": {
+            "default": true,
+            "description": "Use the PNG favicon (Synology's ImageMagick draws no SVG).",
+            "type": "boolean"
+          },
+          "retention": {
+            "default": {
+              "activity_expire_days": 90,
+              "trashbin": "auto",
+              "versions": "auto"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RetentionSettings"
+              }
+            ]
+          },
+          "sharing": {
+            "default": {
+              "default_expire_days": 30,
+              "default_quota": "",
+              "profile_enabled_by_default": false,
+              "user_enumeration": false
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SharingSettings"
+              }
+            ]
+          },
+          "trusted_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "trusted_proxies": {
+            "default": [
+              "127.0.0.1",
+              "::1"
+            ],
+            "description": "Exactly the proxy in front of Nextcloud: `127.0.0.1` native, the\ngateway of the project network for Docker.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Observed": {
+        "description": "What the agent read from the system. Secrets are never part of it: they\nshow up as `true` (set) or `false` (not set).",
+        "properties": {
+          "apache_user_conf_managed": {
+            "type": "boolean"
+          },
+          "app_config": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "App config values that matter here, as `app.key`.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "apps_enabled": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "background_mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cron_task": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CronTaskInfo"
+              }
+            ]
+          },
+          "database": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatabaseInfo"
+              }
+            ]
+          },
+          "datadirectory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "db_missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "docker": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DockerInfo"
+              }
+            ]
+          },
+          "eadir_in_webroot": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fpm": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FpmSettings"
+              }
+            ]
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "integrity_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "last_cron": {
+            "description": "Unix time of the last cron run.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "log": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LogSummary"
+              }
+            ]
+          },
+          "maintenance": {
+            "type": "boolean"
+          },
+          "needs_db_upgrade": {
+            "type": "boolean"
+          },
+          "nextcloud_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nginx_user_conf_managed": {
+            "type": "boolean"
+          },
+          "open_basedir": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "permissions": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PermissionReport"
+              }
+            ]
+          },
+          "php_cli": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Settings of the PHP command line (`occ`, `cron.php`).",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "php_extensions_cli": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "php_extensions_fpm": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "php_fpm": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Effective PHP settings of the web server (FPM profile).",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "php_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "portal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PortalInfo"
+              }
+            ]
+          },
+          "redis": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RedisInfo"
+              }
+            ]
+          },
+          "redis_in_extension_list": {
+            "description": "Whether `extension_list.json` of the PHP package lists `redis`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "runtime": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RuntimeStats"
+              }
+            ]
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Names of the secrets and whether they are set.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "setup_checks": {
+            "items": {
+              "$ref": "#/components/schemas/SetupCheck"
+            },
+            "type": "array"
+          },
+          "sysctl": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "sysctl_managed": {
+            "description": "Lines the manager owns in `/etc/sysctl.conf`.",
+            "type": "boolean"
+          },
+          "system_config": {
+            "additionalProperties": {},
+            "description": "System config values from `occ config:list system` (sensitive ones removed).",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "web_service": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServiceInfo"
+              }
+            ]
+          },
+          "webroot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "installed",
+          "maintenance",
+          "needs_db_upgrade",
+          "webroot",
+          "system_config",
+          "app_config",
+          "apps_enabled",
+          "secrets",
+          "php_fpm",
+          "php_cli",
+          "php_extensions_fpm",
+          "php_extensions_cli",
+          "sysctl",
+          "sysctl_managed",
+          "apache_user_conf_managed",
+          "nginx_user_conf_managed",
+          "eadir_in_webroot",
+          "setup_checks",
+          "db_missing"
+        ],
+        "type": "object"
+      },
+      "PairAnswer": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "user",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "PairRequest": {
+        "description": "Request of a device to pair (unauthenticated, protected by the code).",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "public_key": {
+            "description": "Public key (P-256, SEC1 uncompressed, base64url).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "public_key"
+        ],
+        "type": "object"
+      },
+      "PairingOffer": {
+        "description": "Answer of `POST /api/v1/devices/pairing`: shown as QR code.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "qr": {
+            "description": "Payload of the QR code (JSON of [`PairingPayload`]).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "qr",
+          "code",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "PairingPayload": {
+        "description": "Content of the pairing QR code.",
+        "properties": {
+          "code": {
+            "description": "One-time code.",
+            "type": "string"
+          },
+          "pin": {
+            "description": "SHA-256 of the certificate's public key (SPKI), hex.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Address of the API, e.g. `https://nas.example.com:5001/webman/3rdparty/NCManager/api.cgi`.",
+            "type": "string"
+          },
+          "v": {
+            "description": "Version of the payload.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "url",
+          "pin",
+          "code"
+        ],
+        "type": "object"
+      },
+      "Paths": {
+        "properties": {
+          "backups": {
+            "default": "/volume1/docker/nextcloud-db/backups",
+            "description": "Folder for backups before changes and updates.",
+            "type": "string"
+          },
+          "data": {
+            "default": "/volume1/nextcloud-data",
+            "description": "Data folder; outside the webroot.",
+            "type": "string"
+          },
+          "database": {
+            "default": "/volume1/docker/nextcloud-db/mariadb",
+            "description": "Folder for the database files (Docker containers).",
+            "type": "string"
+          },
+          "log_file": {
+            "default": "",
+            "description": "Nextcloud's own log file; empty = in the data folder.",
+            "type": "string"
+          },
+          "project": {
+            "default": "/volume1/docker/nextcloud-db",
+            "description": "Container Manager project folder (Docker and database containers).",
+            "type": "string"
+          },
+          "sockets": {
+            "default": "/volume1/docker/nextcloud-db/sockets",
+            "description": "Folder for the Unix sockets of database and Redis.",
+            "type": "string"
+          },
+          "temp": {
+            "default": "",
+            "description": "Folder for temporary files (`tempdirectory`); empty = PHP's default.",
+            "type": "string"
+          },
+          "webroot": {
+            "default": "/volume1/web/nextcloud",
+            "description": "Webroot (native) or folder with the program files (Docker).",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PermissionReport": {
+        "properties": {
+          "config_mode": {
+            "type": "string"
+          },
+          "hardened": {
+            "type": "boolean"
+          },
+          "webroot_mode": {
+            "type": "string"
+          },
+          "webroot_owner": {
+            "type": "string"
+          },
+          "world_readable": {
+            "description": "Files readable by everyone (should be 0 when hardened).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "webroot_owner",
+          "webroot_mode",
+          "config_mode",
+          "world_readable",
+          "hardened"
+        ],
+        "type": "object"
+      },
+      "PhpSettings": {
+        "description": "PHP for the web server (FPM profile) and the command line.",
+        "properties": {
+          "apcu_enable_cli": {
+            "default": true,
+            "type": "boolean"
+          },
+          "apcu_shm_size": {
+            "default": "128M",
+            "type": "string"
+          },
+          "cli_memory_limit": {
+            "default": "1G",
+            "description": "Memory limit of `occ` and `cron.php`.",
+            "type": "string"
+          },
+          "default_socket_timeout": {
+            "default": 3600,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "extensions": {
+            "default": [
+              "bcmath",
+              "bz2",
+              "curl",
+              "exif",
+              "ftp",
+              "gd",
+              "gmp",
+              "iconv",
+              "imagick",
+              "intl",
+              "mysqli",
+              "openssl",
+              "pdo_mysql",
+              "posix",
+              "redis",
+              "sockets",
+              "sodium",
+              "sysvsem",
+              "zip",
+              "zlib",
+              "apcu"
+            ],
+            "description": "Extensions of the FPM profile.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "extra_open_basedir": {
+            "default": [],
+            "description": "More folders for `open_basedir` (each must exist).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fpm": {
+            "default": {
+              "max_children": 40,
+              "max_spare_servers": 16,
+              "min_spare_servers": 4,
+              "mode": "dynamic",
+              "start_servers": 8
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FpmSettings"
+              }
+            ]
+          },
+          "max_execution_time": {
+            "default": 3600,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_input_time": {
+            "default": 3600,
+            "description": "-1 = no limit.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "memory_limit": {
+            "default": "1G",
+            "type": "string"
+          },
+          "opcache_enable_cli": {
+            "default": true,
+            "type": "boolean"
+          },
+          "opcache_interned_strings_mb": {
+            "default": 32,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "opcache_memory_mb": {
+            "default": 256,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "output_buffering": {
+            "default": "off",
+            "description": "`off` since Nextcloud 29.0.8 (not `0`).",
+            "type": "string"
+          },
+          "post_max_size": {
+            "default": "16G",
+            "type": "string"
+          },
+          "sessions_in_redis": {
+            "default": true,
+            "description": "Store PHP sessions in Redis instead of files.",
+            "type": "boolean"
+          },
+          "timezone": {
+            "default": "",
+            "description": "Empty = take the time zone of DSM.",
+            "type": "string"
+          },
+          "upload_max_filesize": {
+            "default": "16G",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Plan": {
+        "description": "A planned change, shown before it is made.",
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "maintenance": {
+            "description": "Nextcloud goes into maintenance mode while the plan runs.",
+            "type": "boolean"
+          },
+          "needs_step_up": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "description": "Locale keys of warnings.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "instance",
+          "created_at",
+          "changes",
+          "warnings",
+          "needs_step_up",
+          "maintenance"
+        ],
+        "type": "object"
+      },
+      "PlanRequest": {
+        "properties": {
+          "findings": {
+            "description": "Fix these findings; empty with `profile` = make the system match the profile.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Profile"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "PortalInfo": {
+        "properties": {
+          "fqdn": {
+            "type": "string"
+          },
+          "hsts": {
+            "type": "boolean"
+          },
+          "https": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "fqdn",
+          "https",
+          "hsts"
+        ],
+        "type": "object"
+      },
+      "Profile": {
+        "description": "The wanted state of one installation.",
+        "properties": {
+          "cache": {
+            "default": {
+              "image": "redis:8",
+              "kind": "redis_container",
+              "maxmemory": "512mb",
+              "maxmemory_policy": "volatile-lru",
+              "session_db": 10,
+              "socket": true,
+              "tcp_backlog": 511
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CacheSettings"
+              }
+            ]
+          },
+          "cron": {
+            "default": {
+              "interval_minutes": 5,
+              "mail_on_error": true
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CronSettings"
+              }
+            ]
+          },
+          "database": {
+            "default": {
+              "binlog": false,
+              "binlog_expire_days": 7,
+              "buffer_pool_size": "1G",
+              "character_set": "utf8mb4",
+              "collation": "utf8mb4_general_ci",
+              "host": "localhost",
+              "image": "mariadb:11.8",
+              "kind": "mariadb_container",
+              "log_buffer_size": "64M",
+              "log_file_size": "256M",
+              "max_allowed_packet": "128M",
+              "max_connections": 300,
+              "name": "nextcloud",
+              "port": 3306,
+              "slow_log": false,
+              "socket": true,
+              "timezone": "",
+              "tmp_table_size": "64M",
+              "transaction_isolation": "READ-COMMITTED",
+              "user": "nextcloud"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseSettings"
+              }
+            ]
+          },
+          "expert": {
+            "default": {
+              "php_ini": {},
+              "system_config": {}
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExpertSettings"
+              }
+            ]
+          },
+          "hostname": {
+            "default": "",
+            "description": "Public host name, e.g. `cloud.example.com`.",
+            "type": "string"
+          },
+          "kernel": {
+            "default": {
+              "values": {
+                "net.core.netdev_max_backlog": "2000",
+                "net.core.somaxconn": "65535",
+                "net.ipv4.tcp_max_syn_backlog": "2048",
+                "vm.overcommit_memory": "1"
+              }
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KernelSettings"
+              }
+            ]
+          },
+          "nextcloud": {
+            "default": {
+              "app_bundles": [],
+              "default_language": "",
+              "default_locale": "",
+              "default_phone_region": "",
+              "log_rotate_size": 104857600,
+              "loglevel": 2,
+              "mail": null,
+              "maintenance_window_start": 1,
+              "overwrite_protocol": "https",
+              "png_favicon": true,
+              "retention": {
+                "activity_expire_days": 90,
+                "trashbin": "auto",
+                "versions": "auto"
+              },
+              "sharing": {
+                "default_expire_days": 30,
+                "default_quota": "",
+                "profile_enabled_by_default": false,
+                "user_enumeration": false
+              },
+              "trusted_domains": [],
+              "trusted_proxies": [
+                "127.0.0.1",
+                "::1"
+              ]
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NextcloudSettings"
+              }
+            ]
+          },
+          "paths": {
+            "default": {
+              "backups": "/volume1/docker/nextcloud-db/backups",
+              "data": "/volume1/nextcloud-data",
+              "database": "/volume1/docker/nextcloud-db/mariadb",
+              "log_file": "",
+              "project": "/volume1/docker/nextcloud-db",
+              "sockets": "/volume1/docker/nextcloud-db/sockets",
+              "temp": "",
+              "webroot": "/volume1/web/nextcloud"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Paths"
+              }
+            ]
+          },
+          "php": {
+            "default": {
+              "apcu_enable_cli": true,
+              "apcu_shm_size": "128M",
+              "cli_memory_limit": "1G",
+              "default_socket_timeout": 3600,
+              "extensions": [
+                "bcmath",
+                "bz2",
+                "curl",
+                "exif",
+                "ftp",
+                "gd",
+                "gmp",
+                "iconv",
+                "imagick",
+                "intl",
+                "mysqli",
+                "openssl",
+                "pdo_mysql",
+                "posix",
+                "redis",
+                "sockets",
+                "sodium",
+                "sysvsem",
+                "zip",
+                "zlib",
+                "apcu"
+              ],
+              "extra_open_basedir": [],
+              "fpm": {
+                "max_children": 40,
+                "max_spare_servers": 16,
+                "min_spare_servers": 4,
+                "mode": "dynamic",
+                "start_servers": 8
+              },
+              "max_execution_time": 3600,
+              "max_input_time": 3600,
+              "memory_limit": "1G",
+              "opcache_enable_cli": true,
+              "opcache_interned_strings_mb": 32,
+              "opcache_memory_mb": 256,
+              "output_buffering": "off",
+              "post_max_size": "16G",
+              "sessions_in_redis": true,
+              "timezone": "",
+              "upload_max_filesize": "16G"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhpSettings"
+              }
+            ]
+          },
+          "runtime": {
+            "default": {
+              "image": "nextcloud:35-apache",
+              "kind": "native",
+              "php_profile": "Nextcloud",
+              "php_version": "8.4",
+              "web_server": "apache"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Runtime"
+              }
+            ]
+          },
+          "template": {
+            "default": "recommended",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TemplateId"
+              }
+            ]
+          },
+          "web": {
+            "default": {
+              "client_body_timeout": 300,
+              "favicon_redirects": true,
+              "hsts": true,
+              "max_request_workers": 128,
+              "timeout_seconds": 3600
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WebSettings"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "RedisInfo": {
+        "properties": {
+          "hit_rate": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxmemory": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "password_set": {
+            "type": "boolean"
+          },
+          "policy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "socket": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "used_memory": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "password_set"
+        ],
+        "type": "object"
+      },
+      "RetentionSettings": {
+        "properties": {
+          "activity_expire_days": {
+            "default": 90,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "trashbin": {
+            "default": "auto",
+            "type": "string"
+          },
+          "versions": {
+            "default": "auto",
+            "description": "Nextcloud syntax, e.g. `auto` or `auto, 30`.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Runtime": {
+        "properties": {
+          "image": {
+            "default": "nextcloud:35-apache",
+            "description": "Image of the Docker variant with a fixed major version, e.g. `nextcloud:35-apache`.",
+            "type": "string"
+          },
+          "kind": {
+            "default": "native",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeKind"
+              }
+            ]
+          },
+          "php_profile": {
+            "default": "Nextcloud",
+            "description": "Name of the Web Station PHP profile.",
+            "type": "string"
+          },
+          "php_version": {
+            "default": "8.4",
+            "description": "PHP package version for native installations, e.g. `8.4`.",
+            "type": "string"
+          },
+          "web_server": {
+            "default": "apache",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WebServer"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "RuntimeKind": {
+        "enum": [
+          "native",
+          "docker"
+        ],
+        "type": "string"
+      },
+      "RuntimeStats": {
+        "properties": {
+          "apcu_used_percent": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "interned_used_percent": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "opcache_hit_rate": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "opcache_oom_restarts": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "opcache_used_percent": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SessionInfo": {
+        "properties": {
+          "language": {
+            "description": "The language the client should show, e.g. `de`.",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AuthMode"
+          },
+          "step_up_until": {
+            "description": "Unix time until which dangerous actions are allowed without asking\nfor the password again; 0 if not confirmed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "mode",
+          "step_up_until",
+          "language"
+        ],
+        "type": "object"
+      },
+      "Settings": {
+        "description": "Settings of the manager itself.",
+        "properties": {
+          "device_lifetime_days": {
+            "description": "Days a paired device stays valid without use.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "drift_check_hours": {
+            "description": "Hours between automatic drift checks; 0 = never.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "remote_access": {
+            "description": "Paired devices and app sign-ins; off by default.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "remote_access",
+          "drift_check_hours",
+          "device_lifetime_days"
+        ],
+        "type": "object"
+      },
+      "SetupCheck": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "name",
+          "severity",
+          "description"
+        ],
+        "type": "object"
+      },
+      "Severity": {
+        "enum": [
+          "ok",
+          "info",
+          "warning",
+          "critical"
+        ],
+        "type": "string"
+      },
+      "SharingSettings": {
+        "properties": {
+          "default_expire_days": {
+            "default": 30,
+            "description": "Days until public links expire by default; 0 = no default.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "default_quota": {
+            "default": "",
+            "description": "Default quota, e.g. `10 GB`; empty = unlimited.",
+            "type": "string"
+          },
+          "profile_enabled_by_default": {
+            "default": false,
+            "description": "Profiles visible by default.",
+            "type": "boolean"
+          },
+          "user_enumeration": {
+            "default": false,
+            "description": "Show other users in the share dialog.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "StepState": {
+        "enum": [
+          "pending",
+          "running",
+          "done",
+          "skipped",
+          "failed"
+        ],
+        "type": "string"
+      },
+      "StepUpAnswer": {
+        "properties": {
+          "until": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "until"
+        ],
+        "type": "object"
+      },
+      "StepUpRequest": {
+        "description": "Confirm the password (and 2-step code) before dangerous actions.",
+        "properties": {
+          "otp": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "SystemFacts": {
+        "description": "Facts about the NAS.",
+        "properties": {
+          "apache24": {
+            "type": "boolean"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "container_manager": {
+            "type": "boolean"
+          },
+          "cpu_cores": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dsm_version": {
+            "type": "string"
+          },
+          "interfaces": {
+            "description": "Network interfaces, e.g. `eth0`, `ovs_eth0`, `bond0`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "memory_mb": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "php_backends": {
+            "additionalProperties": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "description": "Web Station backend number of each PHP version (`8.4` → 13).",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "php_versions": {
+            "description": "PHP versions installed as packages, e.g. `8.4`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "volumes": {
+            "items": {
+              "$ref": "#/components/schemas/VolumeInfo"
+            },
+            "type": "array"
+          },
+          "web_station": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dsm_version",
+          "model",
+          "arch",
+          "memory_mb",
+          "cpu_cores",
+          "timezone",
+          "php_versions",
+          "web_station",
+          "container_manager",
+          "apache24",
+          "interfaces",
+          "volumes"
+        ],
+        "type": "object"
+      },
+      "TemplateId": {
+        "enum": [
+          "recommended",
+          "lean",
+          "many_users",
+          "custom"
+        ],
+        "type": "string"
+      },
+      "TemplateInfo": {
+        "description": "A template: a starting profile with an explanation.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/TemplateId"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "profile"
+        ],
+        "type": "object"
+      },
+      "UpdateInfo": {
+        "description": "Information about available updates.",
+        "properties": {
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "current": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "database_ok": {
+            "type": "boolean"
+          },
+          "next_major": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "php_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "php_ok",
+          "database_ok",
+          "blockers"
+        ],
+        "type": "object"
+      },
+      "UpdateRequest": {
+        "description": "Request to update Nextcloud.",
+        "properties": {
+          "backup_database": {
+            "type": "boolean"
+          },
+          "target_major": {
+            "description": "Major version to go to; the next one if empty. Major versions are\nnever skipped.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "backup_database"
+        ],
+        "type": "object"
+      },
+      "Validation": {
+        "description": "Result of validating a profile.",
+        "properties": {
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssue"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "issues"
+        ],
+        "type": "object"
+      },
+      "ValidationIssue": {
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "field": {
+            "description": "Path of the field, e.g. `php.post_max_size`.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          }
+        },
+        "required": [
+          "field",
+          "severity",
+          "message"
+        ],
+        "type": "object"
+      },
+      "VolumeInfo": {
+        "properties": {
+          "filesystem": {
+            "type": "string"
+          },
+          "free_bytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "ssd": {
+            "type": "boolean"
+          },
+          "total_bytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "filesystem",
+          "free_bytes",
+          "total_bytes",
+          "ssd"
+        ],
+        "type": "object"
+      },
+      "WebServer": {
+        "enum": [
+          "apache",
+          "nginx"
+        ],
+        "type": "string"
+      },
+      "WebServiceInfo": {
+        "properties": {
+          "backend": {
+            "type": "string"
+          },
+          "connect_timeout": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "php_profile": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "php_profile_uuid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "read_timeout": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "send_timeout": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "backend",
+          "connect_timeout",
+          "read_timeout",
+          "send_timeout"
+        ],
+        "type": "object"
+      },
+      "WebSettings": {
+        "properties": {
+          "client_body_timeout": {
+            "default": 300,
+            "description": "nginx: seconds without data before an upload is cut.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "favicon_redirects": {
+            "default": true,
+            "description": "Redirect `/favicon.ico` and touch icons to Nextcloud's theming app.",
+            "type": "boolean"
+          },
+          "hsts": {
+            "default": true,
+            "type": "boolean"
+          },
+          "max_request_workers": {
+            "default": 128,
+            "description": "Apache: concurrent requests (multiple of 32 with the worker MPM).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "default": 3600,
+            "description": "Timeouts of the web service and Apache in seconds.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Agent API of Manager for Nextcloud. Reached only through DSM's own HTTPS port at /webman/3rdparty/NCManager/api.cgi/<path>. Requests carry either a DSM session (cookie `id` and header `X-SYNO-TOKEN`, administrators only) or the signature of a paired device (headers x-ncm-device, x-ncm-time, x-ncm-nonce, x-ncm-signature over the canonical request). Every request needs the header `x-ncm-client`. The gateway always answers HTTP 200; the real status is in the header `x-ncm-status`.",
+    "license": {
+      "name": "GPL-3.0-or-later"
+    },
+    "title": "Manager for Nextcloud API",
+    "version": "1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/audit": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Audit log, newest first"
+      }
+    },
+    "/api/v1/auth/step-up": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepUpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Confirm the DSM password (and 2-step code)"
+      }
+    },
+    "/api/v1/devices": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Device"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Paired devices"
+      }
+    },
+    "/api/v1/devices/pairing": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingOffer"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A one-time pairing code (DSM session only)",
+        "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/devices/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Revoke a device"
+      }
+    },
+    "/api/v1/diagnostics": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DiagnosticReport"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Diagnostic reports"
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Make an anonymized diagnostic report (job)"
+      }
+    },
+    "/api/v1/diagnostics/{file}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download a report (application/gzip)"
+      }
+    },
+    "/api/v1/drift": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriftReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Last drift check"
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Run the drift check now (job)"
+      }
+    },
+    "/api/v1/helper": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelperStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "State of the root helper"
+      }
+    },
+    "/api/v1/helper/task": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelperTask"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Script for the helper's DSM task"
+      }
+    },
+    "/api/v1/info": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Info"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Version, helper state, session and NAS facts"
+      }
+    },
+    "/api/v1/install": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Install a new Nextcloud (job)",
+        "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/instances": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InstanceSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Known installations"
+      }
+    },
+    "/api/v1/instances/discover": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Find installations (job)"
+      }
+    },
+    "/api/v1/instances/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One installation with findings"
+      }
+    },
+    "/api/v1/instances/{id}/adopt": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Make the current state the wanted state"
+      }
+    },
+    "/api/v1/instances/{id}/apply": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Apply a plan (job; step-up if the plan says so)"
+      }
+    },
+    "/api/v1/instances/{id}/backups": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Backup"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Backups made before changes"
+      }
+    },
+    "/api/v1/instances/{id}/check": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check again (job); `?deep=true` includes slow checks"
+      }
+    },
+    "/api/v1/instances/{id}/plan": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Compute the changes for findings or a profile"
+      }
+    },
+    "/api/v1/instances/{id}/profile": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The wanted state"
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Profile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Validation"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Save the wanted state (validated)"
+      }
+    },
+    "/api/v1/instances/{id}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Restore a backup (job)",
+        "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/instances/{id}/update": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Update information"
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Update Nextcloud (job)",
+        "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Job"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Recent jobs"
+      }
+    },
+    "/api/v1/jobs/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One job with its steps"
+      }
+    },
+    "/api/v1/jobs/{id}/cancel": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Cancel after the current step"
+      }
+    },
+    "/api/v1/jobs/{id}/resume": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Resume a paused or failed job"
+      }
+    },
+    "/api/v1/pair": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "summary": "Pair a device with a code (no sign-in)"
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Settings of the manager"
+      },
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Settings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change settings (step-up to switch remote access on)"
+      }
+    },
+    "/api/v1/templates": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateInfo"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Templates sized for this NAS"
+      }
+    },
+    "/api/v1/validate": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Profile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Validation"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check a profile"
+      }
+    }
+  }
+}

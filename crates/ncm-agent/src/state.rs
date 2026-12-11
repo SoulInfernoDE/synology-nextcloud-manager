@@ -1,0 +1,256 @@
+//! Persistent state of the agent in the package's data folder.
+//!
+//! Files are written to a temporary name and renamed, so a power failure
+//! leaves the old or the new version, never half of one.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use ncm_api::{
+    AuditEntry, Device, DriftReport, Finding, InstanceKind, InstanceSummary, Observed, Profile,
+    Settings,
+};
+use ncm_core::plan::Surroundings;
+use serde::{Deserialize, Serialize};
+
+/// Name of the package; also the user it runs as.
+pub const PACKAGE: &str = "NCManager";
+
+/// Folders of the agent.
+#[derive(Debug, Clone)]
+pub struct Paths {
+    pub var: PathBuf,
+}
+
+impl Paths {
+    pub fn from_env() -> Self {
+        let var = std::env::var_os("NCM_VAR")
+            .or_else(|| std::env::var_os("SYNOPKG_PKGVAR"))
+            .map_or_else(|| PathBuf::from(format!("/var/packages/{PACKAGE}/var")), PathBuf::from);
+        Self { var }
+    }
+
+    pub fn socket(&self) -> PathBuf {
+        self.var.join("run/agent.sock")
+    }
+    pub fn state(&self) -> PathBuf {
+        self.var.join("state.json")
+    }
+    pub fn devices(&self) -> PathBuf {
+        self.var.join("devices.json")
+    }
+    pub fn audit(&self) -> PathBuf {
+        self.var.join("audit.jsonl")
+    }
+    pub fn jobs(&self) -> PathBuf {
+        self.var.join("jobs")
+    }
+    pub fn plans(&self) -> PathBuf {
+        self.var.join("plans")
+    }
+    pub fn reports(&self) -> PathBuf {
+        self.var.join("reports")
+    }
+    pub fn log(&self) -> PathBuf {
+        self.var.join("agent.log")
+    }
+
+    pub fn create(&self) -> std::io::Result<()> {
+        for dir in [self.var.clone(), self.var.join("run"), self.jobs(), self.plans(), self.reports()] {
+            std::fs::create_dir_all(&dir)?;
+        }
+        Ok(())
+    }
+}
+
+/// What the agent remembers about one installation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstanceRecord {
+    pub id: String,
+    pub kind: InstanceKind,
+    pub name: String,
+    pub path: String,
+    #[serde(default)]
+    pub container: String,
+    #[serde(default)]
+    pub php: String,
+    #[serde(default)]
+    pub adopted: bool,
+    pub profile: Option<Profile>,
+    #[serde(default)]
+    pub surroundings: Surroundings,
+    pub observed: Option<Observed>,
+    #[serde(default)]
+    pub findings: Vec<Finding>,
+    pub checked_at: Option<u64>,
+}
+
+impl InstanceRecord {
+    pub fn summary(&self) -> InstanceSummary {
+        let mut counts = ncm_api::FindingCounts::default();
+        for f in &self.findings {
+            counts.add(f.severity);
+        }
+        InstanceSummary {
+            id: self.id.clone(),
+            kind: self.kind,
+            name: self.name.clone(),
+            path: self.path.clone(),
+            version: self.observed.as_ref().and_then(|o| o.nextcloud_version.clone()),
+            maintenance: self.observed.as_ref().is_some_and(|o| o.maintenance),
+            adopted: self.adopted,
+            health: counts.health(),
+            counts,
+            checked_at: self.checked_at,
+        }
+    }
+
+    pub fn reference(&self) -> ncm_core::protocol::InstanceRef {
+        ncm_core::protocol::InstanceRef {
+            kind: self.kind,
+            path: self.path.clone(),
+            container: self.container.clone(),
+            php: self.php.clone(),
+        }
+    }
+}
+
+/// Id of an installation: stable for the same place.
+pub fn instance_id(kind: InstanceKind, path: &str) -> String {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(format!("{kind:?}:{path}"));
+    hex::encode(&digest[..6])
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct State {
+    #[serde(default)]
+    pub settings: Settings,
+    #[serde(default)]
+    pub instances: BTreeMap<String, InstanceRecord>,
+    #[serde(default)]
+    pub drift: Option<DriftReport>,
+    #[serde(default)]
+    pub system: ncm_api::SystemFacts,
+    /// SHA-256 of the helper the DSM task was created for.
+    #[serde(default)]
+    pub helper_trusted: Option<String>,
+}
+
+/// The state behind a lock, saved after each change.
+#[derive(Debug)]
+pub struct Store {
+    path: PathBuf,
+    state: Mutex<State>,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Self {
+        let state = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        Self { path: path.to_path_buf(), state: Mutex::new(state) }
+    }
+
+    pub fn read<T>(&self, f: impl FnOnce(&State) -> T) -> T {
+        let guard = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        f(&guard)
+    }
+
+    pub fn write<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        let mut guard = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let result = f(&mut guard);
+        if let Ok(bytes) = serde_json::to_vec_pretty(&*guard) {
+            let _ = write_atomic(&self.path, &bytes, 0o600);
+        }
+        result
+    }
+}
+
+/// Writes a file through a temporary file and a rename.
+pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!(".{}.tmp", path.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
+    {
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, path)
+}
+
+/// Paired devices.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DeviceStore {
+    pub devices: Vec<StoredDevice>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredDevice {
+    pub device: Device,
+    /// Public key, SEC1 bytes base64url.
+    pub public_key: String,
+}
+
+impl DeviceStore {
+    pub fn load(path: &Path) -> Self {
+        std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        write_atomic(path, &serde_json::to_vec_pretty(self).unwrap_or_default(), 0o600)
+    }
+}
+
+/// Appends to the audit log and hands the entry to DSM's log.
+pub fn audit(paths: &Paths, entry: &AuditEntry) {
+    use std::io::Write;
+    if let Ok(line) = serde_json::to_string(entry)
+        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(paths.audit()) {
+            let _ = writeln!(f, "{line}");
+        }
+    // DSM's Log Center reads the system log.
+    let text = format!(
+        "{} {} {} via {} from {}: {}",
+        entry.user, entry.action, entry.target, entry.via, entry.from, entry.result
+    );
+    let _ = std::process::Command::new("logger")
+        .args(["-t", PACKAGE, "-p", "user.notice", "--", &text])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
+/// The last `limit` audit entries, newest first.
+pub fn audit_tail(paths: &Paths, limit: usize) -> Vec<AuditEntry> {
+    let text = std::fs::read_to_string(paths.audit()).unwrap_or_default();
+    let mut entries: Vec<AuditEntry> = text.lines().rev().filter_map(|l| serde_json::from_str(l).ok()).take(limit).collect();
+    entries.truncate(limit);
+    entries
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn store_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        let store = Store::open(&path);
+        store.write(|s| s.settings.remote_access = true);
+        let again = Store::open(&path);
+        assert!(again.read(|s| s.settings.remote_access));
+    }
+
+    #[test]
+    fn ids_are_stable() {
+        assert_eq!(instance_id(InstanceKind::Native, "/volume1/web/nextcloud"), instance_id(InstanceKind::Native, "/volume1/web/nextcloud"));
+        assert_ne!(instance_id(InstanceKind::Native, "/a"), instance_id(InstanceKind::Docker, "/a"));
+    }
+}

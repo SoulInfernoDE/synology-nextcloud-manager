@@ -1,0 +1,82 @@
+//! Facts about the NAS for templates and checks.
+
+use std::path::Path;
+
+use ncm_api::{SystemFacts, VolumeInfo};
+
+use super::observe::volumes;
+use super::sys::kv_file;
+
+pub fn facts() -> SystemFacts {
+    let version = kv_file("/etc.defaults/VERSION");
+    let dsm_version = format!(
+        "{}.{}.{}-{}{}",
+        version.get("major").map_or("", String::as_str),
+        version.get("minor").map_or("", String::as_str),
+        version.get("micro").map_or("0", String::as_str),
+        version.get("buildnumber").map_or("", String::as_str),
+        version.get("smallfixnumber").filter(|s| *s != "0").map(|s| format!(" Update {s}")).unwrap_or_default(),
+    );
+    let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let memory_mb = meminfo
+        .lines()
+        .find(|l| l.starts_with("MemTotal:"))
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|kb| kb.parse::<u64>().ok())
+        .map_or(0, |kb| kb / 1024);
+    let cpu_cores = std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(1));
+    let timezone = std::fs::read_link("/etc/localtime")
+        .ok()
+        .and_then(|p| p.to_string_lossy().split("zoneinfo/").nth(1).map(str::to_string))
+        .unwrap_or_default();
+    let mut php_versions: Vec<String> = std::fs::read_dir("/usr/local/bin")
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .filter_map(|e| e.file_name().to_str().map(str::to_string))
+                .filter_map(|n| n.strip_prefix("php").filter(|v| v.len() == 2 && v.chars().all(|c| c.is_ascii_digit())).map(|v| format!("{}.{}", &v[..1], &v[1..])))
+                .collect()
+        })
+        .unwrap_or_default();
+    php_versions.sort_by(|a, b| ncm_core::templates::version_cmp(a, b));
+    let php_backends = php_versions.iter().filter_map(|v| Some((v.clone(), super::webstation::php_backend(v)?))).collect();
+    let installed = |pkg: &str| Path::new(&format!("/var/packages/{pkg}/enabled")).exists();
+    let interfaces: Vec<String> = std::fs::read_dir("/sys/class/net")
+        .map(|d| {
+            let mut v: Vec<String> = d
+                .filter_map(Result::ok)
+                .filter_map(|e| e.file_name().to_str().map(str::to_string))
+                .filter(|n| n != "lo" && !n.starts_with("docker") && !n.starts_with("veth") && !n.starts_with("br-") && !n.starts_with("sit") && !n.starts_with("tun"))
+                .collect();
+            v.sort();
+            v
+        })
+        .unwrap_or_default();
+    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let volumes = volumes()
+        .into_iter()
+        .map(|v| {
+            let filesystem = mounts.lines().find_map(|l| {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                (f.len() > 2 && f[1] == v).then(|| f[2].to_string())
+            });
+            let (free_bytes, total_bytes) = rustix::fs::statvfs(v.as_str()).map_or((0, 0), |s| (s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize));
+            VolumeInfo { path: v, filesystem: filesystem.unwrap_or_default(), free_bytes, total_bytes, ssd: false }
+        })
+        .collect();
+    let model = std::fs::read_to_string("/proc/sys/kernel/syno_hw_version").unwrap_or_default().trim().to_string();
+    SystemFacts {
+        dsm_version,
+        model,
+        arch: std::env::consts::ARCH.into(),
+        memory_mb,
+        cpu_cores,
+        timezone,
+        php_versions,
+        php_backends,
+        web_station: installed("WebStation"),
+        container_manager: installed("ContainerManager") || installed("Docker"),
+        apache24: installed("Apache2.4"),
+        interfaces,
+        volumes,
+    }
+}

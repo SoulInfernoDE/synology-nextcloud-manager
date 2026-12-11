@@ -149,6 +149,15 @@ pub enum Request {
     Probe { fqdn: String, path: String },
     /// Run Nextcloud's updater for the next version.
     Updater { instance: InstanceRef },
+    /// Download a Nextcloud release, check its SHA-256 and unpack it into
+    /// an empty webroot (native installations).
+    FetchNextcloud { webroot: String, major: Option<u32> },
+    /// Set the password of a Nextcloud account (given through the
+    /// environment, never on a command line).
+    SetUserPassword { instance: InstanceRef, user: String, password: String },
+    /// Upload the bundled PNG icon as favicon and app icon (Synology's
+    /// ImageMagick draws no SVG, so Nextcloud cannot make its own).
+    SetFavicon { instance: InstanceRef },
     /// Errors from the logs, grouped and masked.
     Logs { instance: InstanceRef },
     /// Anonymized diagnostic report; answers with its file name.
@@ -205,7 +214,22 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
         | Request::Permissions { instance, .. }
         | Request::RemoveEaDir { instance }
         | Request::Logs { instance }
-        | Request::Updater { instance } => check_instance(instance),
+        | Request::Updater { instance }
+        | Request::SetFavicon { instance } => check_instance(instance),
+        Request::SetUserPassword { instance, user, password } => {
+            check_instance(instance)?;
+            let ok = !user.is_empty() && user.len() <= 64 && user.chars().all(|c| c.is_ascii_alphanumeric() || "._-@".contains(c));
+            if !ok || password.len() < 10 || password.len() > 256 {
+                return Err(Refused::Name(user.clone()));
+            }
+            Ok(())
+        }
+        Request::FetchNextcloud { webroot, major } => {
+            if !valid_volume_path(webroot) || major.is_some_and(|m| !(20..=99).contains(&m)) {
+                return Err(Refused::Path(webroot.clone()));
+            }
+            Ok(())
+        }
         Request::Occ { instance, args } => {
             check_instance(instance)?;
             check_occ(args)

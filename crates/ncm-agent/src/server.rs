@@ -1,0 +1,634 @@
+//! The HTTP/JSON API on the agent's Unix socket.
+//!
+//! Only processes of the package account reach the socket (checked with
+//! `SO_PEERCRED`): the DSM gateway (`api.cgi`), which has already checked
+//! the DSM session, and nothing else. Paired devices are checked here by
+//! their signature.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use axum::body::{Body, Bytes};
+use axum::extract::{Path, Query, Request, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
+use ncm_api::{
+    ApiError, ApplyRequest, AuditEntry, AuthMode, Device, HelperState, HelperStatus, HelperTask, Info, InstallRequest,
+    InstanceDetail, PairAnswer, PairRequest, PlanRequest, Profile, SessionInfo, Settings, StepUpAnswer, StepUpRequest,
+    UpdateRequest, Validation, headers as h,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::app::App;
+use crate::auth::{AuthError, Caller, SignedRequest, verify_device};
+use crate::jobs::{self, Spec};
+use crate::state::{StoredDevice, audit, audit_tail};
+
+/// Headers the DSM gateway sets after checking the session.
+pub mod gateway {
+    pub const USER: &str = "x-ncm-gw-user";
+    pub const ADMIN: &str = "x-ncm-gw-admin";
+    pub const REMOTE: &str = "x-ncm-gw-remote";
+    pub const LANG: &str = "x-ncm-gw-lang";
+    pub const URL: &str = "x-ncm-gw-url";
+}
+
+/// Largest request body.
+pub const MAX_BODY: usize = 1 << 20;
+
+pub struct Failure(StatusCode, ApiError);
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        (self.0, Json(self.1)).into_response()
+    }
+}
+
+impl From<ApiError> for Failure {
+    fn from(e: ApiError) -> Self {
+        let status = match e.code.as_str() {
+            "not-found" | "plan-missing" | "job-missing" => StatusCode::NOT_FOUND,
+            "step-up-required" => StatusCode::FORBIDDEN,
+            "invalid-profile" | "invalid" | "hostname-missing" | "not-adopted" | "not-checked" | "no-profile" | "plan-expired" | "aio-read-only" => StatusCode::BAD_REQUEST,
+            "busy" => StatusCode::CONFLICT,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        Self(status, e)
+    }
+}
+
+type R<T> = Result<Json<T>, Failure>;
+
+fn fail(status: StatusCode, code: &str) -> Failure {
+    Failure(status, ApiError::new(code, &format!("error-{code}")))
+}
+
+/// The router with all routes.
+pub fn router(app: Arc<App>) -> Router {
+    let api = Router::new()
+        .route("/api/v1/info", get(info))
+        .route("/api/v1/templates", get(templates))
+        .route("/api/v1/validate", post(validate))
+        .route("/api/v1/instances", get(instances))
+        .route("/api/v1/instances/discover", post(discover))
+        .route("/api/v1/instances/{id}", get(instance))
+        .route("/api/v1/instances/{id}/check", post(check))
+        .route("/api/v1/instances/{id}/adopt", post(adopt))
+        .route("/api/v1/instances/{id}/profile", get(get_profile).put(put_profile))
+        .route("/api/v1/instances/{id}/plan", post(plan))
+        .route("/api/v1/instances/{id}/apply", post(apply))
+        .route("/api/v1/instances/{id}/update", get(update_info).post(update))
+        .route("/api/v1/instances/{id}/backups", get(backups))
+        .route("/api/v1/instances/{id}/restore", post(restore))
+        .route("/api/v1/install", post(install))
+        .route("/api/v1/jobs", get(job_list))
+        .route("/api/v1/jobs/{id}", get(job))
+        .route("/api/v1/jobs/{id}/resume", post(job_resume))
+        .route("/api/v1/jobs/{id}/cancel", post(job_cancel))
+        .route("/api/v1/audit", get(audit_list))
+        .route("/api/v1/devices", get(devices))
+        .route("/api/v1/devices/pairing", post(pairing))
+        .route("/api/v1/devices/{id}", axum::routing::delete(revoke))
+        .route("/api/v1/auth/step-up", post(step_up))
+        .route("/api/v1/settings", get(settings).put(put_settings))
+        .route("/api/v1/helper", get(helper_status_route))
+        .route("/api/v1/helper/task", get(helper_task))
+        .route("/api/v1/diagnostics", get(reports).post(diagnostics))
+        .route("/api/v1/diagnostics/{file}", get(report_file))
+        .route("/api/v1/drift", get(drift).post(drift_now))
+        .layer(middleware::from_fn_with_state(Arc::clone(&app), authenticate));
+    Router::new()
+        .route("/api/v1/pair", post(pair))
+        .route("/api/v1/openapi.json", get(openapi))
+        .merge(api)
+        .with_state(app)
+}
+
+fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name).and_then(|v| v.to_str().ok()).filter(|s| !s.is_empty())
+}
+
+/// Finds the caller: a paired device by its signature, else the DSM session
+/// the gateway confirmed. Unknown callers get 401.
+async fn authenticate(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
+    let (parts, body) = request.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, MAX_BODY).await else {
+        return fail(StatusCode::PAYLOAD_TOO_LARGE, "too-large").into_response();
+    };
+    let headers = &parts.headers;
+    let now = ncm_core::now();
+    let from = header_str(headers, gateway::REMOTE).unwrap_or("local").to_string();
+    let language = header_str(headers, gateway::LANG).unwrap_or("en").chars().take(8).collect::<String>();
+    let remote_access = app.store.read(|s| s.settings.remote_access);
+    let caller = if let Some(device) = header_str(headers, h::DEVICE) {
+        if !remote_access {
+            return fail(StatusCode::FORBIDDEN, AuthError::RemoteOff.code()).into_response();
+        }
+        let signed = SignedRequest {
+            device,
+            time: header_str(headers, h::TIME).and_then(|t| t.parse().ok()).unwrap_or(0),
+            nonce: header_str(headers, h::NONCE).unwrap_or_default(),
+            signature: header_str(headers, h::SIGNATURE).unwrap_or_default(),
+            method: parts.method.as_str(),
+            path: parts.uri.path(),
+            body: &bytes,
+        };
+        let verified = {
+            let store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            verify_device(&store, &signed, now)
+        };
+        match verified {
+            Ok(d) => {
+                if !app.nonces.fresh(device, signed.nonce, now) {
+                    return fail(StatusCode::UNAUTHORIZED, AuthError::Replay.code()).into_response();
+                }
+                touch_device(&app, &d, now);
+                Caller { user: d.device.user.clone(), mode: AuthMode::Device, key: format!("device:{}", d.device.id), device_name: Some(d.device.name.clone()), from, language }
+            }
+            Err(e) => {
+                app.attempts.fail(&format!("addr:{from}"), now);
+                return fail(StatusCode::UNAUTHORIZED, e.code()).into_response();
+            }
+        }
+    } else if let (Some(user), Some("1")) = (header_str(headers, gateway::USER), header_str(headers, gateway::ADMIN)) {
+        if header_str(headers, h::CLIENT) == Some("app") && !remote_access {
+            return fail(StatusCode::FORBIDDEN, AuthError::RemoteOff.code()).into_response();
+        }
+        Caller { user: user.to_string(), mode: AuthMode::DsmSession, key: format!("dsm:{user}"), device_name: None, from, language }
+    } else {
+        return fail(StatusCode::UNAUTHORIZED, AuthError::Missing.code()).into_response();
+    };
+    if !app.rate.allow(&caller.key) {
+        return fail(StatusCode::TOO_MANY_REQUESTS, "rate-limited").into_response();
+    }
+    if let Some(url) = header_str(headers, gateway::URL)
+        && url.starts_with("https://") && url.len() < 300 {
+            *app.public_url.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = url.to_string();
+        }
+    let mut request = Request::from_parts(parts, Body::from(bytes));
+    request.extensions_mut().insert(caller);
+    next.run(request).await
+}
+
+/// Devices stay valid while they are used.
+fn touch_device(app: &App, d: &StoredDevice, now: u64) {
+    if d.device.last_used.is_some_and(|t| t + 3600 > now) {
+        return;
+    }
+    let lifetime = u64::from(app.store.read(|s| s.settings.device_lifetime_days)) * 86400;
+    let mut store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(x) = store.devices.iter_mut().find(|x| x.device.id == d.device.id) {
+        x.device.last_used = Some(now);
+        x.device.expires_at = now + lifetime;
+    }
+    let _ = store.save(&app.paths.devices());
+}
+
+fn record(app: &App, caller: &Caller, action: &str, target: &str, result: &str) {
+    audit(
+        &app.paths,
+        &AuditEntry { time: ncm_core::now(), user: caller.user.clone(), via: caller.via(), from: caller.from.clone(), action: action.into(), target: target.into(), result: result.into() },
+    );
+}
+
+fn require_step_up(app: &App, caller: &Caller) -> Result<(), Failure> {
+    if app.step_ups.valid(&caller.key, ncm_core::now()) {
+        Ok(())
+    } else {
+        Err(Failure(StatusCode::FORBIDDEN, ApiError::new("step-up-required", "error-step-up-required")))
+    }
+}
+
+fn busy(app: &App) -> bool {
+    app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().any(|j| !j.state.finished() && j.state != ncm_api::JobState::Paused && matches!(j.kind.as_str(), "apply" | "update" | "install" | "restore"))
+}
+
+fn start(app: &Arc<App>, caller: &Caller, spec: Spec, action: &str, target: &str) -> R<ncm_api::Job> {
+    if matches!(spec, Spec::Apply { .. } | Spec::Update { .. } | Spec::Install { .. } | Spec::Restore { .. }) && busy(app) {
+        return Err(fail(StatusCode::CONFLICT, "busy"));
+    }
+    let job = jobs::start(app, spec, &caller.user);
+    record(app, caller, action, target, &format!("job {}", job.id));
+    Ok(Json(job))
+}
+
+// ------------------------------------------------------------------ info
+
+pub fn helper_status(app: &App) -> HelperStatus {
+    let task = crate::task_script::read_state();
+    let ping = app.helper.call(&ncm_core::protocol::Request::Ping, std::time::Duration::from_secs(5));
+    match (ping, task) {
+        (Ok(v), t) => HelperStatus { state: HelperState::Ready, version: v.get("version").and_then(Value::as_str).map(str::to_string), last_seen: t.map(|t| t.time).or(Some(ncm_core::now())) },
+        (Err(_), Some(t)) if t.state == "needs_approval" => HelperStatus { state: HelperState::NeedsApproval, version: None, last_seen: Some(t.time) },
+        (Err(_), Some(t)) => HelperStatus { state: HelperState::NotRunning, version: None, last_seen: Some(t.time) },
+        (Err(_), None) => HelperStatus { state: HelperState::Missing, version: None, last_seen: None },
+    }
+}
+
+async fn info(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<Info> {
+    let app1 = Arc::clone(&app);
+    let helper = tokio::task::spawn_blocking(move || helper_status(&app1)).await.map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    let (settings, system) = app.store.read(|s| (s.settings.clone(), s.system.clone()));
+    let system = if system.memory_mb == 0 && helper.state == HelperState::Ready {
+        let app2 = Arc::clone(&app);
+        tokio::task::spawn_blocking(move || crate::engine::facts(&app2)).await.unwrap_or(system)
+    } else {
+        system
+    };
+    Ok(Json(Info {
+        version: env!("CARGO_PKG_VERSION").into(),
+        api_version: ncm_api::API_VERSION,
+        api_minor: ncm_api::API_MINOR,
+        helper,
+        session: SessionInfo { user: caller.user.clone(), mode: caller.mode, step_up_until: app.step_ups.until(&caller.key), language: caller.language.clone() },
+        settings,
+        system,
+    }))
+}
+
+async fn templates(State(app): State<Arc<App>>) -> R<Vec<ncm_api::TemplateInfo>> {
+    let facts = app.store.read(|s| s.system.clone());
+    Ok(Json(ncm_core::templates::all(&facts)))
+}
+
+async fn validate(State(app): State<Arc<App>>, Json(profile): Json<Profile>) -> R<Validation> {
+    let facts = app.store.read(|s| s.system.clone());
+    Ok(Json(ncm_core::validate::validate(&profile, &facts)))
+}
+
+// -------------------------------------------------------------- instances
+
+async fn instances(State(app): State<Arc<App>>) -> R<Vec<ncm_api::InstanceSummary>> {
+    Ok(Json(app.store.read(|s| s.instances.values().map(crate::state::InstanceRecord::summary).collect())))
+}
+
+async fn discover(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<ncm_api::Job> {
+    start(&app, &caller, Spec::Discover, "discover", "")
+}
+
+fn known(app: &App, id: &str) -> Result<crate::state::InstanceRecord, Failure> {
+    app.store.read(|s| s.instances.get(id).cloned()).ok_or_else(|| fail(StatusCode::NOT_FOUND, "not-found"))
+}
+
+async fn instance(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<InstanceDetail> {
+    let r = known(&app, &id)?;
+    Ok(Json(InstanceDetail { summary: r.summary(), observed: r.observed.clone(), profile: r.profile.clone(), findings: r.findings.clone() }))
+}
+
+#[derive(Deserialize)]
+struct CheckQuery {
+    #[serde(default)]
+    deep: bool,
+}
+
+async fn check(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Query(q): Query<CheckQuery>) -> R<ncm_api::Job> {
+    known(&app, &id)?;
+    start(&app, &caller, Spec::Check { instance: id.clone(), deep: q.deep }, "check", &id)
+}
+
+async fn adopt(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<Profile> {
+    let profile = crate::engine::adopt(&app, &id)?;
+    record(&app, &caller, "adopt", &id, "ok");
+    Ok(Json(profile))
+}
+
+async fn get_profile(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<Option<Profile>> {
+    Ok(Json(known(&app, &id)?.profile))
+}
+
+async fn put_profile(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Json(profile): Json<Profile>) -> R<Validation> {
+    let r = known(&app, &id)?;
+    if !r.adopted {
+        return Err(fail(StatusCode::BAD_REQUEST, "not-adopted"));
+    }
+    let facts = app.store.read(|s| s.system.clone());
+    let v = ncm_core::validate::validate(&profile, &facts);
+    if v.ok {
+        let mut p = profile;
+        p.template = ncm_api::TemplateId::Custom;
+        app.store.write(|s| {
+            if let Some(r) = s.instances.get_mut(&id) {
+                r.profile = Some(p);
+            }
+        });
+        record(&app, &caller, "profile", &id, "saved");
+    }
+    Ok(Json(v))
+}
+
+async fn plan(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Json(req): Json<PlanRequest>) -> R<ncm_api::Plan> {
+    let app2 = Arc::clone(&app);
+    let user = caller.user.clone();
+    let plan = tokio::task::spawn_blocking(move || crate::engine::plan(&app2, &id, &req, &user)).await.map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))??;
+    Ok(Json(plan))
+}
+
+async fn apply(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Json(req): Json<ApplyRequest>) -> R<ncm_api::Job> {
+    let stored = crate::engine::stored_plan(&app, &req.plan).ok_or_else(|| fail(StatusCode::NOT_FOUND, "plan-missing"))?;
+    if stored.plan.instance != id {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    if stored.plan.needs_step_up {
+        require_step_up(&app, &caller)?;
+    }
+    start(&app, &caller, Spec::Apply { instance: id.clone(), plan: req.plan.clone() }, "apply", &format!("{id} {}", req.plan))
+}
+
+async fn update_info(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<ncm_api::UpdateInfo> {
+    Ok(Json(crate::engine::update_info(&known(&app, &id)?)))
+}
+
+async fn update(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Json(req): Json<UpdateRequest>) -> R<ncm_api::Job> {
+    let r = known(&app, &id)?;
+    if !r.adopted {
+        return Err(fail(StatusCode::BAD_REQUEST, "not-adopted"));
+    }
+    require_step_up(&app, &caller)?;
+    start(&app, &caller, Spec::Update { instance: id.clone(), request: req }, "update", &id)
+}
+
+async fn backups(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<Vec<ncm_api::Backup>> {
+    known(&app, &id)?;
+    let jobs: Vec<ncm_api::Job> = app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().filter(|j| j.kind == "apply" && j.instance.as_deref() == Some(id.as_str())).cloned().collect();
+    let mut list = Vec::new();
+    for job in jobs {
+        let Some(Spec::Apply { plan, .. }) = jobs::load_spec(&app.paths, &job.id) else { continue };
+        let Some(stored) = crate::engine::stored_plan(&app, &plan) else { continue };
+        list.push(ncm_api::Backup {
+            id: plan.clone(),
+            instance: id.clone(),
+            created_at: job.created_at,
+            reason: format!("apply:{}", job.id),
+            items: stored.plan.changes.iter().map(|c| c.target.clone()).collect(),
+            restorable: job.steps.iter().any(|s| s.state != ncm_api::StepState::Pending),
+        });
+    }
+    list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(Json(list))
+}
+
+#[derive(Deserialize)]
+struct RestoreRequest {
+    backup: String,
+}
+
+async fn restore(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Json(req): Json<RestoreRequest>) -> R<ncm_api::Job> {
+    known(&app, &id)?;
+    require_step_up(&app, &caller)?;
+    if !req.backup.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || req.backup.len() > 64 {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    start(&app, &caller, Spec::Restore { instance: id.clone(), backup: req.backup.clone() }, "restore", &format!("{id} {}", req.backup))
+}
+
+async fn install(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Json(req): Json<InstallRequest>) -> R<ncm_api::Job> {
+    require_step_up(&app, &caller)?;
+    let user_ok = !req.admin_user.is_empty() && req.admin_user.len() <= 64 && req.admin_user.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    if !user_ok || req.admin_password.len() < 10 {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let facts = app.store.read(|s| s.system.clone());
+    if !ncm_core::validate::validate(&req.profile, &facts).ok {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid-profile"));
+    }
+    let target = req.profile.hostname.clone();
+    start(&app, &caller, Spec::Install { request: Box::new(req) }, "install", &target)
+}
+
+// ------------------------------------------------------------------- jobs
+
+async fn job_list(State(app): State<Arc<App>>) -> R<Vec<ncm_api::Job>> {
+    let mut list: Vec<ncm_api::Job> = app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().cloned().collect();
+    list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    list.truncate(100);
+    Ok(Json(list))
+}
+
+async fn job(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<ncm_api::Job> {
+    app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&id).cloned().map(Json).ok_or_else(|| fail(StatusCode::NOT_FOUND, "job-missing"))
+}
+
+async fn job_resume(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<ncm_api::Job> {
+    let job = app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&id).cloned().ok_or_else(|| fail(StatusCode::NOT_FOUND, "job-missing"))?;
+    if !matches!(job.state, ncm_api::JobState::Paused | ncm_api::JobState::Failed) {
+        return Err(fail(StatusCode::CONFLICT, "busy"));
+    }
+    let spec = jobs::load_spec(&app.paths, &id).ok_or_else(|| fail(StatusCode::NOT_FOUND, "job-missing"))?;
+    if matches!(spec, Spec::Apply { .. } | Spec::Update { .. } | Spec::Install { .. } | Spec::Restore { .. }) {
+        require_step_up(&app, &caller)?;
+        if busy(&app) {
+            return Err(fail(StatusCode::CONFLICT, "busy"));
+        }
+    }
+    jobs::launch(&app, &id, spec);
+    record(&app, &caller, "resume", &id, "started");
+    Ok(Json(job))
+}
+
+async fn job_cancel(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<ncm_api::Job> {
+    let mut jobs = app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let job = jobs.get_mut(&id).ok_or_else(|| fail(StatusCode::NOT_FOUND, "job-missing"))?;
+    if !job.state.finished() {
+        job.state = ncm_api::JobState::Cancelled;
+    }
+    let out = job.clone();
+    drop(jobs);
+    record(&app, &caller, "cancel", &id, "ok");
+    Ok(Json(out))
+}
+
+async fn audit_list(State(app): State<Arc<App>>) -> R<Vec<AuditEntry>> {
+    Ok(Json(audit_tail(&app.paths, 500)))
+}
+
+// ---------------------------------------------------- devices and step-up
+
+async fn devices(State(app): State<Arc<App>>) -> R<Vec<Device>> {
+    Ok(Json(app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner).devices.iter().map(|d| d.device.clone()).collect()))
+}
+
+async fn pairing(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<ncm_api::PairingOffer> {
+    if caller.mode != AuthMode::DsmSession {
+        return Err(fail(StatusCode::FORBIDDEN, "pairing-from-dsm-only"));
+    }
+    if !app.store.read(|s| s.settings.remote_access) {
+        return Err(fail(StatusCode::FORBIDDEN, "auth-remote-off"));
+    }
+    require_step_up(&app, &caller)?;
+    let url = app.public_url.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let host = url.trim_start_matches("https://").split('/').next().unwrap_or("127.0.0.1:5001").to_string();
+    let (h, port) = host.rsplit_once(':').map_or((host.clone(), 443), |(h, p)| (h.to_string(), p.parse().unwrap_or(443)));
+    let pin = tokio::task::spawn_blocking(move || crate::localdsm::certificate_pin(&h, port)).await.ok().flatten().unwrap_or_default();
+    let offer = app.pairings.offer(&caller.user, &url, &pin, ncm_core::now());
+    record(&app, &caller, "pairing-offer", "", "ok");
+    Ok(Json(offer))
+}
+
+async fn pair(State(app): State<Arc<App>>, headers: HeaderMap, Json(req): Json<PairRequest>) -> R<PairAnswer> {
+    let now = ncm_core::now();
+    let from = header_str(&headers, gateway::REMOTE).unwrap_or("local").to_string();
+    let key = format!("pair:{from}");
+    if !app.store.read(|s| s.settings.remote_access) {
+        return Err(fail(StatusCode::FORBIDDEN, "auth-remote-off"));
+    }
+    if app.attempts.blocked(&key, now) {
+        return Err(fail(StatusCode::TOO_MANY_REQUESTS, "rate-limited"));
+    }
+    let name: String = req.name.chars().filter(|c| c.is_alphanumeric() || " -_.()".contains(*c)).take(64).collect();
+    if !crate::auth::valid_public_key(&req.public_key) || name.trim().is_empty() {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let Some(user) = app.pairings.redeem(&req.code, now) else {
+        app.attempts.fail(&key, now);
+        return Err(fail(StatusCode::UNAUTHORIZED, "pairing-code"));
+    };
+    let lifetime = u64::from(app.store.read(|s| s.settings.device_lifetime_days)) * 86400;
+    let device = Device { id: crate::auth::random_token(12), name: name.trim().into(), user: user.clone(), created_at: now, last_used: None, expires_at: now + lifetime };
+    {
+        let mut store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        store.devices.push(StoredDevice { device: device.clone(), public_key: req.public_key.clone() });
+        let _ = store.save(&app.paths.devices());
+    }
+    let caller = Caller { user: user.clone(), mode: AuthMode::Device, key: String::new(), device_name: Some(device.name.clone()), from, language: "en".into() };
+    record(&app, &caller, "pair", &device.id, "ok");
+    Ok(Json(PairAnswer { device_id: device.id, user, expires_at: device.expires_at }))
+}
+
+async fn revoke(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<Value> {
+    let removed = {
+        let mut store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = store.devices.len();
+        store.devices.retain(|d| d.device.id != id);
+        let _ = store.save(&app.paths.devices());
+        before != store.devices.len()
+    };
+    record(&app, &caller, "revoke-device", &id, if removed { "ok" } else { "unknown" });
+    Ok(Json(json!({ "removed": removed })))
+}
+
+async fn step_up(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Json(req): Json<StepUpRequest>) -> R<StepUpAnswer> {
+    let now = ncm_core::now();
+    if app.attempts.blocked(&caller.key, now) {
+        return Err(fail(StatusCode::TOO_MANY_REQUESTS, "rate-limited"));
+    }
+    if req.password.is_empty() || req.password.len() > 512 {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let app2 = Arc::clone(&app);
+    let user = caller.user.clone();
+    let result = tokio::task::spawn_blocking(move || app2.passwords.check(&user, &req.password, req.otp.as_deref())).await.map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    use crate::localdsm::Check;
+    match result {
+        Check::Ok => {
+            app.attempts.clear(&caller.key);
+            let until = app.step_ups.grant(&caller.key, now);
+            record(&app, &caller, "step-up", "", "ok");
+            Ok(Json(StepUpAnswer { until }))
+        }
+        Check::NeedsCode => Err(fail(StatusCode::UNAUTHORIZED, "step-up-code-needed")),
+        other => {
+            app.attempts.fail(&caller.key, now);
+            record(&app, &caller, "step-up", "", "failed");
+            let code = match other {
+                Check::WrongCode => "step-up-code-wrong",
+                Check::Blocked => "step-up-blocked",
+                Check::Error(_) => "step-up-unavailable",
+                _ => "step-up-wrong",
+            };
+            Err(fail(StatusCode::UNAUTHORIZED, code))
+        }
+    }
+}
+
+// ------------------------------------------------------- settings, helper
+
+async fn settings(State(app): State<Arc<App>>) -> R<Settings> {
+    Ok(Json(app.store.read(|s| s.settings.clone())))
+}
+
+async fn put_settings(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Json(new): Json<Settings>) -> R<Settings> {
+    let old = app.store.read(|s| s.settings.clone());
+    if new.remote_access && !old.remote_access {
+        require_step_up(&app, &caller)?;
+        if caller.mode != AuthMode::DsmSession {
+            return Err(fail(StatusCode::FORBIDDEN, "pairing-from-dsm-only"));
+        }
+    }
+    if new.drift_check_hours > 24 * 7 || !(1..=365).contains(&new.device_lifetime_days) {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    app.store.write(|s| s.settings = new.clone());
+    record(&app, &caller, "settings", "", &format!("remote_access={}", new.remote_access));
+    Ok(Json(new))
+}
+
+async fn helper_status_route(State(app): State<Arc<App>>) -> R<HelperStatus> {
+    let status = tokio::task::spawn_blocking(move || helper_status(&app)).await.unwrap_or(HelperStatus { state: HelperState::Missing, version: None, last_seen: None });
+    Ok(Json(status))
+}
+
+async fn helper_task(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<HelperTask> {
+    let path = std::env::current_exe().map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    let package_bin = std::path::PathBuf::from(format!("/var/packages/{}/target/bin/ncmanager", crate::state::PACKAGE));
+    let bin = if package_bin.exists() { package_bin } else { path };
+    let hash = crate::helper::hash_file(&bin).ok_or_else(|| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    app.store.write(|s| s.helper_trusted = Some(hash.clone()));
+    record(&app, &caller, "helper-task", "", "script issued");
+    Ok(Json(HelperTask { task_name: crate::helper::tasks::HELPER_TASK.into(), script: crate::task_script::script(&hash), trusted_sha256: hash }))
+}
+
+// ----------------------------------------------------- diagnostics, drift
+
+async fn diagnostics(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<ncm_api::Job> {
+    start(&app, &caller, Spec::Diagnostics, "diagnostics", "")
+}
+
+async fn reports(State(app): State<Arc<App>>) -> R<Vec<ncm_api::DiagnosticReport>> {
+    let mut list = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(app.paths.reports()) {
+        for e in entries.filter_map(Result::ok) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(stamp) = name.strip_prefix("diagnostic-report-").and_then(|s| s.strip_suffix(".tar.gz")) else { continue };
+            let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+            list.push(ncm_api::DiagnosticReport { id: stamp.into(), created_at: stamp.parse().unwrap_or(0), size, verified: true, file_name: name });
+        }
+    }
+    list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(Json(list))
+}
+
+async fn report_file(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(file): Path<String>) -> Result<Response, Failure> {
+    let ok = file.starts_with("diagnostic-report-") && file.ends_with(".tar.gz") && file.chars().all(|c| c.is_ascii_alphanumeric() || "-.".contains(c));
+    if !ok {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let bytes = std::fs::read(app.paths.reports().join(&file)).map_err(|_| fail(StatusCode::NOT_FOUND, "not-found"))?;
+    record(&app, &caller, "download-report", &file, "ok");
+    Ok((
+        [(header::CONTENT_TYPE, "application/gzip".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{file}\""))],
+        Bytes::from(bytes),
+    )
+        .into_response())
+}
+
+async fn drift(State(app): State<Arc<App>>) -> R<Option<ncm_api::DriftReport>> {
+    Ok(Json(app.store.read(|s| s.drift.clone())))
+}
+
+async fn drift_now(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<ncm_api::Job> {
+    start(&app, &caller, Spec::Drift, "drift", "")
+}
+
+async fn openapi() -> Json<Value> {
+    Json(crate::openapi::document())
+}
+
+/// Lines for the agent log, never with secrets.
+#[allow(dead_code)]
+fn log_fields(fields: &BTreeMap<String, String>) -> String {
+    fields.iter().map(|(k, v)| format!("{k}={}", ncm_core::secrets::mask_line(v))).collect::<Vec<_>>().join(" ")
+}

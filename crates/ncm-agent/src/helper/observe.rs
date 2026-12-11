@@ -1,0 +1,476 @@
+//! Reading the state of an installation. Only reads; secrets never leave
+//! the PHP process that reads them: the probes report "set" or "not set".
+
+use std::collections::BTreeMap;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::Path;
+
+use ncm_api::{
+    CronTaskInfo, DatabaseInfo, DockerInfo, InstanceKind, Observed, PermissionReport, PortalInfo, RedisInfo,
+    RuntimeStats, SetupCheck, WebServiceInfo,
+};
+use ncm_core::config::{blocks, php};
+use ncm_core::protocol::InstanceRef;
+use serde_json::Value;
+
+use super::exec::Run;
+use super::{fcgi, sys, tasks, webstation};
+
+/// PHP that reads `config.php` and prints it without secrets, plus the
+/// database and Redis facts it can read with those secrets.
+pub const PROBE_CLI: &str = r#"
+error_reporting(0);
+$CONFIG = [];
+include 'config/config.php';
+function ncm_secret($k) { return (bool)preg_match('/(password|passwd|secret|salt|token|instanceid|privatekey|private_key|apikey|api_key|credentials)/i', (string)$k) || $k === 'mail_smtpname'; }
+function ncm_scrub($v, &$secrets, $prefix) {
+  if (!is_array($v)) return $v;
+  $out = [];
+  foreach ($v as $k => $x) {
+    if (is_string($k) && ncm_secret($k)) { $secrets[$prefix . $k] = ($x !== '' && $x !== null); continue; }
+    $out[$k] = ncm_scrub($x, $secrets, $prefix . $k . '.');
+  }
+  return $out;
+}
+$secrets = [];
+$system = ncm_scrub($CONFIG, $secrets, '');
+$r = ['system' => $system, 'secrets' => $secrets, 'php' => PHP_VERSION,
+  'ini' => ['memory_limit' => ini_get('memory_limit'), 'apc.enable_cli' => ini_get('apc.enable_cli'), 'date.timezone' => ini_get('date.timezone'), 'opcache.enable_cli' => ini_get('opcache.enable_cli')],
+  'ext' => get_loaded_extensions()];
+try {
+  $t = $CONFIG['dbtype'] ?? '';
+  $h = $CONFIG['dbhost'] ?? 'localhost';
+  if ($t === 'mysql') {
+    $dsn = 'mysql:dbname=' . ($CONFIG['dbname'] ?? '');
+    if (strpos($h, ':/') !== false) { $dsn .= ';unix_socket=' . substr($h, strpos($h, ':') + 1); }
+    elseif (strpos($h, ':') !== false) { [$hh, $pp] = explode(':', $h, 2); $dsn .= ';host=' . $hh . ';port=' . $pp; }
+    else { $dsn .= ';host=' . $h; }
+    $pdo = new PDO($dsn, $CONFIG['dbuser'] ?? '', $CONFIG['dbpassword'] ?? '', [PDO::ATTR_TIMEOUT => 5]);
+    $vars = [];
+    foreach ($pdo->query("SHOW GLOBAL VARIABLES WHERE Variable_name IN ('transaction_isolation','tx_isolation','innodb_buffer_pool_size','max_connections','max_allowed_packet','character_set_server','collation_server','log_bin','binlog_format','binlog_expire_logs_seconds','expire_logs_days','slow_query_log','log_queries_not_using_indexes','tmp_table_size','time_zone','innodb_log_file_size','version_comment')") as $row) { $vars[$row[0]] = $row[1]; }
+    $tables = [];
+    foreach ($pdo->query("SELECT table_name, COALESCE(data_length,0)+COALESCE(index_length,0) FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY 2 DESC LIMIT 10") as $row) { $tables[] = [$row[0], (int)$row[1]]; }
+    $r['db'] = ['kind' => 'mysql', 'version' => $pdo->query('SELECT VERSION()')->fetchColumn(), 'vars' => $vars, 'tables' => $tables];
+  } elseif ($t === 'pgsql') {
+    $dsn = 'pgsql:dbname=' . ($CONFIG['dbname'] ?? '');
+    if ($h !== '' && $h[0] === '/') { $dsn .= ';host=' . $h; } elseif (strpos($h, ':') !== false) { [$hh, $pp] = explode(':', $h, 2); $dsn .= ';host=' . $hh . ';port=' . $pp; } else { $dsn .= ';host=' . $h; }
+    $pdo = new PDO($dsn, $CONFIG['dbuser'] ?? '', $CONFIG['dbpassword'] ?? '');
+    $r['db'] = ['kind' => 'pgsql', 'version' => $pdo->query('SHOW server_version')->fetchColumn(), 'vars' => [], 'tables' => []];
+  }
+} catch (Throwable $e) { $r['db_error'] = get_class($e); }
+try {
+  $c = $CONFIG['redis'] ?? null;
+  if (is_array($c) && class_exists('Redis')) {
+    $x = new Redis();
+    $host = $c['host'] ?? '127.0.0.1';
+    if (($c['port'] ?? 6379) == 0 || $host[0] === '/') { $x->connect($host); } else { $x->connect($host, (int)($c['port'] ?? 6379), 3); }
+    if (!empty($c['password'])) { $x->auth($c['password']); }
+    $i = $x->info();
+    $hits = (int)($i['keyspace_hits'] ?? 0); $miss = (int)($i['keyspace_misses'] ?? 0);
+    $r['redis'] = ['version' => $i['redis_version'] ?? null, 'used' => (int)($i['used_memory'] ?? 0), 'max' => (int)($i['maxmemory'] ?? 0), 'policy' => $i['maxmemory_policy'] ?? null, 'hit' => ($hits + $miss) > 0 ? $hits / ($hits + $miss) : null];
+  }
+} catch (Throwable $e) { $r['redis_error'] = get_class($e); }
+echo "\n@@NCM@@" . json_encode($r);
+"#;
+
+/// PHP run inside the FPM pool.
+pub const PROBE_FPM: &str = r#"<?php
+error_reporting(0);
+$keys = ['memory_limit','upload_max_filesize','post_max_size','max_execution_time','max_input_time','default_socket_timeout','output_buffering','opcache.enable','opcache.memory_consumption','opcache.interned_strings_buffer','opcache.max_accelerated_files','opcache.revalidate_freq','apc.enabled','apc.shm_size','session.save_handler','date.timezone','open_basedir','mysqli.default_socket','pdo_mysql.default_socket','upload_tmp_dir','sys_temp_dir'];
+$ini = [];
+foreach ($keys as $k) { $ini[$k] = ini_get($k); }
+$o = function_exists('opcache_get_status') ? @opcache_get_status(false) : null;
+$a = function_exists('apcu_sma_info') ? @apcu_sma_info(true) : null;
+$out = ['ini' => $ini, 'ext' => get_loaded_extensions(), 'php' => PHP_VERSION];
+if (is_array($o)) {
+  $m = $o['memory_usage']; $s = $o['opcache_statistics']; $i = $o['interned_strings_usage'] ?? null;
+  $total = $m['used_memory'] + $m['free_memory'] + $m['wasted_memory'];
+  $out['opcache'] = ['used' => $total > 0 ? 100 * ($m['used_memory'] + $m['wasted_memory']) / $total : null,
+    'hit' => $s['opcache_hit_rate'] ?? null, 'oom' => $s['oom_restarts'] ?? 0,
+    'interned' => $i && $i['buffer_size'] > 0 ? 100 * $i['used_memory'] / $i['buffer_size'] : null];
+}
+if (is_array($a)) { $size = $a['seg_size'] * $a['num_seg']; $out['apcu'] = $size > 0 ? 100 * ($size - $a['avail_mem']) / $size : null; }
+echo json_encode($out);
+"#;
+
+/// Removes passwords from ini values like `session.save_path`.
+pub fn redact(value: &str) -> String {
+    let re = regex::Regex::new(r"(?i)(auth|password|passwd)=([^&\s]+)").expect("static regex");
+    super::files::mask(&re.replace_all(value, "$1=***"))
+}
+
+fn after_marker(text: &str) -> Option<Value> {
+    let (_, json) = text.split_once("@@NCM@@")?;
+    serde_json::from_str(json.trim()).ok()
+}
+
+/// Owner of `config/config.php`: `occ` runs as this account.
+pub fn owner(webroot: &str) -> Option<(u32, u32)> {
+    let meta = std::fs::metadata(format!("{webroot}/config/config.php")).ok()?;
+    (meta.uid() != 0).then_some((meta.uid(), meta.gid()))
+}
+
+/// Runs PHP code in the installation as its owner.
+pub fn php_code(i: &InstanceRef, code: &str, timeout: u64) -> super::exec::Output {
+    match i.kind {
+        InstanceKind::Native => {
+            let Some((uid, gid)) = owner(&i.path) else { return super::exec::Output { stderr: "owner".into(), ..Default::default() } };
+            let bin = php::php_binary(&i.php);
+            Run::new(&bin, ["-d", "memory_limit=1G", "-d", "apc.enable_cli=1", "-r", code]).cwd(&i.path).user(uid, gid).timeout(timeout).run()
+        }
+        _ => Run::new("/usr/local/bin/docker", ["exec", "-u", "www-data", "-w", "/var/www/html", &i.container, "php", "-r", code]).timeout(timeout).run(),
+    }
+}
+
+/// Runs `occ` with arguments.
+pub fn occ(i: &InstanceRef, args: &[String], timeout: u64) -> super::exec::Output {
+    match i.kind {
+        InstanceKind::Native => {
+            let Some((uid, gid)) = owner(&i.path) else { return super::exec::Output { stderr: "owner".into(), ..Default::default() } };
+            let bin = php::php_binary(&i.php);
+            let mut full = vec!["-d".to_string(), "memory_limit=1G".into(), "-d".into(), "apc.enable_cli=1".into(), format!("{}/occ", i.path), "--no-interaction".into()];
+            full.extend(args.iter().cloned());
+            Run::new(&bin, full).cwd(&i.path).user(uid, gid).timeout(timeout).run()
+        }
+        _ => {
+            let mut full = vec!["exec".to_string(), "-u".into(), "www-data".into(), i.container.clone(), "php".into(), "occ".into(), "--no-interaction".into()];
+            full.extend(args.iter().cloned());
+            Run::new("/usr/local/bin/docker", full).timeout(timeout).run()
+        }
+    }
+}
+
+fn json_in(text: &str) -> Option<Value> {
+    let start = text.find(['{', '['])?;
+    serde_json::from_str(&text[start..]).ok()
+}
+
+fn str_map(v: Option<&Value>) -> BTreeMap<String, String> {
+    v.and_then(Value::as_object)
+        .map(|m| {
+            m.iter()
+                .map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| if v.is_null() { String::new() } else { v.to_string() }, str::to_string)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn ext_list(v: Option<&Value>) -> Vec<String> {
+    let mut list: Vec<String> = v.and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_ascii_lowercase().replace("zend opcache", "opcache"))).collect()).unwrap_or_default();
+    list.sort();
+    list
+}
+
+/// Reads everything the checks need.
+pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
+    let mut o = Observed { webroot: i.path.clone(), ..Observed::default() };
+    if i.kind == InstanceKind::Native {
+        let real = std::fs::canonicalize(&i.path).map_err(|e| format!("webroot: {e}"))?;
+        if !real.join("occ").is_file() || !real.join("config/config.php").is_file() {
+            return Err("not-nextcloud".into());
+        }
+    }
+    // occ status
+    let status = occ(i, &["status".into(), "--output=json".into()], 60);
+    let s = json_in(&status.stdout).ok_or_else(|| format!("occ-status: {}", ncm_core::secrets::mask_and_shorten(&status.text(), 300)))?;
+    o.installed = s.get("installed").and_then(Value::as_bool).unwrap_or(false);
+    o.nextcloud_version = s.get("versionstring").and_then(Value::as_str).map(str::to_string);
+    o.maintenance = s.get("maintenance").and_then(Value::as_bool).unwrap_or(false);
+    o.needs_db_upgrade = s.get("needsDbUpgrade").and_then(Value::as_bool).unwrap_or(false);
+
+    // config without secrets, database, Redis, CLI facts
+    let probe = php_code(i, PROBE_CLI, 60);
+    if let Some(p) = after_marker(&probe.stdout) {
+        if let Some(Value::Object(sys)) = p.get("system") {
+            o.system_config = sys.clone().into_iter().collect();
+        }
+        o.secrets = p.get("secrets").and_then(Value::as_object).map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_bool().unwrap_or(false))).collect()).unwrap_or_default();
+        o.datadirectory = o.system_config.get("datadirectory").and_then(Value::as_str).map(str::to_string);
+        o.php_version = p.get("php").and_then(Value::as_str).map(str::to_string);
+        o.php_cli = str_map(p.get("ini"));
+        o.php_extensions_cli = ext_list(p.get("ext"));
+        if let Some(db) = p.get("db") {
+            o.database = Some(DatabaseInfo {
+                kind: db.get("kind").and_then(Value::as_str).unwrap_or_default().into(),
+                version: db.get("version").and_then(Value::as_str).map(str::to_string),
+                socket: o.system_config.get("dbhost").and_then(Value::as_str).filter(|h| h.contains('/')).map(|h| h.split_once(':').map_or(h, |x| x.1).to_string()),
+                variables: str_map(db.get("vars")),
+                largest_tables: db.get("tables").and_then(Value::as_array).map(|a| a.iter().filter_map(|t| Some((t.get(0)?.as_str()?.to_string(), t.get(1)?.as_u64()?))).collect()).unwrap_or_default(),
+            });
+        }
+        if let Some(r) = p.get("redis") {
+            o.redis = Some(RedisInfo {
+                version: r.get("version").and_then(Value::as_str).map(str::to_string),
+                socket: o.system_config.get("redis").and_then(|x| x.get("host")).and_then(Value::as_str).filter(|h| h.starts_with('/')).map(str::to_string),
+                password_set: o.secrets.get("redis.password").copied().unwrap_or(false),
+                used_memory: r.get("used").and_then(Value::as_u64),
+                maxmemory: r.get("max").and_then(Value::as_u64),
+                policy: r.get("policy").and_then(Value::as_str).map(str::to_string),
+                hit_rate: r.get("hit").and_then(Value::as_f64),
+            });
+        }
+    }
+
+    // App config, background jobs
+    let apps = occ(i, &["config:list".into(), "--output=json".into()], 120);
+    if let Some(v) = json_in(&apps.stdout)
+        && let Some(Value::Object(map)) = v.get("apps") {
+            for (app, values) in map {
+                if let Value::Object(values) = values {
+                    for (k, x) in values {
+                        if ncm_core::secrets::is_secret_key(k) {
+                            continue;
+                        }
+                        let text = x.as_str().map_or_else(|| x.to_string(), str::to_string);
+                        if text.len() <= 256 {
+                            o.app_config.insert(format!("{app}.{k}"), text);
+                        }
+                    }
+                }
+            }
+        }
+    o.background_mode = o.app_config.get("core.backgroundjobs_mode").cloned();
+    o.last_cron = o.app_config.get("core.lastcron").and_then(|v| v.parse().ok());
+    let list = occ(i, &["app:list".into(), "--output=json".into()], 60);
+    if let Some(Value::Object(enabled)) = json_in(&list.stdout).and_then(|v| v.get("enabled").cloned()) {
+        o.apps_enabled = enabled.keys().cloned().collect();
+    }
+
+    if i.kind == InstanceKind::Native {
+        native_surroundings(i, &mut o);
+        o.permissions = permissions(&i.path, o.datadirectory.as_deref());
+        o.eadir_in_webroot = count_eadir(Path::new(&i.path));
+    } else {
+        o.docker = docker_info(&i.container);
+    }
+    o.sysctl = sysctl_values();
+    o.sysctl_managed = std::fs::read_to_string(ncm_core::config::sysctl::FILE).is_ok_and(|t| t.contains(blocks::BEGIN));
+    o.cron_task = tasks::find_cron(i);
+
+    if deep {
+        let checks = occ(i, &["setupchecks".into(), "--output=json".into()], 300);
+        if let Some(Value::Object(map)) = json_in(&checks.stdout) {
+            for (category, items) in map {
+                if let Value::Object(items) = items {
+                    for (name, item) in items {
+                        let severity = item.get("severity").and_then(Value::as_str).unwrap_or_default();
+                        if severity == "success" || severity == "info" {
+                            continue;
+                        }
+                        o.setup_checks.push(SetupCheck {
+                            category: category.clone(),
+                            name: name.clone(),
+                            severity: severity.into(),
+                            description: ncm_core::secrets::mask_and_shorten(item.get("description").and_then(Value::as_str).unwrap_or_default(), 300),
+                        });
+                    }
+                }
+            }
+        }
+        for cmd in ["db:add-missing-indices", "db:add-missing-columns", "db:add-missing-primary-keys"] {
+            let out = occ(i, &[cmd.into(), "--dry-run".into()], 300);
+            for line in out.stdout.lines() {
+                let l = line.trim();
+                if l.starts_with("Adding") || l.contains("missing") && !l.contains("Done") && !l.contains("No missing") {
+                    o.db_missing.push(ncm_core::secrets::mask_and_shorten(l, 200));
+                }
+            }
+        }
+        let integrity = occ(i, &["integrity:check-core".into(), "--output=json".into()], 300);
+        let t = integrity.stdout.trim();
+        o.integrity_ok = Some(t.is_empty() || t == "[]" || t == "{}");
+    }
+    Ok(o)
+}
+
+fn native_surroundings(i: &InstanceRef, o: &mut Observed) {
+    let Some(found) = webstation::service_for_root(&i.path) else { return };
+    o.web_service = Some(WebServiceInfo {
+        id: found.id.clone(),
+        backend: found.backend_name.clone(),
+        php_profile: found.php_profile_name.clone(),
+        php_profile_uuid: found.php_profile_uuid.clone(),
+        connect_timeout: found.connect_timeout,
+        read_timeout: found.read_timeout,
+        send_timeout: found.send_timeout,
+    });
+    if let Some(p) = webstation::portal_for_service(&found.id) {
+        o.portal = Some(PortalInfo { id: p.id, fqdn: p.fqdn, https: p.https, hsts: p.hsts });
+    }
+    if let Some(profile) = found.php_profile_uuid.as_deref().and_then(webstation::php_profile) {
+        o.fpm = serde_json::from_value(profile.get("fpm_settings").cloned().unwrap_or(Value::Null)).ok();
+        o.php_extensions_fpm = ext_list(profile.get("extensions"));
+        o.open_basedir = profile.get("open_basedir").and_then(Value::as_str).map(str::to_string);
+        for (k, v) in str_map(profile.get("php_settings")) {
+            o.php_fpm.insert(k, redact(&v));
+        }
+        // The pool itself knows the effective values.
+        if let Some(uuid) = &found.php_profile_uuid
+            && let Some(probe) = fpm_probe(uuid) {
+                for (k, v) in str_map(probe.get("ini")) {
+                    if k == "open_basedir" {
+                        o.open_basedir = Some(v);
+                    } else {
+                        o.php_fpm.insert(k, redact(&v));
+                    }
+                }
+                let ext = ext_list(probe.get("ext"));
+                if !ext.is_empty() {
+                    o.php_extensions_fpm = ext;
+                }
+                o.runtime = Some(RuntimeStats {
+                    opcache_used_percent: probe.pointer("/opcache/used").and_then(Value::as_f64),
+                    opcache_hit_rate: probe.pointer("/opcache/hit").and_then(Value::as_f64),
+                    opcache_oom_restarts: probe.pointer("/opcache/oom").and_then(Value::as_u64),
+                    interned_used_percent: probe.pointer("/opcache/interned").and_then(Value::as_f64),
+                    apcu_used_percent: probe.get("apcu").and_then(Value::as_f64),
+                });
+            }
+        if let Some(v) = &o.php_version {
+            o.redis_in_extension_list = redis_in_extension_list(v);
+        }
+    }
+    o.apache_user_conf_managed = std::fs::read_to_string(ncm_core::config::apache::USER_CONF).is_ok_and(|t| t.contains(blocks::BEGIN));
+    if let Some(path) = ncm_core::config::nginx::user_conf_path(&found.id) {
+        o.nginx_user_conf_managed = std::fs::read_to_string(path).is_ok_and(|t| t.contains("Written by Manager for Nextcloud"));
+    }
+}
+
+/// Runs the probe in the pool: a temporary file outside the webroot.
+fn fpm_probe(uuid: &str) -> Option<Value> {
+    if !ncm_core::config::nginx::valid_service_id(uuid) {
+        return None;
+    }
+    let socket = format!("/run/php-fpm/php-{uuid}.sock");
+    let dir = "/var/services/tmp";
+    let name = format!("{dir}/ncm-probe-{}.php", crate::auth::random_token(9).replace(['-', '_'], "x"));
+    let (_, http_gid) = sys::user("http").unwrap_or((1023, 1023));
+    super::files::write_file(Path::new(&name), PROBE_FPM.as_bytes(), 0o640, 0, http_gid).ok()?;
+    let result = fcgi::request(&socket, &name);
+    let _ = std::fs::remove_file(&name);
+    result.ok().and_then(|body| serde_json::from_str(body.trim()).ok())
+}
+
+/// Whether the PHP package's `extension_list.json` names `redis`.
+pub fn redis_in_extension_list(php_version: &str) -> Option<bool> {
+    let (major, minor) = ncm_core::versions::major_minor(php_version)?;
+    for volume in volumes() {
+        let path = format!("{volume}/@appstore/PHP{major}.{minor}/misc/extension_list.json");
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            return Some(text.contains("\"redis\""));
+        }
+    }
+    None
+}
+
+pub fn volumes() -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir("/")
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .filter_map(|e| e.file_name().to_str().map(str::to_string))
+                .filter(|n| n.starts_with("volume") && n[6..].chars().all(|c| c.is_ascii_digit()) && n.len() > 6)
+                .map(|n| format!("/{n}"))
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn sysctl_values() -> BTreeMap<String, String> {
+    ncm_core::config::sysctl::ALLOWED
+        .iter()
+        .filter_map(|k| {
+            let path = format!("/proc/sys/{}", k.replace('.', "/"));
+            let v = std::fs::read_to_string(path).ok()?;
+            Some(((*k).to_string(), v.split_whitespace().collect::<Vec<_>>().join(" ")))
+        })
+        .collect()
+}
+
+/// Owner and modes of the webroot; counts files others can read.
+pub fn permissions(webroot: &str, data: Option<&str>) -> Option<PermissionReport> {
+    let root = std::fs::metadata(webroot).ok()?;
+    let config = std::fs::metadata(format!("{webroot}/config/config.php")).ok()?;
+    let name = |uid: u32| sys::user_name(uid).unwrap_or_else(|| uid.to_string());
+    let group = |gid: u32| {
+        std::fs::read_to_string("/etc/group")
+            .ok()
+            .and_then(|t| t.lines().find_map(|l| { let f: Vec<&str> = l.split(':').collect(); (f.len() > 2 && f[2] == gid.to_string()).then(|| f[0].to_string()) }))
+            .unwrap_or_else(|| gid.to_string())
+    };
+    let mut world_readable = 0u32;
+    let mut stack = vec![std::path::PathBuf::from(webroot)];
+    let mut seen = 0u32;
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for e in entries.filter_map(Result::ok) {
+            seen += 1;
+            if seen > 200_000 {
+                break;
+            }
+            let path = e.path();
+            if data.is_some_and(|d| path.starts_with(d)) {
+                continue;
+            }
+            let Ok(meta) = e.metadata() else { continue };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.permissions().mode() & 0o004 != 0 {
+                world_readable += 1;
+            }
+            if meta.is_dir() {
+                stack.push(path);
+            }
+        }
+    }
+    let webroot_mode = format!("{:o}", root.permissions().mode() & 0o777);
+    let config_mode = format!("{:o}", config.permissions().mode() & 0o777);
+    let owner = format!("{}:{}", name(root.uid()), group(root.gid()));
+    let hardened = root.uid() == 0 && webroot_mode == "750" && (config_mode == "640" || config_mode == "600") && world_readable == 0;
+    Some(PermissionReport { webroot_owner: owner, webroot_mode, config_mode, world_readable, hardened })
+}
+
+/// `@eaDir` folders below the webroot (they break the integrity check).
+pub fn count_eadir(root: &Path) -> u32 {
+    let mut count = 0;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for e in entries.filter_map(Result::ok) {
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_dir() {
+                if e.file_name() == "@eaDir" {
+                    count += 1;
+                } else if e.file_name() != "data" {
+                    stack.push(e.path());
+                }
+            }
+        }
+    }
+    count
+}
+
+fn docker_info(container: &str) -> Option<DockerInfo> {
+    let out = Run::new("/usr/local/bin/docker", ["inspect", container]).timeout(30).run();
+    let v: Value = serde_json::from_str(&out.stdout).ok()?;
+    let c = v.get(0)?;
+    Some(DockerInfo {
+        project: c.pointer("/Config/Labels/com.docker.compose.project").and_then(Value::as_str).map(str::to_string),
+        container: container.into(),
+        image: c.pointer("/Config/Image").and_then(Value::as_str).unwrap_or_default().into(),
+        running: c.pointer("/State/Running").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+/// Reads the cron task info of an installation (for the API).
+pub fn cron_info(task: &tasks::Task) -> CronTaskInfo {
+    CronTaskInfo {
+        name: task.name.clone(),
+        enabled: task.enabled,
+        command: task.command.clone(),
+        interval_minutes: task.interval_minutes,
+        mail_on_error: task.mail_on_error,
+    }
+}
