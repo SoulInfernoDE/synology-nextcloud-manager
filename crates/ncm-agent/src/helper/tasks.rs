@@ -170,6 +170,27 @@ pub fn disable_cron(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether DSM still has the helper's boot task (looked up at most once a
+/// minute). An update from 0.1.0 removed it while the helper kept running.
+pub fn helper_task_exists() -> bool {
+    use std::sync::Mutex;
+    static LAST: Mutex<Option<(u64, bool)>> = Mutex::new(None);
+    let now = ncm_core::now();
+    let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((at, exists)) = *last
+        && now < at + 60
+    {
+        return exists;
+    }
+    let exists = match webapi("SYNO.Core.EventScheduler", "get", 1, &[("task_name", json!(HELPER_TASK))]) {
+        Ok(data) => data.get("task_name").and_then(Value::as_str) == Some(HELPER_TASK),
+        // Unknown: do not raise an alarm.
+        Err(_) => true,
+    };
+    *last = Some((now, exists));
+    exists
+}
+
 /// Deletes the helper's own task (when the package is removed).
 pub fn remove_helper_task() -> Result<(), String> {
     webapi("SYNO.Core.EventScheduler", "delete", 1, &[("task_name", json!(HELPER_TASK))]).map(|_| ())

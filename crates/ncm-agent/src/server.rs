@@ -277,7 +277,9 @@ pub fn helper_status(app: &App) -> HelperStatus {
         (Ok(v), t) => HelperStatus {
             // A task script older than this package lacks its checks: the
             // admin confirms the helper once more, which stores the new one.
-            state: if t.as_ref().is_some_and(|t| t.script < crate::task_script::SCRIPT_VERSION) {
+            state: if t.as_ref().is_some_and(|t| t.script < crate::task_script::SCRIPT_VERSION)
+                || v.get("task").and_then(Value::as_bool) == Some(false)
+            {
                 HelperState::NeedsApproval
             } else {
                 HelperState::Ready

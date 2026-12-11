@@ -247,7 +247,9 @@ fn result(r: Result<Value, String>) -> Response {
 /// Runs one request.
 pub fn dispatch(request: Request, package: &str) -> Response {
     match request {
-        Request::Ping => Response::ok(json!({ "version": env!("CARGO_PKG_VERSION"), "protocol": protocol::VERSION })),
+        Request::Ping => Response::ok(
+            json!({ "version": env!("CARGO_PKG_VERSION"), "protocol": protocol::VERSION, "task": tasks::helper_task_exists() }),
+        ),
         Request::Facts => result(serde_json::to_value(facts::facts()).map_err(|e| e.to_string())),
         Request::Discover => result(serde_json::to_value(discover::discover()).map_err(|e| e.to_string())),
         Request::Observe { instance, deep } => {
