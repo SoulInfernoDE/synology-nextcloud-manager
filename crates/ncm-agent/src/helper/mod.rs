@@ -76,21 +76,24 @@ pub fn serve(config: &Config) -> i32 {
     let package_root = PathBuf::from(format!("/var/packages/{}", config.package));
     let restart_marker = package_root.join("var/run/helper-restart");
     let started = std::time::SystemTime::now();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(30));
-        write_status(&watch_dir, "ready");
-        if !package_root.exists() {
-            std::process::exit(0);
-        }
-        if std::fs::metadata(&restart_marker).and_then(|m| m.modified()).is_ok_and(|t| t > started) {
-            write_status(&watch_dir, "restarting");
-            std::process::exit(75);
-        }
-        if let (Some(own), Some(new)) = (own_hash.as_deref(), hash_file(&package_bin))
-            && own != new {
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_secs(30));
+            write_status(&watch_dir, "ready");
+            if !package_root.exists() {
+                std::process::exit(0);
+            }
+            if std::fs::metadata(&restart_marker).and_then(|m| m.modified()).is_ok_and(|t| t > started) {
                 write_status(&watch_dir, "restarting");
                 std::process::exit(75);
             }
+            if let (Some(own), Some(new)) = (own_hash.as_deref(), hash_file(&package_bin))
+                && own != new
+            {
+                write_status(&watch_dir, "restarting");
+                std::process::exit(75);
+            }
+        }
     });
 
     let busy = Arc::new(AtomicUsize::new(0));
@@ -127,10 +130,11 @@ fn write_status(dir: &Path, state: &str) {
     });
     let path = dir.join("status.json");
     if crate::state::write_atomic(&path, status.to_string().as_bytes(), 0o640).is_ok()
-        && let Ok(meta) = std::fs::metadata(dir) {
-            use std::os::unix::fs::MetadataExt;
-            let _ = rustix::fs::chown(&path, None, Some(rustix::fs::Gid::from_raw(meta.gid())));
-        }
+        && let Ok(meta) = std::fs::metadata(dir)
+    {
+        use std::os::unix::fs::MetadataExt;
+        let _ = rustix::fs::chown(&path, None, Some(rustix::fs::Gid::from_raw(meta.gid())));
+    }
 }
 
 pub fn hash_file(path: &Path) -> Option<String> {
@@ -184,7 +188,9 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::Ping => Response::ok(json!({ "version": env!("CARGO_PKG_VERSION"), "protocol": protocol::VERSION })),
         Request::Facts => result(serde_json::to_value(facts::facts()).map_err(|e| e.to_string())),
         Request::Discover => result(serde_json::to_value(discover::discover()).map_err(|e| e.to_string())),
-        Request::Observe { instance, deep } => result(observe::observe(&instance, deep).and_then(|o| serde_json::to_value(o).map_err(|e| e.to_string()))),
+        Request::Observe { instance, deep } => {
+            result(observe::observe(&instance, deep).and_then(|o| serde_json::to_value(o).map_err(|e| e.to_string())))
+        }
         Request::ReadFile { file } => result(read_file(&file)),
         Request::ReadBlock { file } => Response::ok(json!({ "content": files::read_block(file) })),
         Request::WriteFile { file, content, backup } => result(write_managed(&file, &content, &backup)),
@@ -198,17 +204,36 @@ pub fn dispatch(request: Request, package: &str) -> Response {
                     Err(name) => return Response::fail("secret-missing", name),
                 }
             }
-            let long = matches!(args[0].as_str(), "upgrade" | "maintenance:repair" | "db:add-missing-indices" | "db:convert-filecache-bigint" | "app:install" | "app:update" | "maintenance:install" | "files:scan");
+            let long = matches!(
+                args[0].as_str(),
+                "upgrade"
+                    | "maintenance:repair"
+                    | "db:add-missing-indices"
+                    | "db:convert-filecache-bigint"
+                    | "app:install"
+                    | "app:update"
+                    | "maintenance:install"
+                    | "files:scan"
+            );
             let out = observe::occ(&instance, &filled, if long { 3600 } else { 300 });
             let text = files::mask(&out.text());
             if out.ok() {
-                Response { ok: true, error: String::new(), log: ncm_core::secrets::mask_and_shorten(&text, 4000), data: json!({ "output": ncm_core::secrets::mask_and_shorten(&text, 20000) }) }
+                Response {
+                    ok: true,
+                    error: String::new(),
+                    log: ncm_core::secrets::mask_and_shorten(&text, 4000),
+                    data: json!({ "output": ncm_core::secrets::mask_and_shorten(&text, 20000) }),
+                }
             } else {
                 Response::fail(if out.timed_out { "occ-timeout" } else { "occ-failed" }, ncm_core::secrets::mask_and_shorten(&text, 4000))
             }
         }
         Request::Permissions { instance, mode } => {
-            let data = observe::php_code(&instance, "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode($CONFIG['datadirectory']??'');", 30);
+            let data = observe::php_code(
+                &instance,
+                "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode($CONFIG['datadirectory']??'');",
+                30,
+            );
             let data_dir: Option<String> = data.stdout.split_once("@@NCM@@").and_then(|(_, j)| serde_json::from_str(j.trim()).ok());
             result(perms::apply(&instance.path, data_dir.as_deref(), mode).map(|n| json!({ "changed": n })))
         }
@@ -217,7 +242,9 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::Compose { project, action } => result(ops::compose(&project, action).map(|log| json!({ "log": log }))),
         Request::SysctlApply => result(ops::sysctl_apply().map(|log| json!({ "log": log }))),
         Request::CronTask { spec } => result(tasks::ensure_cron(&spec).map(|id| json!({ "id": id }))),
-        Request::EnsureSecret { name } => result(files::ensure_secret(&name).map(|new| json!({ "created": new })).map_err(|e| e.to_string())),
+        Request::EnsureSecret { name } => {
+            result(files::ensure_secret(&name).map(|new| json!({ "created": new })).map_err(|e| e.to_string()))
+        }
         Request::SetSecret { name, value } => result(files::set_secret(&name, &value).map(|()| json!({})).map_err(|e| e.to_string())),
         Request::DumpDatabase { instance, target_dir } => result(ops::dump_database(&instance, &target_dir)),
         Request::Restore { backup } => result(restore(&backup)),
@@ -318,11 +345,13 @@ fn write_block(file: ncm_core::protocol::BlockFile, body: &str, backup: &str) ->
 fn web_station(call: WebStation, backup: &str) -> Result<Value, String> {
     match call {
         WebStation::PhpProfile { profile } => {
-            let profile = serde_json::from_str::<Value>(&files::fill(&profile.to_string()).map_err(|n| format!("secret-missing: {n}"))?).map_err(|e| e.to_string())?;
+            let profile = serde_json::from_str::<Value>(&files::fill(&profile.to_string()).map_err(|n| format!("secret-missing: {n}"))?)
+                .map_err(|e| e.to_string())?;
             if let Some(uuid) = profile.get("uuid").and_then(Value::as_str)
-                && let Some(old) = webstation::php_profile(uuid) {
-                    files::backup_profile(backup, old)?;
-                }
+                && let Some(old) = webstation::php_profile(uuid)
+            {
+                files::backup_profile(backup, old)?;
+            }
             webstation::put_php_profile(&profile).map(|uuid| json!({ "uuid": uuid }))
         }
         WebStation::CreateService { root, backend, php_profile, display_name, timeout } => {
@@ -346,7 +375,10 @@ fn ensure_folder(path: &str, uid: u32, gid: u32, mode: u32) -> Result<Value, Str
     // File Station and snapshots see it.
     let parts: Vec<&str> = s.split('/').filter(|p| !p.is_empty()).collect();
     if !existed && parts.len() == 2 {
-        let out = exec::Run::new("/usr/syno/sbin/synoshare", ["--add", parts[1], "Nextcloud (Manager for Nextcloud)", &s, "", "", "", "1", "0"]).timeout(120).run();
+        let out =
+            exec::Run::new("/usr/syno/sbin/synoshare", ["--add", parts[1], "Nextcloud (Manager for Nextcloud)", &s, "", "", "", "1", "0"])
+                .timeout(120)
+                .run();
         if !out.ok() {
             return Err(format!("share-failed: {}", out.text()));
         }
@@ -378,7 +410,11 @@ fn restore(backup: &str) -> Result<Value, String> {
         webstation::put_php_profile(p)?;
     }
     // Reload what may read the restored files.
-    let _ = exec::Run::new("/usr/bin/nginx", ["-t"]).timeout(30).run().ok().then(|| exec::Run::new("/usr/syno/bin/synosystemctl", ["reload", "nginx"]).timeout(60).run());
+    let _ = exec::Run::new("/usr/bin/nginx", ["-t"])
+        .timeout(30)
+        .run()
+        .ok()
+        .then(|| exec::Run::new("/usr/syno/bin/synosystemctl", ["reload", "nginx"]).timeout(60).run());
     let _ = exec::Run::new("/usr/syno/bin/synosystemctl", ["reload", "pkg-apache24"]).timeout(60).run();
     Ok(json!({ "items": manifest.items.len(), "profiles": profiles.len() }))
 }

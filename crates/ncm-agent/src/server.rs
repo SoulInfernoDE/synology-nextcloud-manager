@@ -16,9 +16,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use ncm_api::{
-    ApiError, ApplyRequest, AuditEntry, AuthMode, Device, HelperState, HelperStatus, HelperTask, Info, InstallRequest,
-    InstanceDetail, PairAnswer, PairRequest, PlanRequest, Profile, SessionInfo, Settings, StepUpAnswer, StepUpRequest,
-    UpdateRequest, Validation, headers as h,
+    ApiError, ApplyRequest, AuditEntry, AuthMode, Device, HelperState, HelperStatus, HelperTask, Info, InstallRequest, InstanceDetail,
+    PairAnswer, PairRequest, PlanRequest, Profile, SessionInfo, Settings, StepUpAnswer, StepUpRequest, UpdateRequest, Validation,
+    headers as h,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -53,7 +53,8 @@ impl From<ApiError> for Failure {
         let status = match e.code.as_str() {
             "not-found" | "plan-missing" | "job-missing" => StatusCode::NOT_FOUND,
             "step-up-required" => StatusCode::FORBIDDEN,
-            "invalid-profile" | "invalid" | "hostname-missing" | "not-adopted" | "not-checked" | "no-profile" | "plan-expired" | "aio-read-only" => StatusCode::BAD_REQUEST,
+            "invalid-profile" | "invalid" | "hostname-missing" | "not-adopted" | "not-checked" | "no-profile" | "plan-expired"
+            | "aio-read-only" => StatusCode::BAD_REQUEST,
             "busy" => StatusCode::CONFLICT,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };
@@ -101,12 +102,40 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/diagnostics", get(reports).post(diagnostics))
         .route("/api/v1/diagnostics/{file}", get(report_file))
         .route("/api/v1/drift", get(drift).post(drift_now))
+        .fallback(|| async { fail(StatusCode::NOT_FOUND, "not-found") })
+        .method_not_allowed_fallback(|| async { fail(StatusCode::METHOD_NOT_ALLOWED, "method-not-allowed") })
         .layer(middleware::from_fn_with_state(Arc::clone(&app), authenticate));
     Router::new()
-        .route("/api/v1/pair", post(pair))
-        .route("/api/v1/openapi.json", get(openapi))
+        .route("/api/v1/pair", post(pair).fallback(method_not_allowed))
+        .route("/api/v1/openapi.json", get(openapi).fallback(method_not_allowed))
         .merge(api)
+        .method_not_allowed_fallback(method_not_allowed)
+        .layer(middleware::map_response(api_errors))
         .with_state(app)
+}
+
+async fn method_not_allowed() -> Failure {
+    fail(StatusCode::METHOD_NOT_ALLOWED, "method-not-allowed")
+}
+
+/// Every error leaves the agent as an `ApiError`, including the plain-text
+/// answers axum gives for unreadable JSON or unknown methods.
+async fn api_errors(response: Response) -> Response {
+    let status = response.status();
+    let is_json =
+        response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json"));
+    if status.as_u16() < 400 || is_json {
+        return response;
+    }
+    let code = match status {
+        StatusCode::NOT_FOUND => "not-found",
+        StatusCode::METHOD_NOT_ALLOWED => "method-not-allowed",
+        StatusCode::PAYLOAD_TOO_LARGE => "too-large",
+        StatusCode::UNSUPPORTED_MEDIA_TYPE | StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => "invalid",
+        s if s.is_server_error() => "internal",
+        _ => "invalid",
+    };
+    fail(status, code).into_response()
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -148,7 +177,14 @@ async fn authenticate(State(app): State<Arc<App>>, request: Request, next: Next)
                     return fail(StatusCode::UNAUTHORIZED, AuthError::Replay.code()).into_response();
                 }
                 touch_device(&app, &d, now);
-                Caller { user: d.device.user.clone(), mode: AuthMode::Device, key: format!("device:{}", d.device.id), device_name: Some(d.device.name.clone()), from, language }
+                Caller {
+                    user: d.device.user.clone(),
+                    mode: AuthMode::Device,
+                    key: format!("device:{}", d.device.id),
+                    device_name: Some(d.device.name.clone()),
+                    from,
+                    language,
+                }
             }
             Err(e) => {
                 app.attempts.fail(&format!("addr:{from}"), now);
@@ -167,9 +203,11 @@ async fn authenticate(State(app): State<Arc<App>>, request: Request, next: Next)
         return fail(StatusCode::TOO_MANY_REQUESTS, "rate-limited").into_response();
     }
     if let Some(url) = header_str(headers, gateway::URL)
-        && url.starts_with("https://") && url.len() < 300 {
-            *app.public_url.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = url.to_string();
-        }
+        && url.starts_with("https://")
+        && url.len() < 300
+    {
+        *app.public_url.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = url.to_string();
+    }
     let mut request = Request::from_parts(parts, Body::from(bytes));
     request.extensions_mut().insert(caller);
     next.run(request).await
@@ -192,7 +230,15 @@ fn touch_device(app: &App, d: &StoredDevice, now: u64) {
 fn record(app: &App, caller: &Caller, action: &str, target: &str, result: &str) {
     audit(
         &app.paths,
-        &AuditEntry { time: ncm_core::now(), user: caller.user.clone(), via: caller.via(), from: caller.from.clone(), action: action.into(), target: target.into(), result: result.into() },
+        &AuditEntry {
+            time: ncm_core::now(),
+            user: caller.user.clone(),
+            via: caller.via(),
+            from: caller.from.clone(),
+            action: action.into(),
+            target: target.into(),
+            result: result.into(),
+        },
     );
 }
 
@@ -205,7 +251,9 @@ fn require_step_up(app: &App, caller: &Caller) -> Result<(), Failure> {
 }
 
 fn busy(app: &App) -> bool {
-    app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().any(|j| !j.state.finished() && j.state != ncm_api::JobState::Paused && matches!(j.kind.as_str(), "apply" | "update" | "install" | "restore"))
+    app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().any(|j| {
+        !j.state.finished() && j.state != ncm_api::JobState::Paused && matches!(j.kind.as_str(), "apply" | "update" | "install" | "restore")
+    })
 }
 
 fn start(app: &Arc<App>, caller: &Caller, spec: Spec, action: &str, target: &str) -> R<ncm_api::Job> {
@@ -223,8 +271,14 @@ pub fn helper_status(app: &App) -> HelperStatus {
     let task = crate::task_script::read_state();
     let ping = app.helper.call(&ncm_core::protocol::Request::Ping, std::time::Duration::from_secs(5));
     match (ping, task) {
-        (Ok(v), t) => HelperStatus { state: HelperState::Ready, version: v.get("version").and_then(Value::as_str).map(str::to_string), last_seen: t.map(|t| t.time).or(Some(ncm_core::now())) },
-        (Err(_), Some(t)) if t.state == "needs_approval" => HelperStatus { state: HelperState::NeedsApproval, version: None, last_seen: Some(t.time) },
+        (Ok(v), t) => HelperStatus {
+            state: HelperState::Ready,
+            version: v.get("version").and_then(Value::as_str).map(str::to_string),
+            last_seen: t.map(|t| t.time).or(Some(ncm_core::now())),
+        },
+        (Err(_), Some(t)) if t.state == "needs_approval" => {
+            HelperStatus { state: HelperState::NeedsApproval, version: None, last_seen: Some(t.time) }
+        }
         (Err(_), Some(t)) => HelperStatus { state: HelperState::NotRunning, version: None, last_seen: Some(t.time) },
         (Err(_), None) => HelperStatus { state: HelperState::Missing, version: None, last_seen: None },
     }
@@ -232,7 +286,8 @@ pub fn helper_status(app: &App) -> HelperStatus {
 
 async fn info(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<Info> {
     let app1 = Arc::clone(&app);
-    let helper = tokio::task::spawn_blocking(move || helper_status(&app1)).await.map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    let helper =
+        tokio::task::spawn_blocking(move || helper_status(&app1)).await.map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
     let (settings, system) = app.store.read(|s| (s.settings.clone(), s.system.clone()));
     let system = if system.memory_mb == 0 && helper.state == HelperState::Ready {
         let app2 = Arc::clone(&app);
@@ -245,7 +300,12 @@ async fn info(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>)
         api_version: ncm_api::API_VERSION,
         api_minor: ncm_api::API_MINOR,
         helper,
-        session: SessionInfo { user: caller.user.clone(), mode: caller.mode, step_up_until: app.step_ups.until(&caller.key), language: caller.language.clone() },
+        session: SessionInfo {
+            user: caller.user.clone(),
+            mode: caller.mode,
+            step_up_until: app.step_ups.until(&caller.key),
+            language: caller.language.clone(),
+        },
         settings,
         system,
     }))
@@ -277,7 +337,12 @@ fn known(app: &App, id: &str) -> Result<crate::state::InstanceRecord, Failure> {
 
 async fn instance(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<InstanceDetail> {
     let r = known(&app, &id)?;
-    Ok(Json(InstanceDetail { summary: r.summary(), observed: r.observed.clone(), profile: r.profile.clone(), findings: r.findings.clone() }))
+    Ok(Json(InstanceDetail {
+        summary: r.summary(),
+        observed: r.observed.clone(),
+        profile: r.profile.clone(),
+        findings: r.findings.clone(),
+    }))
 }
 
 #[derive(Deserialize)]
@@ -286,7 +351,12 @@ struct CheckQuery {
     deep: bool,
 }
 
-async fn check(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Query(q): Query<CheckQuery>) -> R<ncm_api::Job> {
+async fn check(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Query(q): Query<CheckQuery>,
+) -> R<ncm_api::Job> {
     known(&app, &id)?;
     start(&app, &caller, Spec::Check { instance: id.clone(), deep: q.deep }, "check", &id)
 }
@@ -296,7 +366,12 @@ struct AdoptQuery {
     template: Option<ncm_api::TemplateId>,
 }
 
-async fn adopt(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Query(q): Query<AdoptQuery>) -> R<Profile> {
+async fn adopt(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Query(q): Query<AdoptQuery>,
+) -> R<Profile> {
     let profile = crate::engine::adopt(&app, &id, q.template)?;
     record(&app, &caller, "adopt", &id, "ok");
     Ok(Json(profile))
@@ -306,7 +381,12 @@ async fn get_profile(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<O
     Ok(Json(known(&app, &id)?.profile))
 }
 
-async fn put_profile(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Json(profile): Json<Profile>) -> R<Validation> {
+async fn put_profile(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(profile): Json<Profile>,
+) -> R<Validation> {
     let r = known(&app, &id)?;
     if !r.adopted {
         return Err(fail(StatusCode::BAD_REQUEST, "not-adopted"));
@@ -326,14 +406,26 @@ async fn put_profile(State(app): State<Arc<App>>, Extension(caller): Extension<C
     Ok(Json(v))
 }
 
-async fn plan(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Json(req): Json<PlanRequest>) -> R<ncm_api::Plan> {
+async fn plan(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(req): Json<PlanRequest>,
+) -> R<ncm_api::Plan> {
     let app2 = Arc::clone(&app);
     let user = caller.user.clone();
-    let plan = tokio::task::spawn_blocking(move || crate::engine::plan(&app2, &id, &req, &user)).await.map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))??;
+    let plan = tokio::task::spawn_blocking(move || crate::engine::plan(&app2, &id, &req, &user))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))??;
     Ok(Json(plan))
 }
 
-async fn apply(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Json(req): Json<ApplyRequest>) -> R<ncm_api::Job> {
+async fn apply(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(req): Json<ApplyRequest>,
+) -> R<ncm_api::Job> {
     let stored = crate::engine::stored_plan(&app, &req.plan).ok_or_else(|| fail(StatusCode::NOT_FOUND, "plan-missing"))?;
     if stored.plan.instance != id {
         return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
@@ -348,7 +440,12 @@ async fn update_info(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<n
     Ok(Json(crate::engine::update_info(&known(&app, &id)?)))
 }
 
-async fn update(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Json(req): Json<UpdateRequest>) -> R<ncm_api::Job> {
+async fn update(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(req): Json<UpdateRequest>,
+) -> R<ncm_api::Job> {
     let r = known(&app, &id)?;
     if !r.adopted {
         return Err(fail(StatusCode::BAD_REQUEST, "not-adopted"));
@@ -359,7 +456,14 @@ async fn update(State(app): State<Arc<App>>, Extension(caller): Extension<Caller
 
 async fn backups(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<Vec<ncm_api::Backup>> {
     known(&app, &id)?;
-    let jobs: Vec<ncm_api::Job> = app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().filter(|j| j.kind == "apply" && j.instance.as_deref() == Some(id.as_str())).cloned().collect();
+    let jobs: Vec<ncm_api::Job> = app
+        .jobs
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .values()
+        .filter(|j| j.kind == "apply" && j.instance.as_deref() == Some(id.as_str()))
+        .cloned()
+        .collect();
     let mut list = Vec::new();
     for job in jobs {
         let Some(Spec::Apply { plan, .. }) = jobs::load_spec(&app.paths, &job.id) else { continue };
@@ -373,7 +477,7 @@ async fn backups(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<Vec<n
             restorable: job.steps.iter().any(|s| s.state != ncm_api::StepState::Pending),
         });
     }
-    list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    list.sort_by_key(|x| std::cmp::Reverse(x.created_at));
     Ok(Json(list))
 }
 
@@ -382,7 +486,12 @@ struct RestoreRequest {
     backup: String,
 }
 
-async fn restore(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>, Json(req): Json<RestoreRequest>) -> R<ncm_api::Job> {
+async fn restore(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(req): Json<RestoreRequest>,
+) -> R<ncm_api::Job> {
     known(&app, &id)?;
     require_step_up(&app, &caller)?;
     if !req.backup.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || req.backup.len() > 64 {
@@ -393,7 +502,9 @@ async fn restore(State(app): State<Arc<App>>, Extension(caller): Extension<Calle
 
 async fn install(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Json(req): Json<InstallRequest>) -> R<ncm_api::Job> {
     require_step_up(&app, &caller)?;
-    let user_ok = !req.admin_user.is_empty() && req.admin_user.len() <= 64 && req.admin_user.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    let user_ok = !req.admin_user.is_empty()
+        && req.admin_user.len() <= 64
+        && req.admin_user.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
     if !user_ok || req.admin_password.len() < 10 {
         return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
     }
@@ -409,17 +520,29 @@ async fn install(State(app): State<Arc<App>>, Extension(caller): Extension<Calle
 
 async fn job_list(State(app): State<Arc<App>>) -> R<Vec<ncm_api::Job>> {
     let mut list: Vec<ncm_api::Job> = app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().cloned().collect();
-    list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    list.sort_by_key(|x| std::cmp::Reverse(x.created_at));
     list.truncate(100);
     Ok(Json(list))
 }
 
 async fn job(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<ncm_api::Job> {
-    app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&id).cloned().map(Json).ok_or_else(|| fail(StatusCode::NOT_FOUND, "job-missing"))
+    app.jobs
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&id)
+        .cloned()
+        .map(Json)
+        .ok_or_else(|| fail(StatusCode::NOT_FOUND, "job-missing"))
 }
 
 async fn job_resume(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<ncm_api::Job> {
-    let job = app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&id).cloned().ok_or_else(|| fail(StatusCode::NOT_FOUND, "job-missing"))?;
+    let job = app
+        .jobs
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| fail(StatusCode::NOT_FOUND, "job-missing"))?;
     if !matches!(job.state, ncm_api::JobState::Paused | ncm_api::JobState::Failed) {
         return Err(fail(StatusCode::CONFLICT, "busy"));
     }
@@ -493,13 +616,27 @@ async fn pair(State(app): State<Arc<App>>, headers: HeaderMap, Json(req): Json<P
         return Err(fail(StatusCode::UNAUTHORIZED, "pairing-code"));
     };
     let lifetime = u64::from(app.store.read(|s| s.settings.device_lifetime_days)) * 86400;
-    let device = Device { id: crate::auth::random_token(12), name: name.trim().into(), user: user.clone(), created_at: now, last_used: None, expires_at: now + lifetime };
+    let device = Device {
+        id: crate::auth::random_token(12),
+        name: name.trim().into(),
+        user: user.clone(),
+        created_at: now,
+        last_used: None,
+        expires_at: now + lifetime,
+    };
     {
         let mut store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         store.devices.push(StoredDevice { device: device.clone(), public_key: req.public_key.clone() });
         let _ = store.save(&app.paths.devices());
     }
-    let caller = Caller { user: user.clone(), mode: AuthMode::Device, key: String::new(), device_name: Some(device.name.clone()), from, language: "en".into() };
+    let caller = Caller {
+        user: user.clone(),
+        mode: AuthMode::Device,
+        key: String::new(),
+        device_name: Some(device.name.clone()),
+        from,
+        language: "en".into(),
+    };
     record(&app, &caller, "pair", &device.id, "ok");
     Ok(Json(PairAnswer { device_id: device.id, user, expires_at: device.expires_at }))
 }
@@ -526,7 +663,9 @@ async fn step_up(State(app): State<Arc<App>>, Extension(caller): Extension<Calle
     }
     let app2 = Arc::clone(&app);
     let user = caller.user.clone();
-    let result = tokio::task::spawn_blocking(move || app2.passwords.check(&user, &req.password, req.otp.as_deref())).await.map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    let result = tokio::task::spawn_blocking(move || app2.passwords.check(&user, &req.password, req.otp.as_deref()))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
     use crate::localdsm::Check;
     match result {
         Check::Ok => {
@@ -573,7 +712,11 @@ async fn put_settings(State(app): State<Arc<App>>, Extension(caller): Extension<
 }
 
 async fn helper_status_route(State(app): State<Arc<App>>) -> R<HelperStatus> {
-    let status = tokio::task::spawn_blocking(move || helper_status(&app)).await.unwrap_or(HelperStatus { state: HelperState::Missing, version: None, last_seen: None });
+    let status = tokio::task::spawn_blocking(move || helper_status(&app)).await.unwrap_or(HelperStatus {
+        state: HelperState::Missing,
+        version: None,
+        last_seen: None,
+    });
     Ok(Json(status))
 }
 
@@ -584,7 +727,11 @@ async fn helper_task(State(app): State<Arc<App>>, Extension(caller): Extension<C
     let hash = crate::helper::hash_file(&bin).ok_or_else(|| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
     app.store.write(|s| s.helper_trusted = Some(hash.clone()));
     record(&app, &caller, "helper-task", "", "script issued");
-    Ok(Json(HelperTask { task_name: crate::helper::tasks::HELPER_TASK.into(), script: crate::task_script::script(&hash), trusted_sha256: hash }))
+    Ok(Json(HelperTask {
+        task_name: crate::helper::tasks::HELPER_TASK.into(),
+        script: crate::task_script::script(&hash),
+        trusted_sha256: hash,
+    }))
 }
 
 /// Asks a running helper task to end, so DSM can start the newly saved script.
@@ -608,15 +755,27 @@ async fn reports(State(app): State<Arc<App>>) -> R<Vec<ncm_api::DiagnosticReport
             let name = e.file_name().to_string_lossy().into_owned();
             let Some(stamp) = name.strip_prefix("diagnostic-report-").and_then(|s| s.strip_suffix(".tar.gz")) else { continue };
             let size = e.metadata().map(|m| m.len()).unwrap_or(0);
-            list.push(ncm_api::DiagnosticReport { id: stamp.into(), created_at: stamp.parse().unwrap_or(0), size, verified: true, file_name: name });
+            list.push(ncm_api::DiagnosticReport {
+                id: stamp.into(),
+                created_at: stamp.parse().unwrap_or(0),
+                size,
+                verified: true,
+                file_name: name,
+            });
         }
     }
-    list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    list.sort_by_key(|x| std::cmp::Reverse(x.created_at));
     Ok(Json(list))
 }
 
-async fn report_file(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(file): Path<String>) -> Result<Response, Failure> {
-    let ok = file.starts_with("diagnostic-report-") && file.ends_with(".tar.gz") && file.chars().all(|c| c.is_ascii_alphanumeric() || "-.".contains(c));
+async fn report_file(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(file): Path<String>,
+) -> Result<Response, Failure> {
+    let ok = file.starts_with("diagnostic-report-")
+        && file.ends_with(".tar.gz")
+        && file.chars().all(|c| c.is_ascii_alphanumeric() || "-.".contains(c));
     if !ok {
         return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
     }

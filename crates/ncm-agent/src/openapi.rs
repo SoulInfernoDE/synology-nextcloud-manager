@@ -3,8 +3,8 @@
 //! checks that the file is current.
 
 use serde_json::{Map, Value, json};
-use utoipa::openapi::schema::Schema;
 use utoipa::openapi::RefOr;
+use utoipa::openapi::schema::Schema;
 
 fn collect<T: utoipa::ToSchema>(out: &mut Vec<(String, RefOr<Schema>)>) {
     out.push((T::name().into_owned(), T::schema()));
@@ -79,7 +79,9 @@ fn schemas() -> Map<String, Value> {
 }
 
 /// (method, path, summary, request schema, response schema, step-up)
-const ROUTES: &[(&str, &str, &str, Option<&str>, &str, bool)] = &[
+type Route = (&'static str, &'static str, &'static str, Option<&'static str>, &'static str, bool);
+
+const ROUTES: &[Route] = &[
     ("get", "/api/v1/info", "Version, helper state, session and NAS facts", None, "Info", false),
     ("get", "/api/v1/templates", "Templates sized for this NAS", None, "TemplateInfo[]", false),
     ("post", "/api/v1/validate", "Check a profile", Some("Profile"), "Validation", false),
@@ -87,7 +89,14 @@ const ROUTES: &[(&str, &str, &str, Option<&str>, &str, bool)] = &[
     ("post", "/api/v1/instances/discover", "Find installations (job)", None, "Job", false),
     ("get", "/api/v1/instances/{id}", "One installation with findings", None, "InstanceDetail", false),
     ("post", "/api/v1/instances/{id}/check", "Check again (job); `?deep=true` includes slow checks", None, "Job", false),
-    ("post", "/api/v1/instances/{id}/adopt", "Make the current state the wanted state; `?template=recommended` takes the template's values for the installation's structure", None, "Profile", false),
+    (
+        "post",
+        "/api/v1/instances/{id}/adopt",
+        "Make the current state the wanted state; `?template=recommended` takes the template's values for the installation's structure",
+        None,
+        "Profile",
+        false,
+    ),
     ("get", "/api/v1/instances/{id}/profile", "The wanted state", None, "Profile", false),
     ("put", "/api/v1/instances/{id}/profile", "Save the wanted state (validated)", Some("Profile"), "Validation", false),
     ("post", "/api/v1/instances/{id}/plan", "Compute the changes for findings or a profile", Some("PlanRequest"), "Plan", false),

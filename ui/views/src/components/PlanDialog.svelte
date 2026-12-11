@@ -6,7 +6,11 @@
   import Diff from './Diff.svelte';
   import JobProgress from './JobProgress.svelte';
 
-  let { findings, profile, onclose }: { findings: string[]; profile?: Record<string, unknown>; onclose: () => void } = $props();
+  let {
+    findings,
+    profile,
+    onclose,
+  }: { findings: string[]; profile?: Record<string, unknown>; onclose: () => void } = $props();
   const s = useState();
   let plan = $state<Plan | null>(null);
   let job = $state<Job | null>(null);
@@ -66,7 +70,12 @@
                 <div class="muted small"><code>{c.target}</code></div>
               </div>
               {#if c.diff}
-                <button class="btn ghost small" aria-expanded={!!open[c.id]} onclick={() => (open[c.id] = !open[c.id])}>{open[c.id] ? t('action-hide') : t('action-details')}</button>
+                <button
+                  class="btn ghost small"
+                  aria-expanded={!!open[c.id]}
+                  onclick={() => (open[c.id] = !open[c.id])}
+                  >{open[c.id] ? t('action-hide') : t('action-details')}</button
+                >
               {/if}
             </div>
             {#if open[c.id]}<Diff text={c.diff} />{/if}
@@ -77,10 +86,15 @@
   {/if}
   {#snippet footer()}
     {#if job}
-      <button class="btn primary" onclick={onclose} disabled={!finished}>{t('action-close')}</button>
+      <button class="btn primary" onclick={onclose} disabled={!finished}>{t('action-close')}</button
+      >
     {:else}
       <button class="btn" onclick={onclose}>{t('action-cancel')}</button>
-      <button class="btn primary" onclick={apply} disabled={busy || !plan || plan.changes.length === 0}>{t('action-apply')}</button>
+      <button
+        class="btn primary"
+        onclick={apply}
+        disabled={busy || !plan || plan.changes.length === 0}>{t('action-apply')}</button
+      >
     {/if}
   {/snippet}
 </Dialog>

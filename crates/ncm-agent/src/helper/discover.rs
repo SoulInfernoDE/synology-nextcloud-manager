@@ -29,7 +29,11 @@ fn php_for(webroot: &str) -> Option<String> {
         .ok()?
         .filter_map(Result::ok)
         .filter_map(|e| e.file_name().to_str().map(str::to_string))
-        .filter_map(|n| n.strip_prefix("php").filter(|v| v.len() >= 2 && v.chars().all(|c| c.is_ascii_digit())).map(|v| format!("{}.{}", &v[..1], &v[1..])))
+        .filter_map(|n| {
+            n.strip_prefix("php")
+                .filter(|v| v.len() >= 2 && v.chars().all(|c| c.is_ascii_digit()))
+                .map(|v| format!("{}.{}", &v[..1], &v[1..]))
+        })
         .collect();
     versions.sort_by(|a, b| ncm_core::templates::version_cmp(b, a));
     for v in versions {
@@ -66,7 +70,12 @@ pub fn discover() -> Vec<Found> {
     // Web Station services first: they know the PHP profile.
     let profiles = webstation::php_profiles();
     for s in webstation::services() {
-        let hint = s.php_profile_uuid.as_ref().and_then(|u| profiles.iter().find(|p| p.get("uuid").and_then(Value::as_str) == Some(u))).and_then(|p| p.get("backend").and_then(Value::as_u64)).and_then(backend_version);
+        let hint = s
+            .php_profile_uuid
+            .as_ref()
+            .and_then(|u| profiles.iter().find(|p| p.get("uuid").and_then(Value::as_str) == Some(u)))
+            .and_then(|p| p.get("backend").and_then(Value::as_u64))
+            .and_then(backend_version);
         add_native(&s.root, format!("web-station:{}", s.id), hint, &mut found);
     }
     // The web share, two levels deep.
@@ -115,7 +124,12 @@ fn containers() -> Vec<Found> {
         let image = c.pointer("/Config/Image").and_then(Value::as_str).unwrap_or_default();
         let aio = image.contains("nextcloud/all-in-one") || image.contains("nextcloud-releases/all-in-one");
         let mounts = c.get("Mounts").and_then(Value::as_array).cloned().unwrap_or_default();
-        let html = mounts.iter().find(|m| m.get("Destination").and_then(Value::as_str) == Some("/var/www/html")).and_then(|m| m.get("Source")).and_then(Value::as_str).map(str::to_string);
+        let html = mounts
+            .iter()
+            .find(|m| m.get("Destination").and_then(Value::as_str) == Some("/var/www/html"))
+            .and_then(|m| m.get("Source"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
         let nextcloud_image = image.starts_with("nextcloud") || image.contains("/nextcloud") || image.contains("linuxserver/nextcloud");
         if !(aio && image.contains("mastercontainer") || name.contains("mastercontainer") || nextcloud_image && html.is_some()) {
             continue;

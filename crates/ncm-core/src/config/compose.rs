@@ -34,10 +34,7 @@ fn q(text: &str) -> String {
 
 /// The compose file of the database project of a native installation.
 pub fn native_services(p: &Profile) -> String {
-    let mut out = format!(
-        "# Written by Manager for Nextcloud. Changes here are overwritten.\nname: {}\nservices:\n",
-        project_name(p)
-    );
+    let mut out = format!("# Written by Manager for Nextcloud. Changes here are overwritten.\nname: {}\nservices:\n", project_name(p));
     if p.database.kind == DatabaseKind::MariadbContainer {
         out.push_str(&mariadb_service(p, true));
     }
@@ -50,11 +47,8 @@ pub fn native_services(p: &Profile) -> String {
 /// Project name from the folder, as Container Manager does.
 pub fn project_name(p: &Profile) -> String {
     let name = p.paths.project.rsplit('/').next().unwrap_or("nextcloud");
-    let clean: String = name
-        .to_ascii_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
-        .collect();
+    let clean: String =
+        name.to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
     if clean.is_empty() { "nextcloud".into() } else { clean }
 }
 
@@ -82,7 +76,9 @@ fn mariadb_service(p: &Profile, socket_only: bool) -> String {
         s.push_str("    network_mode: none\n");
         // `--connect` tests TCP and fails on purpose with skip_networking;
         // the InnoDB test runs over the socket.
-        s.push_str("    healthcheck:\n      test: [\"CMD\", \"healthcheck.sh\", \"--su-mysql\", \"--no-connect\", \"--innodb_initialized\"]\n");
+        s.push_str(
+            "    healthcheck:\n      test: [\"CMD\", \"healthcheck.sh\", \"--su-mysql\", \"--no-connect\", \"--innodb_initialized\"]\n",
+        );
     } else {
         s.push_str("    networks: [nextcloud]\n");
         s.push_str("    healthcheck:\n      test: [\"CMD\", \"healthcheck.sh\", \"--connect\", \"--innodb_initialized\"]\n");
@@ -120,10 +116,7 @@ fn redis_service(p: &Profile, socket_only: bool) -> String {
 
 /// The compose file of a Docker installation.
 pub fn docker_services(p: &Profile, http_port: u16) -> String {
-    let mut out = format!(
-        "# Written by Manager for Nextcloud. Changes here are overwritten.\nname: {}\nservices:\n",
-        project_name(p)
-    );
+    let mut out = format!("# Written by Manager for Nextcloud. Changes here are overwritten.\nname: {}\nservices:\n", project_name(p));
     out.push_str(&format!(
         "  app:\n    image: {}\n    container_name: {}-app\n    restart: unless-stopped\n    labels:\n      {LABEL}: \"app\"\n",
         q(&p.runtime.image),
@@ -131,15 +124,15 @@ pub fn docker_services(p: &Profile, http_port: u16) -> String {
     ));
     out.push_str(&format!("    ports:\n      - \"127.0.0.1:{http_port}:80\"\n"));
     out.push_str("    env_file: .env\n    environment:\n");
-    out.push_str(&format!("      MYSQL_HOST: mariadb\n      MYSQL_DATABASE: {}\n      MYSQL_USER: {}\n", q(&p.database.name), q(&p.database.user)));
+    out.push_str(&format!(
+        "      MYSQL_HOST: mariadb\n      MYSQL_DATABASE: {}\n      MYSQL_USER: {}\n",
+        q(&p.database.name),
+        q(&p.database.user)
+    ));
     if p.cache.kind != CacheKind::ApcuOnly {
         out.push_str("      REDIS_HOST: redis\n");
     }
-    let domains = if p.nextcloud.trusted_domains.is_empty() {
-        p.hostname.clone()
-    } else {
-        p.nextcloud.trusted_domains.join(" ")
-    };
+    let domains = if p.nextcloud.trusted_domains.is_empty() { p.hostname.clone() } else { p.nextcloud.trusted_domains.join(" ") };
     out.push_str(&format!("      NEXTCLOUD_TRUSTED_DOMAINS: {}\n", q(&domains)));
     out.push_str(&format!("      TRUSTED_PROXIES: {}\n", q(DOCKER_GATEWAY)));
     out.push_str("      OVERWRITEPROTOCOL: https\n");
@@ -221,7 +214,10 @@ mod tests {
         let mut docker = Profile::default();
         docker.runtime.kind = RuntimeKind::Docker;
         docker.paths.data = "/volume1/nc data/with \"quote\"".into();
-        for (text, services) in [(native_services(&Profile::default()), vec!["mariadb", "redis"]), (docker_services(&docker, 8080), vec!["app", "mariadb", "redis"])] {
+        for (text, services) in [
+            (native_services(&Profile::default()), vec!["mariadb", "redis"]),
+            (docker_services(&docker, 8080), vec!["app", "mariadb", "redis"]),
+        ] {
             let docs = yaml_rust2::YamlLoader::load_from_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
             let doc = &docs[0];
             for s in services {

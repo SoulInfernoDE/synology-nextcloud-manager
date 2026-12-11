@@ -32,6 +32,8 @@ export interface Connection {
 export const saved = () => invoke<Connection | null>('saved_connection');
 export const connectAccount = (url: string, user: string, password: string, otp: string | null) =>
   invoke<Connection>('connect_account', { url, user, password, otp });
-export const connectPairing = (payload: string, name: string) => invoke<Connection>('connect_pairing', { payload, name });
+export const connectPairing = (payload: string, name: string) =>
+  invoke<Connection>('connect_pairing', { payload, name });
 export const disconnect = () => invoke<void>('disconnect');
-export const trustCertificate = (url: string, fingerprint: string) => invoke<void>('trust_certificate', { url, fingerprint });
+export const trustCertificate = (url: string, fingerprint: string) =>
+  invoke<void>('trust_certificate', { url, fingerprint });

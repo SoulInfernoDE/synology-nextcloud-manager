@@ -27,10 +27,14 @@ pub fn compose(project: &str, action: ComposeAction) -> Result<String, String> {
     let file = format!("{real_s}/compose.yaml");
     let mut args = vec!["compose".to_string(), "-f".into(), file, "--project-directory".into(), real_s.clone()];
     match action {
-        ComposeAction::Up => args.extend(["up".into(), "-d".into(), "--quiet-pull".into(), "--wait".into(), "--wait-timeout".into(), "300".into()]),
+        ComposeAction::Up => {
+            args.extend(["up".into(), "-d".into(), "--quiet-pull".into(), "--wait".into(), "--wait-timeout".into(), "300".into()])
+        }
         ComposeAction::Down => args.push("down".into()),
         ComposeAction::Pull => args.push("pull".into()),
-        ComposeAction::Restart => args.extend(["up".into(), "-d".into(), "--force-recreate".into(), "--wait".into(), "--wait-timeout".into(), "300".into()]),
+        ComposeAction::Restart => {
+            args.extend(["up".into(), "-d".into(), "--force-recreate".into(), "--wait".into(), "--wait-timeout".into(), "300".into()])
+        }
     }
     let out = Run::new(DOCKER, args).cwd(&real_s).timeout(900).run();
     if out.ok() {
@@ -77,20 +81,32 @@ pub fn logs(i: &InstanceRef) -> Result<Value, String> {
     let mut groups = HashMap::new();
     let mut nc_log: Option<PathBuf> = None;
     if i.kind == InstanceKind::Native {
-        let probe = observe::php_code(i, "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode(['f'=>$CONFIG['logfile']??(($CONFIG['datadirectory']??'').'/nextcloud.log')]);", 30);
-        nc_log = probe.stdout.split_once("@@NCM@@").and_then(|(_, j)| serde_json::from_str::<Value>(j.trim()).ok()).and_then(|v| v.get("f").and_then(Value::as_str).map(PathBuf::from));
+        let probe = observe::php_code(
+            i,
+            "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode(['f'=>$CONFIG['logfile']??(($CONFIG['datadirectory']??'').'/nextcloud.log')]);",
+            30,
+        );
+        nc_log = probe
+            .stdout
+            .split_once("@@NCM@@")
+            .and_then(|(_, j)| serde_json::from_str::<Value>(j.trim()).ok())
+            .and_then(|v| v.get("f").and_then(Value::as_str).map(PathBuf::from));
     }
     if let Some(path) = nc_log.filter(|p| p.is_file()) {
         let lines = tail_lines(&path, 4 << 20);
         summarize(Source::Nextcloud, &lines.iter().map(String::as_str).collect::<Vec<_>>(), &mut groups);
     } else if i.kind == InstanceKind::Docker {
-        let out = Run::new(DOCKER, ["exec", "-u", "www-data", &i.container, "sh", "-c", "tail -n 5000 /var/www/html/data/nextcloud.log 2>/dev/null"]).timeout(60).run();
+        let out = Run::new(
+            DOCKER,
+            ["exec", "-u", "www-data", &i.container, "sh", "-c", "tail -n 5000 /var/www/html/data/nextcloud.log 2>/dev/null"],
+        )
+        .timeout(60)
+        .run();
         summarize(Source::Nextcloud, &out.stdout.lines().collect::<Vec<_>>(), &mut groups);
     }
-    for (path, source) in [
-        ("/var/packages/WebStation/var/log/apache24_error_log", Source::Apache),
-        ("/var/log/nginx/error.log", Source::Nginx),
-    ] {
+    for (path, source) in
+        [("/var/packages/WebStation/var/log/apache24_error_log", Source::Apache), ("/var/log/nginx/error.log", Source::Nginx)]
+    {
         let lines = tail_lines(Path::new(path), 2 << 20);
         summarize(source, &lines.iter().map(String::as_str).collect::<Vec<_>>(), &mut groups);
     }
@@ -105,7 +121,12 @@ pub fn logs(i: &InstanceRef) -> Result<Value, String> {
 /// Status code of `https://<fqdn><path>` on this NAS.
 pub fn probe(fqdn: &str, path: &str) -> Result<Value, String> {
     let url = format!("https://{fqdn}{path}");
-    let out = Run::new("/usr/bin/curl", ["-k", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "20", "--resolve", &format!("{fqdn}:443:127.0.0.1"), &url]).timeout(30).run();
+    let out = Run::new(
+        "/usr/bin/curl",
+        ["-k", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "20", "--resolve", &format!("{fqdn}:443:127.0.0.1"), &url],
+    )
+    .timeout(30)
+    .run();
     let code: u16 = out.stdout.trim().parse().map_err(|_| "probe-failed".to_string())?;
     Ok(json!({ "status": code }))
 }
@@ -118,11 +139,22 @@ pub fn updater(i: &InstanceRef) -> Result<String, String> {
     let (uid, gid) = observe::owner(&i.path).ok_or("owner")?;
     let bin = ncm_core::config::php::php_binary(&i.php);
     let phar = format!("{}/updater/updater.phar", i.path);
-    let out = Run::new(&bin, ["-d".to_string(), "memory_limit=1G".into(), "-d".into(), "apc.enable_cli=1".into(), phar, "--no-interaction".into(), "--no-backup".into()])
-        .cwd(&i.path)
-        .user(uid, gid)
-        .timeout(3600)
-        .run();
+    let out = Run::new(
+        &bin,
+        [
+            "-d".to_string(),
+            "memory_limit=1G".into(),
+            "-d".into(),
+            "apc.enable_cli=1".into(),
+            phar,
+            "--no-interaction".into(),
+            "--no-backup".into(),
+        ],
+    )
+    .cwd(&i.path)
+    .user(uid, gid)
+    .timeout(3600)
+    .run();
     let text = ncm_core::secrets::mask_and_shorten(&out.text(), 4000);
     if out.ok() { Ok(text) } else { Err(format!("updater-failed: {text}")) }
 }
@@ -149,13 +181,26 @@ pub fn dump_database(i: &InstanceRef, target_dir: &str) -> Result<Value, String>
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
     let mut cmd = match kind.as_str() {
         "mysql" if i.kind == InstanceKind::Native => {
-            let (socket, tcp) = if host.contains(":/") { (host.split_once(':').map(|x| x.1.to_string()), None) } else { (None, Some(host.clone())) };
+            let (socket, tcp) =
+                if host.contains(":/") { (host.split_once(':').map(|x| x.1.to_string()), None) } else { (None, Some(host.clone())) };
             // A dump tool that matches: inside the database container, else MariaDB 10's.
             let container = socket.as_deref().and_then(container_for_socket);
             match container {
                 Some(c) => {
                     let mut cmd = Command::new(DOCKER);
-                    cmd.args(["exec", "-e", "MYSQL_PWD", &c, "mariadb-dump", "--single-transaction", "--routines", "--default-character-set=utf8mb4", "-u", &user, &name]);
+                    cmd.args([
+                        "exec",
+                        "-e",
+                        "MYSQL_PWD",
+                        &c,
+                        "mariadb-dump",
+                        "--single-transaction",
+                        "--routines",
+                        "--default-character-set=utf8mb4",
+                        "-u",
+                        &user,
+                        &name,
+                    ]);
                     cmd
                 }
                 None => {
@@ -212,12 +257,24 @@ fn container_for_socket(socket: &str) -> Option<String> {
 
 /// A container of the same compose project with one of the service names.
 fn sibling_container(container: &str, services: &[&str]) -> Option<String> {
-    let out = Run::new(DOCKER, ["inspect", "--format", "{{index .Config.Labels \"com.docker.compose.project\"}}", container]).timeout(20).run();
+    let out =
+        Run::new(DOCKER, ["inspect", "--format", "{{index .Config.Labels \"com.docker.compose.project\"}}", container]).timeout(20).run();
     let project = out.stdout.trim().to_string();
     if project.is_empty() {
         return None;
     }
-    let ps = Run::new(DOCKER, ["ps", "--filter", &format!("label=com.docker.compose.project={project}"), "--format", "{{.Names}} {{.Label \"com.docker.compose.service\"}}"]).timeout(20).run();
+    let ps = Run::new(
+        DOCKER,
+        [
+            "ps",
+            "--filter",
+            &format!("label=com.docker.compose.project={project}"),
+            "--format",
+            "{{.Names}} {{.Label \"com.docker.compose.service\"}}",
+        ],
+    )
+    .timeout(20)
+    .run();
     ps.stdout.lines().find_map(|l| {
         let (name, service) = l.split_once(' ')?;
         services.contains(&service.trim()).then(|| name.to_string())
@@ -279,13 +336,16 @@ pub fn fetch_nextcloud(webroot: &str, major: Option<u32>) -> Result<Value, Strin
         let _ = std::fs::remove_dir_all(w);
     };
     for (url, file) in [(format!("{base}/{name}"), &archive), (format!("{base}/{name}.sha256"), &sum_file)] {
-        let out = Run::new("/usr/bin/curl", ["-fsSL", "--proto", "=https", "--max-time", "1800", "-o", &file.to_string_lossy(), &url]).timeout(1900).run();
+        let out = Run::new("/usr/bin/curl", ["-fsSL", "--proto", "=https", "--max-time", "1800", "-o", &file.to_string_lossy(), &url])
+            .timeout(1900)
+            .run();
         if !out.ok() {
             cleanup(&work);
             return Err(format!("download-failed: {}", out.text()));
         }
     }
-    let expected = std::fs::read_to_string(&sum_file).unwrap_or_default().split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
+    let expected =
+        std::fs::read_to_string(&sum_file).unwrap_or_default().split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
     let actual = super::hash_file(&archive).unwrap_or_default();
     if expected.len() != 64 || expected != actual {
         cleanup(&work);
@@ -320,15 +380,41 @@ pub fn set_user_password(i: &InstanceRef, user: &str, password: &str) -> Result<
         InstanceKind::Native => {
             let (uid, gid) = observe::owner(&i.path).ok_or("owner")?;
             let bin = ncm_core::config::php::php_binary(&i.php);
-            let mut run = Run::new(&bin, [format!("{}/occ", i.path), "--no-interaction".into(), "user:resetpassword".into(), "--password-from-env".into(), user.to_string()])
-                .cwd(&i.path)
-                .user(uid, gid)
-                .timeout(120);
+            let mut run = Run::new(
+                &bin,
+                [
+                    format!("{}/occ", i.path),
+                    "--no-interaction".into(),
+                    "user:resetpassword".into(),
+                    "--password-from-env".into(),
+                    user.to_string(),
+                ],
+            )
+            .cwd(&i.path)
+            .user(uid, gid)
+            .timeout(120);
             run.env.push(("OC_PASS".into(), password.into()));
             run.run()
         }
         _ => {
-            let mut run = Run::new(DOCKER, ["exec", "-e", "OC_PASS", "-u", "www-data", &i.container, "php", "occ", "--no-interaction", "user:resetpassword", "--password-from-env", user]).timeout(120);
+            let mut run = Run::new(
+                DOCKER,
+                [
+                    "exec",
+                    "-e",
+                    "OC_PASS",
+                    "-u",
+                    "www-data",
+                    &i.container,
+                    "php",
+                    "occ",
+                    "--no-interaction",
+                    "user:resetpassword",
+                    "--password-from-env",
+                    user,
+                ],
+            )
+            .timeout(120);
             run.env.push(("OC_PASS".into(), password.into()));
             run.run()
         }

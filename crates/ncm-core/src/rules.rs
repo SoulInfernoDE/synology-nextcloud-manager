@@ -4,10 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use ncm_api::{
-    CacheKind, DatabaseKind, Finding, Group, Observed, Profile, RuntimeKind, Severity, SystemFacts,
-    WebServer,
-};
+use ncm_api::{CacheKind, DatabaseKind, Finding, Group, Observed, Profile, RuntimeKind, Severity, SystemFacts, WebServer};
 
 use crate::config::{nextcloud, php};
 use crate::units::parse_size;
@@ -142,7 +139,15 @@ fn performance(c: &mut Ctx<'_>) {
     let g = Group::Performance;
     match c.sys("memcache.local") {
         Some(v) if v.contains("APCu") || v.contains("Redis") => c.ok("perf.memcache_local", g),
-        current => c.add("perf.memcache_local", g, Severity::Warning, current, Some("\\OC\\Memcache\\APCu".into()), Some(Fix::NextcloudConfig), &[]),
+        current => c.add(
+            "perf.memcache_local",
+            g,
+            Severity::Warning,
+            current,
+            Some("\\OC\\Memcache\\APCu".into()),
+            Some(Fix::NextcloudConfig),
+            &[],
+        ),
     }
     if c.p.cache.kind != CacheKind::ApcuOnly {
         let locking = c.sys("memcache.locking");
@@ -150,7 +155,15 @@ fn performance(c: &mut Ctx<'_>) {
         if locking.as_deref().is_some_and(|v| v.contains("Redis")) && distributed.as_deref().is_some_and(|v| v.contains("Redis")) {
             c.ok("perf.memcache_redis", g);
         } else {
-            c.add("perf.memcache_redis", g, Severity::Warning, locking, Some("\\OC\\Memcache\\Redis".into()), Some(Fix::NextcloudConfig), &[]);
+            c.add(
+                "perf.memcache_redis",
+                g,
+                Severity::Warning,
+                locking,
+                Some("\\OC\\Memcache\\Redis".into()),
+                Some(Fix::NextcloudConfig),
+                &[],
+            );
         }
     }
     if !c.native() {
@@ -178,16 +191,40 @@ fn performance(c: &mut Ctx<'_>) {
     if let Some(v) = c.fpm("opcache.memory_consumption") {
         let current: u32 = v.parse().unwrap_or(0);
         if current < 128 {
-            c.add("perf.opcache_memory", g, Severity::Warning, Some(v.into()), Some(c.p.php.opcache_memory_mb.to_string()), Some(Fix::PhpProfile), &[]);
+            c.add(
+                "perf.opcache_memory",
+                g,
+                Severity::Warning,
+                Some(v.into()),
+                Some(c.p.php.opcache_memory_mb.to_string()),
+                Some(Fix::PhpProfile),
+                &[],
+            );
         } else if current < c.p.php.opcache_memory_mb {
-            c.add("perf.opcache_memory", g, Severity::Info, Some(v.into()), Some(c.p.php.opcache_memory_mb.to_string()), Some(Fix::PhpProfile), &[]);
+            c.add(
+                "perf.opcache_memory",
+                g,
+                Severity::Info,
+                Some(v.into()),
+                Some(c.p.php.opcache_memory_mb.to_string()),
+                Some(Fix::PhpProfile),
+                &[],
+            );
         } else {
             c.ok("perf.opcache_memory", g);
         }
     }
     if let Some(v) = c.fpm("opcache.interned_strings_buffer") {
         if v.parse::<u32>().unwrap_or(0) < 16 {
-            c.add("perf.opcache_interned", g, Severity::Warning, Some(v.into()), Some(c.p.php.opcache_interned_strings_mb.to_string()), Some(Fix::PhpProfile), &[]);
+            c.add(
+                "perf.opcache_interned",
+                g,
+                Severity::Warning,
+                Some(v.into()),
+                Some(c.p.php.opcache_interned_strings_mb.to_string()),
+                Some(Fix::PhpProfile),
+                &[],
+            );
         } else {
             c.ok("perf.opcache_interned", g);
         }
@@ -204,7 +241,15 @@ fn performance(c: &mut Ctx<'_>) {
                 &[],
             );
         } else if fpm.max_children != c.p.php.fpm.max_children {
-            c.add("perf.fpm_workers", g, Severity::Info, Some(fpm.max_children.to_string()), Some(c.p.php.fpm.max_children.to_string()), Some(Fix::PhpProfile), &[]);
+            c.add(
+                "perf.fpm_workers",
+                g,
+                Severity::Info,
+                Some(fpm.max_children.to_string()),
+                Some(c.p.php.fpm.max_children.to_string()),
+                Some(Fix::PhpProfile),
+                &[],
+            );
         } else {
             c.ok("perf.fpm_workers", g);
         }
@@ -213,7 +258,15 @@ fn performance(c: &mut Ctx<'_>) {
         if c.o.apache_user_conf_managed {
             c.ok("perf.apache_workers", g);
         } else {
-            c.add("perf.apache_workers", g, Severity::Info, Some("150 → 128".into()), Some(c.p.web.max_request_workers.to_string()), Some(Fix::ApacheConf), &[]);
+            c.add(
+                "perf.apache_workers",
+                g,
+                Severity::Info,
+                Some("150 → 128".into()),
+                Some(c.p.web.max_request_workers.to_string()),
+                Some(Fix::ApacheConf),
+                &[],
+            );
         }
     }
     // Command line
@@ -256,19 +309,52 @@ fn performance(c: &mut Ctx<'_>) {
     }
     if let Some(rt) = &c.o.runtime {
         if rt.opcache_used_percent.is_some_and(|u| u > 90.0) || rt.opcache_oom_restarts.is_some_and(|n| n > 0) {
-            c.add("perf.opcache_full", g, Severity::Warning, rt.opcache_used_percent.map(|u| format!("{u:.0} %")), None, Some(Fix::PhpProfile), &[]);
+            c.add(
+                "perf.opcache_full",
+                g,
+                Severity::Warning,
+                rt.opcache_used_percent.map(|u| format!("{u:.0} %")),
+                None,
+                Some(Fix::PhpProfile),
+                &[],
+            );
         }
         if rt.interned_used_percent.is_some_and(|u| u > 90.0) {
-            c.add("perf.interned_full", g, Severity::Warning, rt.interned_used_percent.map(|u| format!("{u:.0} %")), None, Some(Fix::PhpProfile), &[]);
+            c.add(
+                "perf.interned_full",
+                g,
+                Severity::Warning,
+                rt.interned_used_percent.map(|u| format!("{u:.0} %")),
+                None,
+                Some(Fix::PhpProfile),
+                &[],
+            );
         }
         if rt.apcu_used_percent.is_some_and(|u| u > 90.0) {
-            c.add("perf.apcu_full", g, Severity::Warning, rt.apcu_used_percent.map(|u| format!("{u:.0} %")), None, Some(Fix::PhpProfile), &[]);
+            c.add(
+                "perf.apcu_full",
+                g,
+                Severity::Warning,
+                rt.apcu_used_percent.map(|u| format!("{u:.0} %")),
+                None,
+                Some(Fix::PhpProfile),
+                &[],
+            );
         }
     }
     if let Some(r) = &c.o.redis
-        && (r.maxmemory == Some(0) || r.policy.as_deref() == Some("noeviction")) {
-            c.add("perf.redis_memory", g, Severity::Info, r.policy.clone(), Some(c.p.cache.maxmemory_policy.clone()), Some(Fix::RedisConfig), &[]);
-        }
+        && (r.maxmemory == Some(0) || r.policy.as_deref() == Some("noeviction"))
+    {
+        c.add(
+            "perf.redis_memory",
+            g,
+            Severity::Info,
+            r.policy.clone(),
+            Some(c.p.cache.maxmemory_policy.clone()),
+            Some(Fix::RedisConfig),
+            &[],
+        );
+    }
 }
 
 fn database(c: &mut Ctx<'_>) {
@@ -276,7 +362,15 @@ fn database(c: &mut Ctx<'_>) {
     if c.o.db_missing.is_empty() {
         c.ok("db.missing_indices", g);
     } else {
-        c.add("db.missing_indices", g, Severity::Warning, Some(c.o.db_missing.len().to_string()), Some("0".into()), Some(Fix::DbIndices), &[("count", c.o.db_missing.len().to_string())]);
+        c.add(
+            "db.missing_indices",
+            g,
+            Severity::Warning,
+            Some(c.o.db_missing.len().to_string()),
+            Some("0".into()),
+            Some(Fix::DbIndices),
+            &[("count", c.o.db_missing.len().to_string())],
+        );
     }
     let Some(db) = &c.o.database else { return };
     let managed = matches!(c.p.database.kind, DatabaseKind::MariadbContainer | DatabaseKind::Mariadb10Package);
@@ -284,23 +378,48 @@ fn database(c: &mut Ctx<'_>) {
         if v == "READ-COMMITTED" {
             c.ok("db.transaction_isolation", g);
         } else {
-            c.add("db.transaction_isolation", g, Severity::Warning, Some(v.clone()), Some("READ-COMMITTED".into()), managed.then_some(Fix::DbConfig), &[]);
+            c.add(
+                "db.transaction_isolation",
+                g,
+                Severity::Warning,
+                Some(v.clone()),
+                Some("READ-COMMITTED".into()),
+                managed.then_some(Fix::DbConfig),
+                &[],
+            );
         }
     }
     if let Some(v) = db.variables.get("innodb_buffer_pool_size").and_then(|v| v.parse::<u64>().ok()) {
         let wanted = parse_size(&c.p.database.buffer_pool_size).unwrap_or(256 * MB);
         if v < 256 * MB {
-            c.add("db.buffer_pool", g, Severity::Warning, Some(crate::units::format_size(v)), Some(c.p.database.buffer_pool_size.clone()), managed.then_some(Fix::DbConfig), &[]);
+            c.add(
+                "db.buffer_pool",
+                g,
+                Severity::Warning,
+                Some(crate::units::format_size(v)),
+                Some(c.p.database.buffer_pool_size.clone()),
+                managed.then_some(Fix::DbConfig),
+                &[],
+            );
         } else if v < wanted {
-            c.add("db.buffer_pool", g, Severity::Info, Some(crate::units::format_size(v)), Some(c.p.database.buffer_pool_size.clone()), managed.then_some(Fix::DbConfig), &[]);
+            c.add(
+                "db.buffer_pool",
+                g,
+                Severity::Info,
+                Some(crate::units::format_size(v)),
+                Some(c.p.database.buffer_pool_size.clone()),
+                managed.then_some(Fix::DbConfig),
+                &[],
+            );
         } else {
             c.ok("db.buffer_pool", g);
         }
     }
     if let Some(v) = db.variables.get("character_set_server")
-        && !v.starts_with("utf8mb4") {
-            c.add("db.charset", g, Severity::Warning, Some(v.clone()), Some("utf8mb4".into()), managed.then_some(Fix::DbConfig), &[]);
-        }
+        && !v.starts_with("utf8mb4")
+    {
+        c.add("db.charset", g, Severity::Warning, Some(v.clone()), Some("utf8mb4".into()), managed.then_some(Fix::DbConfig), &[]);
+    }
     if db.variables.get("log_bin").is_some_and(|v| v == "ON")
         && db.variables.get("binlog_expire_logs_seconds").is_some_and(|v| v == "0")
         && db.variables.get("expire_logs_days").is_none_or(|v| v == "0" || v == "0.000000")
@@ -313,9 +432,10 @@ fn database(c: &mut Ctx<'_>) {
         c.add("db.slow_log_noise", g, Severity::Info, None, None, managed.then_some(Fix::DbConfig), &[]);
     }
     if let Some(version) = &db.version
-        && let Some(problem) = crate::versions::database_support(&db.kind, version, c.o.nextcloud_version.as_deref()) {
-            c.add("db.version", g, problem.1, Some(version.clone()), Some(problem.0.clone()), None, &[("minimum", problem.0)]);
-        }
+        && let Some(problem) = crate::versions::database_support(&db.kind, version, c.o.nextcloud_version.as_deref())
+    {
+        c.add("db.version", g, problem.1, Some(version.clone()), Some(problem.0.clone()), None, &[("minimum", problem.0)]);
+    }
     if c.p.database.kind == DatabaseKind::Mariadb10Package {
         c.add("db.mariadb10_package", g, Severity::Info, db.version.clone(), None, None, &[]);
     }
@@ -327,33 +447,83 @@ fn security(c: &mut Ctx<'_>) {
         Some(v) if v == "https" => c.ok("sec.https", g),
         current => c.add("sec.https", g, Severity::Warning, current, Some("https".into()), Some(Fix::NextcloudConfig), &[]),
     }
-    let domains: Vec<String> = c.o.system_config.get("trusted_domains").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let domains: Vec<String> =
+        c.o.system_config
+            .get("trusted_domains")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
     if !c.p.hostname.is_empty() && !domains.contains(&c.p.hostname) {
-        c.add("sec.trusted_domains", g, Severity::Warning, Some(domains.join(", ")), Some(c.p.hostname.clone()), Some(Fix::NextcloudConfig), &[]);
+        c.add(
+            "sec.trusted_domains",
+            g,
+            Severity::Warning,
+            Some(domains.join(", ")),
+            Some(c.p.hostname.clone()),
+            Some(Fix::NextcloudConfig),
+            &[],
+        );
     } else if !domains.is_empty() {
         c.ok("sec.trusted_domains", g);
     }
-    let proxies: Vec<String> = c.o.system_config.get("trusted_proxies").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let proxies: Vec<String> =
+        c.o.system_config
+            .get("trusted_proxies")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
     let wide: Vec<&String> = proxies.iter().filter(|p| p.contains("/0") || p.ends_with("/8") || p.ends_with("/16")).collect();
     if !wide.is_empty() {
-        c.add("sec.trusted_proxies", g, Severity::Warning, Some(proxies.join(", ")), Some(c.p.nextcloud.trusted_proxies.join(", ")), Some(Fix::NextcloudConfig), &[]);
+        c.add(
+            "sec.trusted_proxies",
+            g,
+            Severity::Warning,
+            Some(proxies.join(", ")),
+            Some(c.p.nextcloud.trusted_proxies.join(", ")),
+            Some(Fix::NextcloudConfig),
+            &[],
+        );
     }
     if let Some(portal) = &c.o.portal {
         if portal.https && portal.hsts {
             c.ok("sec.hsts", g);
         } else {
-            c.add("sec.hsts", g, Severity::Warning, Some(format!("https={} hsts={}", portal.https, portal.hsts)), Some("https, hsts".into()), Some(Fix::WebService), &[]);
+            c.add(
+                "sec.hsts",
+                g,
+                Severity::Warning,
+                Some(format!("https={} hsts={}", portal.https, portal.hsts)),
+                Some("https, hsts".into()),
+                Some(Fix::WebService),
+                &[],
+            );
         }
     }
     if let Some(perm) = &c.o.permissions {
         let config_open = perm.config_mode.chars().last().is_some_and(|ch| ch != '0');
         if config_open {
-            c.add("sec.config_readable", g, Severity::Critical, Some(perm.config_mode.clone()), Some("640".into()), Some(Fix::Permissions), &[]);
+            c.add(
+                "sec.config_readable",
+                g,
+                Severity::Critical,
+                Some(perm.config_mode.clone()),
+                Some("640".into()),
+                Some(Fix::Permissions),
+                &[],
+            );
         }
         if perm.hardened {
             c.ok("sec.permissions", g);
         } else {
-            c.add("sec.permissions", g, Severity::Info, Some(format!("{} {}", perm.webroot_owner, perm.webroot_mode)), Some("root:http 750".into()), Some(Fix::Permissions), &[("count", perm.world_readable.to_string())]);
+            c.add(
+                "sec.permissions",
+                g,
+                Severity::Info,
+                Some(format!("{} {}", perm.webroot_owner, perm.webroot_mode)),
+                Some("root:http 750".into()),
+                Some(Fix::Permissions),
+                &[("count", perm.world_readable.to_string())],
+            );
         }
     }
     if c.native() {
@@ -362,7 +532,15 @@ fn security(c: &mut Ctx<'_>) {
             if bad.is_empty() {
                 c.ok("sec.open_basedir_typo", g);
             } else {
-                c.add("sec.open_basedir_typo", g, Severity::Critical, Some(bad.join(", ")), None, Some(Fix::PhpProfile), &[("parts", bad.join(", "))]);
+                c.add(
+                    "sec.open_basedir_typo",
+                    g,
+                    Severity::Critical,
+                    Some(bad.join(", ")),
+                    None,
+                    Some(Fix::PhpProfile),
+                    &[("parts", bad.join(", "))],
+                );
             }
             if let Some(data) = &c.o.datadirectory {
                 let covered = ob.split(':').any(|part| !part.is_empty() && is_inside(data, part));
@@ -400,12 +578,29 @@ fn security(c: &mut Ctx<'_>) {
         c.add("sec.user_enumeration", g, Severity::Info, Some("yes".into()), Some("no".into()), Some(Fix::NextcloudConfig), &[]);
     }
     if let Some(quota) = c.o.app_config.get("files.default_quota")
-        && !crate::units::valid_quota(quota) {
-            c.add("sec.quota_format", g, Severity::Warning, Some(quota.clone()), Some(c.p.nextcloud.sharing.default_quota.clone()), Some(Fix::NextcloudConfig), &[]);
-        }
+        && !crate::units::valid_quota(quota)
+    {
+        c.add(
+            "sec.quota_format",
+            g,
+            Severity::Warning,
+            Some(quota.clone()),
+            Some(c.p.nextcloud.sharing.default_quota.clone()),
+            Some(Fix::NextcloudConfig),
+            &[],
+        );
+    }
     for check in &c.o.setup_checks {
         if check.severity == "error" {
-            c.add("sec.setup_check", g, Severity::Warning, Some(check.name.clone()), None, None, &[("name", check.name.clone()), ("category", check.category.clone())]);
+            c.add(
+                "sec.setup_check",
+                g,
+                Severity::Warning,
+                Some(check.name.clone()),
+                None,
+                None,
+                &[("name", check.name.clone()), ("category", check.category.clone())],
+            );
         }
     }
 }
@@ -413,20 +608,54 @@ fn security(c: &mut Ctx<'_>) {
 fn logs(c: &mut Ctx<'_>) {
     let g = Group::Logs;
     match c.sys("loglevel").and_then(|v| v.parse::<u32>().ok()) {
-        Some(level) if level < 2 => c.add("logs.loglevel", g, Severity::Warning, Some(level.to_string()), Some("2".into()), Some(Fix::NextcloudConfig), &[]),
+        Some(level) if level < 2 => {
+            c.add("logs.loglevel", g, Severity::Warning, Some(level.to_string()), Some("2".into()), Some(Fix::NextcloudConfig), &[])
+        }
         _ => c.ok("logs.loglevel", g),
     }
     if c.sys("log_rotate_size").is_some_and(|v| v == "0") {
-        c.add("logs.rotation", g, Severity::Warning, Some("0".into()), Some(c.p.nextcloud.log_rotate_size.to_string()), Some(Fix::NextcloudConfig), &[]);
+        c.add(
+            "logs.rotation",
+            g,
+            Severity::Warning,
+            Some("0".into()),
+            Some(c.p.nextcloud.log_rotate_size.to_string()),
+            Some(Fix::NextcloudConfig),
+            &[],
+        );
     }
     let Some(summary) = &c.o.log else { return };
     for group in &summary.groups {
         if group.harmless {
-            c.add("logs.harmless", g, Severity::Info, Some(group.count.to_string()), None, if group.kind == "favicon-missing" { Some(Fix::ApacheConf) } else { None }, &[("source", group.source.clone()), ("kind", group.kind.clone()), ("sample", group.sample.clone())]);
+            c.add(
+                "logs.harmless",
+                g,
+                Severity::Info,
+                Some(group.count.to_string()),
+                None,
+                if group.kind == "favicon-missing" { Some(Fix::ApacheConf) } else { None },
+                &[("source", group.source.clone()), ("kind", group.kind.clone()), ("sample", group.sample.clone())],
+            );
         } else if group.kind == "fpm-socket-missing" {
-            c.add("logs.fpm_socket", g, Severity::Warning, Some(group.count.to_string()), None, None, &[("count", group.count.to_string())]);
+            c.add(
+                "logs.fpm_socket",
+                g,
+                Severity::Warning,
+                Some(group.count.to_string()),
+                None,
+                None,
+                &[("count", group.count.to_string())],
+            );
         } else if matches!(group.level.as_str(), "error" | "fatal" | "critical" | "3" | "4") && group.count >= 3 {
-            c.add("logs.errors", g, Severity::Info, Some(group.count.to_string()), None, None, &[("source", group.source.clone()), ("sample", group.sample.clone()), ("count", group.count.to_string())]);
+            c.add(
+                "logs.errors",
+                g,
+                Severity::Info,
+                Some(group.count.to_string()),
+                None,
+                None,
+                &[("source", group.source.clone()), ("sample", group.sample.clone()), ("count", group.count.to_string())],
+            );
         }
     }
 }
@@ -442,16 +671,27 @@ fn after_update(c: &mut Ctx<'_>) {
     if c.native() {
         let uses_redis_ext = c.o.php_extensions_fpm.iter().any(|e| e == "redis") || c.p.cache.kind != CacheKind::ApcuOnly;
         match c.o.redis_in_extension_list {
-            Some(false) if uses_redis_ext => c.add("upd.redis_extension_list", g, Severity::Warning, None, None, Some(Fix::PhpProfile), &[]),
+            Some(false) if uses_redis_ext => {
+                c.add("upd.redis_extension_list", g, Severity::Warning, None, None, Some(Fix::PhpProfile), &[])
+            }
             Some(_) => c.ok("upd.redis_extension_list", g),
             None => {}
         }
         if !c.p.kernel.values.is_empty() {
-            let missing: Vec<String> = c.p.kernel.values.iter().filter(|(k, v)| c.o.sysctl.get(*k) != Some(v)).map(|(k, _)| k.clone()).collect();
+            let missing: Vec<String> =
+                c.p.kernel.values.iter().filter(|(k, v)| c.o.sysctl.get(*k) != Some(v)).map(|(k, _)| k.clone()).collect();
             if missing.is_empty() && c.o.sysctl_managed {
                 c.ok("upd.sysctl", g);
             } else if !missing.is_empty() {
-                c.add("upd.sysctl", g, Severity::Warning, Some(missing.join(", ")), None, Some(Fix::Sysctl), &[("keys", missing.join(", "))]);
+                c.add(
+                    "upd.sysctl",
+                    g,
+                    Severity::Warning,
+                    Some(missing.join(", ")),
+                    None,
+                    Some(Fix::Sysctl),
+                    &[("keys", missing.join(", "))],
+                );
             }
         }
         if c.p.runtime.web_server == WebServer::Apache && !c.o.apache_user_conf_managed {
@@ -461,7 +701,9 @@ fn after_update(c: &mut Ctx<'_>) {
     let expected_command = crate::config::cron::command(c.p, "");
     match &c.o.cron_task {
         None => c.add("upd.cron_task", g, Severity::Critical, None, None, Some(Fix::CronTask), &[]),
-        Some(task) if !task.enabled => c.add("upd.cron_task", g, Severity::Critical, Some("disabled".into()), None, Some(Fix::CronTask), &[]),
+        Some(task) if !task.enabled => {
+            c.add("upd.cron_task", g, Severity::Critical, Some("disabled".into()), None, Some(Fix::CronTask), &[])
+        }
         Some(task) if c.native() && !task.command.contains(&php::php_binary(&c.p.runtime.php_version)) => {
             c.add("upd.cron_php", g, Severity::Warning, Some(task.command.clone()), Some(expected_command), Some(Fix::CronTask), &[]);
         }
@@ -472,21 +714,53 @@ fn after_update(c: &mut Ctx<'_>) {
     }
     match c.o.background_mode.as_deref() {
         Some("cron") => c.ok("upd.background_mode", g),
-        current => c.add("upd.background_mode", g, Severity::Warning, current.map(str::to_string), Some("cron".into()), Some(Fix::NextcloudConfig), &[]),
+        current => c.add(
+            "upd.background_mode",
+            g,
+            Severity::Warning,
+            current.map(str::to_string),
+            Some("cron".into()),
+            Some(Fix::NextcloudConfig),
+            &[],
+        ),
     }
     if let (Some(last), true) = (c.o.last_cron, c.o.cron_task.is_some()) {
         let now = crate::now();
         if now > last + 15 * 60 {
-            c.add("upd.cron_stale", g, Severity::Warning, Some(last.to_string()), None, None, &[("minutes", ((now - last) / 60).to_string())]);
+            c.add(
+                "upd.cron_stale",
+                g,
+                Severity::Warning,
+                Some(last.to_string()),
+                None,
+                None,
+                &[("minutes", ((now - last) / 60).to_string())],
+            );
         }
     }
     if c.o.eadir_in_webroot > 0 {
-        c.add("upd.eadir", g, Severity::Warning, Some(c.o.eadir_in_webroot.to_string()), Some("0".into()), Some(Fix::RemoveEaDir), &[("count", c.o.eadir_in_webroot.to_string())]);
+        c.add(
+            "upd.eadir",
+            g,
+            Severity::Warning,
+            Some(c.o.eadir_in_webroot.to_string()),
+            Some("0".into()),
+            Some(Fix::RemoveEaDir),
+            &[("count", c.o.eadir_in_webroot.to_string())],
+        );
     } else {
         c.ok("upd.eadir", g);
     }
     match c.o.integrity_ok {
-        Some(false) => c.add("upd.integrity", g, Severity::Warning, None, None, if c.o.eadir_in_webroot > 0 { Some(Fix::RemoveEaDir) } else { None }, &[]),
+        Some(false) => c.add(
+            "upd.integrity",
+            g,
+            Severity::Warning,
+            None,
+            None,
+            if c.o.eadir_in_webroot > 0 { Some(Fix::RemoveEaDir) } else { None },
+            &[],
+        ),
         Some(true) => c.ok("upd.integrity", g),
         None => {}
     }
@@ -494,7 +768,9 @@ fn after_update(c: &mut Ctx<'_>) {
     let wanted = nextcloud::wanted_system(c.p, None);
     let diffs: Vec<_> = nextcloud::system_differences(&wanted, &c.o.system_config)
         .into_iter()
-        .filter(|(k, _, _)| !k.starts_with("redis.") && !k.starts_with("trusted_") && k != "overwriteprotocol" && !k.starts_with("memcache"))
+        .filter(|(k, _, _)| {
+            !k.starts_with("redis.") && !k.starts_with("trusted_") && k != "overwriteprotocol" && !k.starts_with("memcache")
+        })
         .collect();
     if diffs.is_empty() {
         c.ok("upd.nc_config", g);
@@ -532,8 +808,20 @@ mod tests {
             background_mode: Some("ajax".into()),
             open_basedir: Some("/proc/meminfo:/dev/urandom:/tmp/var/services/web:/volume1/web/nextcloud".into()),
             php_extensions_cli: vec!["curl".into(), "gd".into()],
-            fpm: Some(FpmSettings { mode: "dynamic".into(), max_children: 20, start_servers: 2, min_spare_servers: 1, max_spare_servers: 3 }),
-            permissions: Some(PermissionReport { webroot_owner: "http:http".into(), webroot_mode: "755".into(), config_mode: "644".into(), world_readable: 30000, hardened: false }),
+            fpm: Some(FpmSettings {
+                mode: "dynamic".into(),
+                max_children: 20,
+                start_servers: 2,
+                min_spare_servers: 1,
+                max_spare_servers: 3,
+            }),
+            permissions: Some(PermissionReport {
+                webroot_owner: "http:http".into(),
+                webroot_mode: "755".into(),
+                config_mode: "644".into(),
+                world_readable: 30000,
+                hardened: false,
+            }),
             eadir_in_webroot: 2,
             ..Observed::default()
         };
@@ -599,8 +887,20 @@ mod tests {
         o.sysctl_managed = true;
         o.sysctl = p.kernel.values.clone();
         o.eadir_in_webroot = 0;
-        o.permissions = Some(PermissionReport { webroot_owner: "root:http".into(), webroot_mode: "750".into(), config_mode: "640".into(), world_readable: 0, hardened: true });
-        o.cron_task = Some(CronTaskInfo { name: "x".into(), enabled: true, command: crate::config::cron::command(&p, ""), interval_minutes: 5, mail_on_error: true });
+        o.permissions = Some(PermissionReport {
+            webroot_owner: "root:http".into(),
+            webroot_mode: "750".into(),
+            config_mode: "640".into(),
+            world_readable: 0,
+            hardened: true,
+        });
+        o.cron_task = Some(CronTaskInfo {
+            name: "x".into(),
+            enabled: true,
+            command: crate::config::cron::command(&p, ""),
+            interval_minutes: 5,
+            mail_on_error: true,
+        });
         let r = check(&o, &p, &facts());
         assert!(ids(&r, Severity::Critical).is_empty(), "{:?}", ids(&r, Severity::Critical));
         assert!(ids(&r, Severity::Warning).is_empty(), "{:?}", ids(&r, Severity::Warning));

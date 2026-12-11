@@ -9,7 +9,13 @@
     children,
     footer,
     wide = false,
-  }: { title: string; onclose: () => void; children: Snippet; footer?: Snippet; wide?: boolean } = $props();
+  }: {
+    title: string;
+    onclose: () => void;
+    children: Snippet;
+    footer?: Snippet;
+    wide?: boolean;
+  } = $props();
 
   let box: HTMLDivElement | undefined = $state();
   const previous = document.activeElement as HTMLElement | null;
@@ -27,7 +33,11 @@
       onclose();
     }
     if (e.key === 'Tab' && box) {
-      const items = [...box.querySelectorAll<HTMLElement>('input, button, textarea, select, a[href], [tabindex]:not([tabindex="-1"])')].filter((x) => !x.hasAttribute('disabled'));
+      const items = [
+        ...box.querySelectorAll<HTMLElement>(
+          'input, button, textarea, select, a[href], [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((x) => !x.hasAttribute('disabled'));
       if (items.length === 0) return;
       const first = items[0];
       const last = items[items.length - 1];
@@ -43,10 +53,19 @@
 </script>
 
 <div class="veil" role="presentation" onkeydown={keydown}>
-  <div class="dialog" class:wide bind:this={box} role="dialog" aria-modal="true" aria-labelledby={id}>
+  <div
+    class="dialog"
+    class:wide
+    bind:this={box}
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby={id}
+  >
     <header class="row spread">
       <h2 {id}>{title}</h2>
-      <button class="btn ghost small" onclick={onclose} aria-label={t('action-close')}><Icon name="x" /></button>
+      <button class="btn ghost small" onclick={onclose} aria-label={t('action-close')}
+        ><Icon name="x" /></button
+      >
     </header>
     <div class="body">{@render children()}</div>
     {#if footer}<footer class="row">{@render footer()}</footer>{/if}

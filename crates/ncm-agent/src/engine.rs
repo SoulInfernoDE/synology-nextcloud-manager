@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ncm_api::{
-    ApiError, CacheKind, DatabaseKind, Finding, InstallRequest, InstanceKind, Observed, Plan, PlanRequest, Profile,
-    RuntimeKind, StepState, SystemFacts, UpdateRequest, WebServer,
+    ApiError, CacheKind, DatabaseKind, Finding, InstallRequest, InstanceKind, Observed, Plan, PlanRequest, Profile, RuntimeKind, StepState,
+    SystemFacts, UpdateRequest, WebServer,
 };
 use ncm_core::config::{self, apache, compose, mariadb, nginx, php, redis};
 use ncm_core::plan::{self, Step, Surroundings};
@@ -27,16 +27,20 @@ fn helper_error(e: &crate::helper_client::HelperError) -> ApiError {
 /// System facts, refreshed from the helper when possible.
 pub fn facts(app: &App) -> SystemFacts {
     if let Ok(v) = app.ask(&Request::Facts)
-        && let Ok(f) = serde_json::from_value::<SystemFacts>(v) {
-            app.store.write(|s| s.system = f.clone());
-            return f;
-        }
+        && let Ok(f) = serde_json::from_value::<SystemFacts>(v)
+    {
+        app.store.write(|s| s.system = f.clone());
+        return f;
+    }
     app.store.read(|s| s.system.clone())
 }
 
 /// The profile checks compare against: the user's, or what is there.
 pub fn effective_profile(record: &InstanceRecord, observed: &Observed, facts: &SystemFacts) -> Profile {
-    record.profile.clone().unwrap_or_else(|| ncm_core::adopt::with_template(observed, record.kind, facts, ncm_core::templates::suggested(facts)))
+    record
+        .profile
+        .clone()
+        .unwrap_or_else(|| ncm_core::adopt::with_template(observed, record.kind, facts, ncm_core::templates::suggested(facts)))
 }
 
 /// Observes an installation and recomputes its findings.
@@ -47,23 +51,23 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     }
     let facts = app.store.read(|s| s.system.clone());
     let value = app.ask(&Request::Observe { instance: record.reference(), deep }).map_err(|e| helper_error(&e))?;
-    let mut observed: Observed = serde_json::from_value(value).map_err(|e| ApiError::new("helper-protocol", "error-helper").with("detail", e.to_string()))?;
+    let mut observed: Observed =
+        serde_json::from_value(value).map_err(|e| ApiError::new("helper-protocol", "error-helper").with("detail", e.to_string()))?;
     if let Ok(v) = app.ask(&Request::Logs { instance: record.reference() }) {
         observed.log = serde_json::from_value(v).ok();
     }
     // Keep deep results when a quick check does not read them.
-    if !deep
-        && let Some(old) = &record.observed {
-            if observed.setup_checks.is_empty() {
-                observed.setup_checks.clone_from(&old.setup_checks);
-            }
-            if observed.integrity_ok.is_none() {
-                observed.integrity_ok = old.integrity_ok;
-            }
-            if observed.db_missing.is_empty() && old.nextcloud_version == observed.nextcloud_version {
-                observed.db_missing.clone_from(&old.db_missing);
-            }
+    if !deep && let Some(old) = &record.observed {
+        if observed.setup_checks.is_empty() {
+            observed.setup_checks.clone_from(&old.setup_checks);
         }
+        if observed.integrity_ok.is_none() {
+            observed.integrity_ok = old.integrity_ok;
+        }
+        if observed.db_missing.is_empty() && old.nextcloud_version == observed.nextcloud_version {
+            observed.db_missing.clone_from(&old.db_missing);
+        }
+    }
     let profile = effective_profile(&record, &observed, &facts);
     let rated = rules::check(&observed, &profile, &facts);
     let findings = rules::findings(&rated);
@@ -71,9 +75,10 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     app.store.write(|s| {
         if let Some(r) = s.instances.get_mut(id) {
             if r.php.is_empty()
-                && let Some(v) = observed.php_version.as_deref().and_then(ncm_core::versions::major_minor) {
-                    r.php = format!("{}.{}", v.0, v.1);
-                }
+                && let Some(v) = observed.php_version.as_deref().and_then(ncm_core::versions::major_minor)
+            {
+                r.php = format!("{}.{}", v.0, v.1);
+            }
             r.observed = Some(observed.clone());
             r.findings.clone_from(&findings);
             r.surroundings = surroundings;
@@ -99,7 +104,8 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
     };
     if record.kind == InstanceKind::Native {
         let wanted = php::fpm_settings(p);
-        let settings: serde_json::Map<String, Value> = o.php_fpm.iter().filter(|(k, _)| wanted.contains_key(*k)).map(|(k, v)| (k.clone(), json!(v))).collect();
+        let settings: serde_json::Map<String, Value> =
+            o.php_fpm.iter().filter(|(k, _)| wanted.contains_key(*k)).map(|(k, v)| (k.clone(), json!(v))).collect();
         s.php_profile = Some(json!({
             "profile_name": o.web_service.as_ref().and_then(|w| w.php_profile.clone()).unwrap_or_default(),
             "open_basedir": o.open_basedir.clone().unwrap_or_default(),
@@ -112,27 +118,34 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
     if let Some(service) = &s.service_id {
         files.push(ManagedFile::NginxUserConf { service: service.clone() });
     }
-    for f in [ManagedFile::MariadbCnf { project: p.paths.project.clone() }, ManagedFile::RedisConf { project: p.paths.project.clone() }, ManagedFile::ComposeEnv { project: p.paths.project.clone() }] {
+    for f in [
+        ManagedFile::MariadbCnf { project: p.paths.project.clone() },
+        ManagedFile::RedisConf { project: p.paths.project.clone() },
+        ManagedFile::ComposeEnv { project: p.paths.project.clone() },
+    ] {
         files.push(f);
     }
     for f in files {
         if let Ok(v) = app.ask(&Request::ReadFile { file: f.clone() })
-            && let Some(c) = v.get("content").and_then(Value::as_str) {
-                s.files.insert(plan::file_key(&f), c.to_string());
-            }
+            && let Some(c) = v.get("content").and_then(Value::as_str)
+        {
+            s.files.insert(plan::file_key(&f), c.to_string());
+        }
     }
     for b in [BlockFile::ApacheUserConf, BlockFile::Sysctl, BlockFile::Mariadb10Cnf] {
         if let Ok(v) = app.ask(&Request::ReadBlock { file: b })
-            && let Some(c) = v.get("content").and_then(Value::as_str) {
-                s.files.insert(plan::block_key(b), c.to_string());
-            }
+            && let Some(c) = v.get("content").and_then(Value::as_str)
+        {
+            s.files.insert(plan::block_key(b), c.to_string());
+        }
     }
     s
 }
 
 /// Extensions Web Station knows as profile extensions (the probe lists core ones too).
 fn wanted_extension(e: &str) -> bool {
-    ncm_api::default_extensions().iter().any(|x| x == e) || ["ldap", "memcached", "pgsql", "pdo_pgsql", "ssh2", "sysvmsg", "sysvshm", "calendar", "xsl", "smbclient"].contains(&e)
+    ncm_api::default_extensions().iter().any(|x| x == e)
+        || ["ldap", "memcached", "pgsql", "pdo_pgsql", "ssh2", "sysvmsg", "sysvshm", "calendar", "xsl", "smbclient"].contains(&e)
 }
 
 /// Computes a plan for findings or for the whole profile.
@@ -143,7 +156,8 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     }
     let observed = record.observed.clone().ok_or_else(|| ApiError::new("not-checked", "error-not-checked"))?;
     let facts = app.store.read(|s| s.system.clone());
-    let profile = request.profile.clone().or_else(|| record.profile.clone()).ok_or_else(|| ApiError::new("no-profile", "error-no-profile"))?;
+    let profile =
+        request.profile.clone().or_else(|| record.profile.clone()).ok_or_else(|| ApiError::new("no-profile", "error-no-profile"))?;
     if let Some(p) = &request.profile {
         let v = ncm_core::validate::validate(p, &facts);
         if !v.ok {
@@ -153,7 +167,16 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     let rated = rules::check(&observed, &profile, &facts);
     let fixes: Vec<Fix> = if request.findings.iter().any(|f| f == "*") {
         // Bring everything to the profile, whether a check complained or not.
-        let mut all = vec![Fix::PhpProfile, Fix::PhpCli, Fix::Sysctl, Fix::NextcloudConfig, Fix::CronTask, Fix::Permissions, Fix::DbConfig, Fix::RedisConfig];
+        let mut all = vec![
+            Fix::PhpProfile,
+            Fix::PhpCli,
+            Fix::Sysctl,
+            Fix::NextcloudConfig,
+            Fix::CronTask,
+            Fix::Permissions,
+            Fix::DbConfig,
+            Fix::RedisConfig,
+        ];
         all.push(if profile.runtime.web_server == WebServer::Nginx { Fix::NginxConf } else { Fix::ApacheConf });
         all
     } else if request.findings.is_empty() {
@@ -311,7 +334,12 @@ fn exec_steps(run: &Run, requests: &[Request], first: usize) -> Result<Vec<Value
         run.start_step(i);
         match run.app.ask(request) {
             Ok(v) => {
-                let log = v.get("log").and_then(Value::as_str).or_else(|| v.get("output").and_then(Value::as_str)).unwrap_or_default().to_string();
+                let log = v
+                    .get("log")
+                    .and_then(Value::as_str)
+                    .or_else(|| v.get("output").and_then(Value::as_str))
+                    .unwrap_or_default()
+                    .to_string();
                 run.end_step(i, StepState::Done, &log);
                 out.push(v);
             }
@@ -464,44 +492,107 @@ fn install_steps(r: &InstallRequest, facts: &SystemFacts) -> Result<(Vec<ncm_api
     // Database and Redis containers
     let project = p.paths.project.clone();
     let compose_text = if native { compose::native_services(p) } else { compose::docker_services(p, 18080) };
-    add("step-compose", Request::WriteFile { file: ManagedFile::Compose { project: project.clone() }, content: compose_text, backup: "install".into() });
+    add(
+        "step-compose",
+        Request::WriteFile { file: ManagedFile::Compose { project: project.clone() }, content: compose_text, backup: "install".into() },
+    );
     let mut env = compose::env_file(p);
     if !native {
         // The image installs Nextcloud on its first start with these; the
         // password is replaced by the user's own right afterwards.
-        env.push_str(&format!("NEXTCLOUD_ADMIN_USER={}\nNEXTCLOUD_ADMIN_PASSWORD={}\n", r.admin_user, config::secret(config::secret::NC_INITIAL)));
+        env.push_str(&format!(
+            "NEXTCLOUD_ADMIN_USER={}\nNEXTCLOUD_ADMIN_PASSWORD={}\n",
+            r.admin_user,
+            config::secret(config::secret::NC_INITIAL)
+        ));
     }
-    add("step-compose", Request::WriteFile { file: ManagedFile::ComposeEnv { project: project.clone() }, content: env, backup: "install".into() });
+    add(
+        "step-compose",
+        Request::WriteFile { file: ManagedFile::ComposeEnv { project: project.clone() }, content: env, backup: "install".into() },
+    );
     let socket = native.then_some("/run/mysqld/mysqld.sock");
-    add("step-compose", Request::WriteFile { file: ManagedFile::MariadbCnf { project: project.clone() }, content: mariadb::server_cnf(p, socket), backup: "install".into() });
+    add(
+        "step-compose",
+        Request::WriteFile {
+            file: ManagedFile::MariadbCnf { project: project.clone() },
+            content: mariadb::server_cnf(p, socket),
+            backup: "install".into(),
+        },
+    );
     if p.cache.kind != CacheKind::ApcuOnly {
-        add("step-compose", Request::WriteFile { file: ManagedFile::RedisConf { project: project.clone() }, content: redis::redis_conf(p, native.then_some("/run/redis")), backup: "install".into() });
+        add(
+            "step-compose",
+            Request::WriteFile {
+                file: ManagedFile::RedisConf { project: project.clone() },
+                content: redis::redis_conf(p, native.then_some("/run/redis")),
+                backup: "install".into(),
+            },
+        );
     }
     // Further folders (the project carries the marker now)
     add("step-folder-backups", Request::EnsureFolder { path: p.paths.backups.clone(), uid: 0, gid: 0, mode: 0o700 });
     let data_owner = if native { (http_uid, http_gid) } else { (compose::WWW_DATA_UID, compose::WWW_DATA_UID) };
     add("step-folder-data", Request::EnsureFolder { path: p.paths.data.clone(), uid: data_owner.0, gid: data_owner.1, mode: 0o750 });
     if p.database.kind == DatabaseKind::MariadbContainer {
-        add("step-folder-database", Request::EnsureFolder { path: p.paths.database.clone(), uid: compose::MARIADB_UID, gid: compose::MARIADB_UID, mode: 0o750 });
+        add(
+            "step-folder-database",
+            Request::EnsureFolder { path: p.paths.database.clone(), uid: compose::MARIADB_UID, gid: compose::MARIADB_UID, mode: 0o750 },
+        );
     }
     if native {
         add("step-folder-sockets", Request::EnsureFolder { path: p.paths.sockets.clone(), uid: 0, gid: 0, mode: 0o755 });
         if p.database.kind == DatabaseKind::MariadbContainer {
-            add("step-folder-sockets", Request::EnsureFolder { path: format!("{}/mysqld", p.paths.sockets), uid: compose::MARIADB_UID, gid: compose::MARIADB_UID, mode: 0o755 });
+            add(
+                "step-folder-sockets",
+                Request::EnsureFolder {
+                    path: format!("{}/mysqld", p.paths.sockets),
+                    uid: compose::MARIADB_UID,
+                    gid: compose::MARIADB_UID,
+                    mode: 0o755,
+                },
+            );
         }
         if p.cache.kind == CacheKind::RedisContainer {
-            add("step-folder-sockets", Request::EnsureFolder { path: format!("{}/redis", p.paths.sockets), uid: compose::REDIS_UID, gid: compose::REDIS_UID, mode: 0o755 });
+            add(
+                "step-folder-sockets",
+                Request::EnsureFolder {
+                    path: format!("{}/redis", p.paths.sockets),
+                    uid: compose::REDIS_UID,
+                    gid: compose::REDIS_UID,
+                    mode: 0o755,
+                },
+            );
         }
     } else {
-        add("step-folder-webroot", Request::EnsureFolder { path: p.paths.webroot.clone(), uid: compose::WWW_DATA_UID, gid: compose::WWW_DATA_UID, mode: 0o750 });
+        add(
+            "step-folder-webroot",
+            Request::EnsureFolder { path: p.paths.webroot.clone(), uid: compose::WWW_DATA_UID, gid: compose::WWW_DATA_UID, mode: 0o750 },
+        );
     }
     // Recreate: a resumed or repeated installation may bring changed configuration.
     add("step-containers", Request::Compose { project: project.clone(), action: ComposeAction::Restart });
 
     if native {
-        let backend = facts.php_backends.get(&p.runtime.php_version).copied().ok_or_else(|| ApiError::new("php-missing", "error-php-missing").with("version", p.runtime.php_version.clone()))?;
-        add("step-php-profile", Request::WebStation { call: WebStation::PhpProfile { profile: php::web_station_profile(p, facts, None, backend) }, backup: "install".into() });
-        add("step-php-cli", Request::WriteFile { file: ManagedFile::PhpCliIni { php: p.runtime.php_version.clone() }, content: php::cli_ini(p), backup: "install".into() });
+        let backend = facts
+            .php_backends
+            .get(&p.runtime.php_version)
+            .copied()
+            .ok_or_else(|| ApiError::new("php-missing", "error-php-missing").with("version", p.runtime.php_version.clone()))?;
+        add(
+            "step-php-profile",
+            Request::WebStation {
+                call: WebStation::PhpProfile { profile: php::web_station_profile(p, facts, None, backend) },
+                backup: "install".into(),
+            },
+        );
+        add(
+            "step-php-cli",
+            Request::WriteFile {
+                file: ManagedFile::PhpCliIni { php: p.runtime.php_version.clone() },
+                content: php::cli_ini(p),
+                backup: "install".into(),
+            },
+        );
         add("step-download", Request::FetchNextcloud { webroot: p.paths.webroot.clone(), major: None });
         let db_host = format!("localhost:{}", php::mysql_socket(p));
         let initial = config::secret(config::secret::DB_USER);
@@ -559,10 +650,11 @@ fn install(run: &Run, r: &InstallRequest) -> Outcome {
         let mut ready = false;
         for _ in 0..60 {
             if let Ok(v) = app.ask(&occ(&instance, &["status", "--output=json"]))
-                && v.get("output").and_then(Value::as_str).is_some_and(|o| o.contains("\"installed\":true")) {
-                    ready = true;
-                    break;
-                }
+                && v.get("output").and_then(Value::as_str).is_some_and(|o| o.contains("\"installed\":true"))
+            {
+                ready = true;
+                break;
+            }
             std::thread::sleep(std::time::Duration::from_secs(10));
         }
         if !ready {
@@ -573,7 +665,11 @@ fn install(run: &Run, r: &InstallRequest) -> Outcome {
     // Admin password: from the request; a resumed job has none.
     run.start_step(n);
     if r.admin_password.len() >= 10 {
-        match app.ask(&Request::SetUserPassword { instance: instance.clone(), user: r.admin_user.clone(), password: r.admin_password.clone() }) {
+        match app.ask(&Request::SetUserPassword {
+            instance: instance.clone(),
+            user: r.admin_user.clone(),
+            password: r.admin_password.clone(),
+        }) {
             Ok(_) => run.end_step(n, StepState::Done, ""),
             Err(e) => {
                 run.end_step(n, StepState::Failed, &e.log());
@@ -590,7 +686,12 @@ fn install(run: &Run, r: &InstallRequest) -> Outcome {
     let web = if native {
         web_access_native(app, &p, &instance)
     } else {
-        app.ask(&Request::WebStation { call: WebStation::ReverseProxy { fqdn: p.hostname.clone(), port: 18080, timeout: p.web.timeout_seconds, hsts: p.web.hsts }, backup: "install".into() }).map(|_| String::new()).map_err(|e| helper_error(&e))
+        app.ask(&Request::WebStation {
+            call: WebStation::ReverseProxy { fqdn: p.hostname.clone(), port: 18080, timeout: p.web.timeout_seconds, hsts: p.web.hsts },
+            backup: "install".into(),
+        })
+        .map(|_| String::new())
+        .map_err(|e| helper_error(&e))
     };
     match web {
         Ok(log) => run.end_step(n, StepState::Done, &log),
@@ -652,7 +753,14 @@ fn install(run: &Run, r: &InstallRequest) -> Outcome {
     run_group(run, n, &tuning)?;
     n += 1;
     if native {
-        run_group(run, n, &[Request::Permissions { instance: instance.clone(), mode: PermissionMode::Hardened }, Request::RemoveEaDir { instance: instance.clone() }])?;
+        run_group(
+            run,
+            n,
+            &[
+                Request::Permissions { instance: instance.clone(), mode: PermissionMode::Hardened },
+                Request::RemoveEaDir { instance: instance.clone() },
+            ],
+        )?;
     } else {
         run.end_step(n, StepState::Skipped, "");
     }
@@ -706,25 +814,41 @@ fn web_access_native(app: &App, p: &Profile, instance: &InstanceRef) -> Result<S
             let facts = app.store.read(|s| s.system.clone());
             let backend_php = facts.php_backends.get(&p.runtime.php_version).copied().unwrap_or(13);
             let v = app
-                .ask(&Request::WebStation { call: WebStation::PhpProfile { profile: php::web_station_profile(p, &facts, None, backend_php) }, backup: "install".into() })
+                .ask(&Request::WebStation {
+                    call: WebStation::PhpProfile { profile: php::web_station_profile(p, &facts, None, backend_php) },
+                    backup: "install".into(),
+                })
                 .map_err(|e| helper_error(&e))?;
             v.get("uuid").and_then(Value::as_str).unwrap_or_default().to_string()
         }
     };
     let service = app
         .ask(&Request::WebStation {
-            call: WebStation::CreateService { root: p.paths.webroot.clone(), backend, php_profile: uuid.clone(), display_name: format!("Nextcloud {}", p.hostname), timeout: p.web.timeout_seconds },
+            call: WebStation::CreateService {
+                root: p.paths.webroot.clone(),
+                backend,
+                php_profile: uuid.clone(),
+                display_name: format!("Nextcloud {}", p.hostname),
+                timeout: p.web.timeout_seconds,
+            },
             backup: "install".into(),
         })
         .map_err(|e| helper_error(&e))?;
     let service_id = service.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     if backend == 0 {
         let socket = format!("/run/php-fpm/php-{uuid}.sock");
-        app.ask(&Request::WriteFile { file: ManagedFile::NginxUserConf { service: service_id.clone() }, content: nginx::native_user_conf(p, &socket), backup: "install".into() })
-            .map_err(|e| helper_error(&e))?;
-    }
-    app.ask(&Request::WebStation { call: WebStation::CreatePortal { service: service_id.clone(), fqdn: p.hostname.clone(), hsts: p.web.hsts }, backup: "install".into() })
+        app.ask(&Request::WriteFile {
+            file: ManagedFile::NginxUserConf { service: service_id.clone() },
+            content: nginx::native_user_conf(p, &socket),
+            backup: "install".into(),
+        })
         .map_err(|e| helper_error(&e))?;
+    }
+    app.ask(&Request::WebStation {
+        call: WebStation::CreatePortal { service: service_id.clone(), fqdn: p.hostname.clone(), hsts: p.web.hsts },
+        backup: "install".into(),
+    })
+    .map_err(|e| helper_error(&e))?;
     Ok(format!("service {service_id}"))
 }
 
@@ -734,13 +858,18 @@ fn drift(run: &Run) -> Outcome {
     let app = &run.app;
     let facts = facts(app);
     let previous = app.store.read(|s| s.drift.clone()).unwrap_or_default();
-    let changed = previous.dsm_version != facts.dsm_version || previous.php_packages.keys().cloned().collect::<Vec<_>>() != facts.php_versions;
+    let changed =
+        previous.dsm_version != facts.dsm_version || previous.php_packages.keys().cloned().collect::<Vec<_>>() != facts.php_versions;
     let ids: Vec<String> = app.store.read(|s| s.instances.values().filter(|r| r.adopted).map(|r| r.id.clone()).collect());
-    run.set_steps(ids.iter().map(|id| {
-        let mut s = step("step-check");
-        s.args.insert("instance".into(), id.clone());
-        s
-    }).collect());
+    run.set_steps(
+        ids.iter()
+            .map(|id| {
+                let mut s = step("step-check");
+                s.args.insert("instance".into(), id.clone());
+                s
+            })
+            .collect(),
+    );
     let mut report = ncm_api::DriftReport {
         checked_at: ncm_core::now(),
         dsm_version: facts.dsm_version.clone(),
@@ -753,7 +882,10 @@ fn drift(run: &Run) -> Outcome {
             Ok(f) => {
                 let drift: Vec<Finding> = f
                     .into_iter()
-                    .filter(|x| (x.group == ncm_api::Group::AfterUpdate && x.severity > ncm_api::Severity::Info) || x.severity == ncm_api::Severity::Critical)
+                    .filter(|x| {
+                        (x.group == ncm_api::Group::AfterUpdate && x.severity > ncm_api::Severity::Info)
+                            || x.severity == ncm_api::Severity::Critical
+                    })
                     .collect();
                 run.end_step(n, StepState::Done, &format!("{} drift findings", drift.len()));
                 report.instances.insert(id.clone(), drift);
@@ -767,15 +899,22 @@ fn drift(run: &Run) -> Outcome {
 
 /// Starts the drift check every `drift_check_hours` (in the background).
 pub fn drift_loop(app: Arc<App>) {
-    std::thread::spawn(move || loop {
-        let hours = app.store.read(|s| s.settings.drift_check_hours);
-        std::thread::sleep(std::time::Duration::from_secs(u64::from(hours.max(1)) * 3600));
-        if hours == 0 {
-            continue;
-        }
-        let busy = app.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().any(|j| !j.state.finished() && j.kind != "drift");
-        if !busy {
-            jobs::start(&app, Spec::Drift, "system");
+    std::thread::spawn(move || {
+        loop {
+            let hours = app.store.read(|s| s.settings.drift_check_hours);
+            std::thread::sleep(std::time::Duration::from_secs(u64::from(hours.max(1)) * 3600));
+            if hours == 0 {
+                continue;
+            }
+            let busy = app
+                .jobs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .values()
+                .any(|j| !j.state.finished() && j.kind != "drift");
+            if !busy {
+                jobs::start(&app, Spec::Drift, "system");
+            }
         }
     });
 }
@@ -832,10 +971,16 @@ mod tests {
 
     #[test]
     fn install_requests_pass_the_helper_checks() {
-        let facts = SystemFacts { memory_mb: 8192, php_versions: vec!["8.4".into()], php_backends: [("8.4".to_string(), 13)].into_iter().collect(), ..SystemFacts::default() };
+        let facts = SystemFacts {
+            memory_mb: 8192,
+            php_versions: vec!["8.4".into()],
+            php_backends: [("8.4".to_string(), 13)].into_iter().collect(),
+            ..SystemFacts::default()
+        };
         let mut p = ncm_core::templates::build(ncm_api::TemplateId::Recommended, &facts);
         p.hostname = "cloud.example.com".into();
-        let r = InstallRequest { profile: p, admin_user: "admin".into(), admin_password: "correct horse battery".into(), admin_email: None };
+        let r =
+            InstallRequest { profile: p, admin_user: "admin".into(), admin_password: "correct horse battery".into(), admin_email: None };
         let (keys, reqs, _) = install_steps(&r, &facts).unwrap();
         assert_eq!(keys.len(), reqs.len());
         for req in &reqs {

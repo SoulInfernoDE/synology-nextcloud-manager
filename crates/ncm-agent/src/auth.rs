@@ -117,6 +117,7 @@ pub fn valid_public_key(b64: &str) -> bool {
 /// Nonces seen in the last [`CLOCK_SKEW`] × 2 seconds.
 #[derive(Debug, Default)]
 pub struct Nonces {
+    #[allow(clippy::type_complexity)]
     seen: Mutex<(HashMap<String, u64>, VecDeque<(u64, String)>)>,
 }
 
@@ -271,7 +272,14 @@ mod tests {
         let public = URL_SAFE_NO_PAD.encode(key.verifying_key().to_sec1_point(false).as_bytes());
         DeviceStore {
             devices: vec![StoredDevice {
-                device: Device { id: "dev1".into(), name: "Phone".into(), user: "admin".into(), created_at: 0, last_used: None, expires_at },
+                device: Device {
+                    id: "dev1".into(),
+                    name: "Phone".into(),
+                    user: "admin".into(),
+                    created_at: 0,
+                    last_used: None,
+                    expires_at,
+                },
                 public_key: public,
             }],
         }

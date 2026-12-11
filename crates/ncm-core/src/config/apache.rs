@@ -44,9 +44,7 @@ fn escape(path: &str) -> String {
 /// Apache messages of level *info* that Web Station logs like errors
 /// (`LogLevel info` is fixed in its template).
 pub fn harmless_message(message: &str) -> bool {
-    ["AH00128", "AH00558", "AH01276", "AH00094", "AH00489", "AH00490", "AH00493"]
-        .iter()
-        .any(|code| message.contains(code))
+    ["AH00128", "AH00558", "AH01276", "AH00094", "AH00489", "AH00490", "AH00493"].iter().any(|code| message.contains(code))
 }
 
 #[cfg(test)]

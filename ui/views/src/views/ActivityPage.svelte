@@ -6,7 +6,10 @@
   const s = useState();
   let list = $state<AuditEntry[]>([]);
   $effect(() => {
-    s.api.audit().then((l) => (list = l)).catch(() => {});
+    s.api
+      .audit()
+      .then((l) => (list = l))
+      .catch(() => {});
   });
 </script>
 
@@ -19,11 +22,24 @@
     {:else}
       <table>
         <thead>
-          <tr><th scope="col">{t('activity-time')}</th><th scope="col">{t('activity-user')}</th><th scope="col">{t('activity-action')}</th><th scope="col">{t('activity-target')}</th><th scope="col">{t('activity-from')}</th><th scope="col">{t('activity-result')}</th></tr>
+          <tr
+            ><th scope="col">{t('activity-time')}</th><th scope="col">{t('activity-user')}</th><th
+              scope="col">{t('activity-action')}</th
+            ><th scope="col">{t('activity-target')}</th><th scope="col">{t('activity-from')}</th><th
+              scope="col">{t('activity-result')}</th
+            ></tr
+          >
         </thead>
         <tbody>
           {#each list as e, i (i)}
-            <tr><td>{date(e.time)}</td><td>{e.user}<div class="muted small">{e.via}</div></td><td>{t(`audit-${e.action}`)}</td><td><code>{e.target}</code></td><td>{e.from}</td><td>{e.result}</td></tr>
+            <tr
+              ><td>{date(e.time)}</td><td
+                >{e.user}
+                <div class="muted small">{e.via}</div></td
+              ><td>{t(`audit-${e.action}`)}</td><td><code>{e.target}</code></td><td>{e.from}</td><td
+                >{e.result}</td
+              ></tr
+            >
           {/each}
         </tbody>
       </table>

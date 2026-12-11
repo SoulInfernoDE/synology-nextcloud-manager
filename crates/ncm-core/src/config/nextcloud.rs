@@ -133,19 +133,20 @@ pub fn wanted_system(p: &Profile, redis_socket: Option<&str>) -> Vec<(Vec<String
         set(&["redis", "password"], secret(names::REDIS), "string");
     }
     if let Some(mail) = &p.nextcloud.mail
-        && !mail.host.is_empty() {
-            set(&["mail_smtpmode"], "smtp".into(), "string");
-            set(&["mail_smtphost"], mail.host.clone(), "string");
-            set(&["mail_smtpport"], mail.port.to_string(), "integer");
-            set(&["mail_smtpsecure"], mail.secure.clone(), "string");
-            set(&["mail_smtpauth"], if mail.auth { "true" } else { "false" }.into(), "boolean");
-            set(&["mail_from_address"], mail.from_address.clone(), "string");
-            set(&["mail_domain"], mail.domain.clone(), "string");
-            if mail.auth {
-                set(&["mail_smtpname"], mail.user.clone(), "string");
-                set(&["mail_smtppassword"], secret(names::SMTP), "string");
-            }
+        && !mail.host.is_empty()
+    {
+        set(&["mail_smtpmode"], "smtp".into(), "string");
+        set(&["mail_smtphost"], mail.host.clone(), "string");
+        set(&["mail_smtpport"], mail.port.to_string(), "integer");
+        set(&["mail_smtpsecure"], mail.secure.clone(), "string");
+        set(&["mail_smtpauth"], if mail.auth { "true" } else { "false" }.into(), "boolean");
+        set(&["mail_from_address"], mail.from_address.clone(), "string");
+        set(&["mail_domain"], mail.domain.clone(), "string");
+        if mail.auth {
+            set(&["mail_smtpname"], mail.user.clone(), "string");
+            set(&["mail_smtppassword"], secret(names::SMTP), "string");
         }
+    }
     for (k, v) in &p.expert.system_config {
         let (value, kind) = match v {
             serde_json::Value::Bool(b) => (b.to_string(), "boolean"),
@@ -278,8 +279,7 @@ mod tests {
 
     #[test]
     fn commands_are_lists() {
-        let mut p = Profile::default();
-        p.hostname = "cloud.example.com".into();
+        let p = Profile { hostname: "cloud.example.com".into(), ..Profile::default() };
         let cmds = commands(&p, Some("/s/redis/redis.sock"));
         assert!(cmds.iter().all(|c| ALLOWED_COMMANDS.contains(&c.args[0].as_str())));
         let urls: Vec<_> = cmds.iter().filter(|c| c.args.get(1).map(String::as_str) == Some("overwrite.cli.url")).collect();

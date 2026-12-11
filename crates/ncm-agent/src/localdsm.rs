@@ -23,7 +23,19 @@ fn encode(s: &str) -> String {
 fn post(form: &str) -> Result<serde_json::Value, String> {
     let url = format!("{}/webapi/entry.cgi", base());
     let mut child = Command::new("curl")
-        .args(["-s", "-k", "--max-time", "30", "-X", "POST", "-H", "Content-Type: application/x-www-form-urlencoded", "--data-binary", "@-", &url])
+        .args([
+            "-s",
+            "-k",
+            "--max-time",
+            "30",
+            "-X",
+            "POST",
+            "-H",
+            "Content-Type: application/x-www-form-urlencoded",
+            "--data-binary",
+            "@-",
+            &url,
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

@@ -81,15 +81,24 @@ async fn gateway_checks() {
 }
 
 /// A tiny HTTP helper for requests the client crate would never send.
-fn reqwest_like(base: String) -> impl Fn(&'static str, &'static str, Option<Value>, &[(&'static str, &'static str)]) -> std::pin::Pin<Box<dyn std::future::Future<Output = (u16, Value)>>> {
+#[allow(clippy::type_complexity)]
+fn reqwest_like(
+    base: String,
+) -> impl Fn(
+    &'static str,
+    &'static str,
+    Option<Value>,
+    &[(&'static str, &'static str)],
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = (u16, Value)>>> {
     move |method, path, body, headers| {
         let url = format!("{base}{}{path}", ncm_client::GATEWAY);
         let headers: Vec<(String, String)> = headers.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect();
         Box::pin(async move {
             let addr = url.trim_start_matches("http://").split('/').next().unwrap().to_string();
-            let path = format!("/{}", url.trim_start_matches("http://").splitn(2, '/').nth(1).unwrap());
+            let path = format!("/{}", url.trim_start_matches("http://").split_once('/').unwrap().1);
             let body_text = body.map(|b| b.to_string()).unwrap_or_default();
-            let mut request = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: {}\r\n", body_text.len());
+            let mut request =
+                format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: {}\r\n", body_text.len());
             for (k, v) in headers {
                 request.push_str(&format!("{k}: {v}\r\n"));
             }
@@ -133,7 +142,8 @@ async fn check_plan_apply_cycle() {
 
     let detail = c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body;
     conforms("InstanceDetail", &detail);
-    let ids: Vec<&str> = detail["findings"].as_array().unwrap().iter().filter(|f| f["severity"] != "ok").map(|f| f["id"].as_str().unwrap()).collect();
+    let ids: Vec<&str> =
+        detail["findings"].as_array().unwrap().iter().filter(|f| f["severity"] != "ok").map(|f| f["id"].as_str().unwrap()).collect();
     for expected in ["upd.cron_task", "sec.open_basedir_typo", "perf.php_memory", "perf.output_buffering", "sec.https", "upd.eadir"] {
         assert!(ids.contains(&expected), "{expected} missing in {ids:?}");
     }
@@ -180,8 +190,22 @@ async fn check_plan_apply_cycle() {
         ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
     }
     let detail = c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body;
-    let open: Vec<&str> = detail["findings"].as_array().unwrap().iter().filter(|f| f["severity"] == "critical" || f["severity"] == "warning").map(|f| f["id"].as_str().unwrap()).collect();
-    for fixed in ["upd.cron_task", "sec.open_basedir_typo", "perf.php_memory", "perf.output_buffering", "sec.https", "upd.eadir", "perf.cli_extensions"] {
+    let open: Vec<&str> = detail["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["severity"] == "critical" || f["severity"] == "warning")
+        .map(|f| f["id"].as_str().unwrap())
+        .collect();
+    for fixed in [
+        "upd.cron_task",
+        "sec.open_basedir_typo",
+        "perf.php_memory",
+        "perf.output_buffering",
+        "sec.https",
+        "upd.eadir",
+        "perf.cli_extensions",
+    ] {
         assert!(!open.contains(&fixed), "{fixed} still open: {open:?}");
     }
 
@@ -221,7 +245,19 @@ async fn devices_sign_their_requests() {
     // Single use.
     assert!(Client::pair(&payload.to_string(), "Again", key.clone()).await.is_err());
     // Device requests without the right signature are refused.
-    let (status, body) = window("GET", "/api/v1/info", None, &[("x-ncm-client", "app"), ("x-ncm-device", Box::leak(answer.device_id.clone().into_boxed_str())), ("x-ncm-time", "1"), ("x-ncm-nonce", "aaaaaaaaaaaaaaaaaaaa"), ("x-ncm-signature", "AAAA")]).await;
+    let (status, body) = window(
+        "GET",
+        "/api/v1/info",
+        None,
+        &[
+            ("x-ncm-client", "app"),
+            ("x-ncm-device", Box::leak(answer.device_id.clone().into_boxed_str())),
+            ("x-ncm-time", "1"),
+            ("x-ncm-nonce", "aaaaaaaaaaaaaaaaaaaa"),
+            ("x-ncm-signature", "AAAA"),
+        ],
+    )
+    .await;
     assert_eq!(status, 401);
     assert!(body["code"].as_str().unwrap().starts_with("auth-"));
     // Devices cannot make pairing codes or switch remote access on.
@@ -249,7 +285,8 @@ async fn replayed_requests_are_refused() {
     let public = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key.verifying_key().to_sec1_point(false).as_bytes());
     let window = reqwest_like(mock.base());
     let pair_body = json!({ "code": offer["code"], "name": "Raw", "public_key": public });
-    let (status, paired) = window("POST", "/api/v1/pair", Some(pair_body), &[("x-ncm-client", "app"), ("content-type", "application/json")]).await;
+    let (status, paired) =
+        window("POST", "/api/v1/pair", Some(pair_body), &[("x-ncm-client", "app"), ("content-type", "application/json")]).await;
     assert_eq!(status, 200, "{paired}");
     let device = paired["device_id"].as_str().unwrap().to_string();
     let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
@@ -270,3 +307,89 @@ async fn replayed_requests_are_refused() {
     assert_eq!((second, body["code"].as_str()), (401, Some("auth-replay")));
 }
 
+/// API fuzzing: random methods, paths and bodies against the real agent.
+/// Nothing may crash the agent, answer with a server error, or skip the
+/// sign-in; every error answer is a proper `ApiError`.
+#[tokio::test(flavor = "multi_thread")]
+async fn api_fuzzing() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let anon = reqwest_like(mock.base());
+    let paths = [
+        "/api/v1/info",
+        "/api/v1/templates",
+        "/api/v1/validate",
+        "/api/v1/instances",
+        "/api/v1/instances/discover",
+        "/api/v1/instances/x",
+        "/api/v1/instances/x/check",
+        "/api/v1/instances/x/adopt",
+        "/api/v1/instances/x/profile",
+        "/api/v1/instances/x/plan",
+        "/api/v1/instances/x/apply",
+        "/api/v1/instances/x/update",
+        "/api/v1/instances/x/backups",
+        "/api/v1/instances/x/restore",
+        "/api/v1/install",
+        "/api/v1/jobs",
+        "/api/v1/jobs/x",
+        "/api/v1/jobs/x/resume",
+        "/api/v1/jobs/x/cancel",
+        "/api/v1/audit",
+        "/api/v1/devices",
+        "/api/v1/devices/pairing",
+        "/api/v1/devices/x",
+        "/api/v1/pair",
+        "/api/v1/auth/step-up",
+        "/api/v1/settings",
+        "/api/v1/helper",
+        "/api/v1/helper/task",
+        "/api/v1/diagnostics",
+        "/api/v1/diagnostics/..%2f..%2fetc%2fpasswd",
+        "/api/v1/drift",
+        "/api/v1/nope",
+    ];
+    let bodies = [
+        json!(null),
+        json!({}),
+        json!([]),
+        json!("x"),
+        json!(1e308),
+        json!({ "plan": "../../etc/passwd" }),
+        json!({ "findings": ["*"], "profile": { "paths": { "webroot": "/etc" } } }),
+        json!({ "profile": { "hostname": "a b" }, "admin_user": "x;rm", "admin_password": "short" }),
+        json!({ "password": "x".repeat(10_000) }),
+        json!({ "code": "", "name": "\u{0}", "public_key": "" }),
+        json!({ "remote_access": true, "drift_check_hours": 99999, "device_lifetime_days": 0 }),
+        json!({ "backup": "../x" }),
+        json!({ "target_major": -1, "backup_database": "yes" }),
+    ];
+    let mut seed: u64 = 0x5eed;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for _ in 0..600 {
+        let method = ["GET", "POST", "PUT", "DELETE"][(next() % 4) as usize];
+        let path = paths[(next() % paths.len() as u64) as usize];
+        let body = bodies[(next() % bodies.len() as u64) as usize].clone();
+        let answer = c.call(method, path, Some(body.clone())).await.expect("transport");
+        assert!(answer.status < 500 || answer.status == 503, "{method} {path} {body} -> {answer:?}");
+        if answer.status >= 400 {
+            assert!(answer.body.is_object(), "{method} {path} -> {answer:?}");
+            conforms("ApiError", &answer.body);
+        }
+        // Without a session nothing but pairing and the document is open.
+        let (status, _) = anon(method, path, Some(body), &[("x-ncm-client", "app"), ("content-type", "application/json")]).await;
+        if path != "/api/v1/pair" && path != "/api/v1/openapi.json" {
+            assert!(status == 401 || status == 404 || status == 405, "{method} {path} without sign-in -> {status}");
+        }
+    }
+    // Nothing reached the helper that its own checks refuse.
+    for r in mock.nas.lock().unwrap().requests.iter() {
+        ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
+    }
+}

@@ -17,7 +17,8 @@ pub fn signer(_app: &AppHandle) -> Result<Arc<dyn Signer>, String> {
     let entry = keyring::Entry::new(SERVICE, ACCOUNT).map_err(|e| e.to_string())?;
     let key = match entry.get_password() {
         Ok(hex_key) => {
-            let bytes: Vec<u8> = (0..hex_key.len()).step_by(2).filter_map(|i| u8::from_str_radix(hex_key.get(i..i + 2)?, 16).ok()).collect();
+            let bytes: Vec<u8> =
+                (0..hex_key.len()).step_by(2).filter_map(|i| u8::from_str_radix(hex_key.get(i..i + 2)?, 16).ok()).collect();
             ncm_client::SoftwareKey::from_bytes(&bytes).map_err(|e| e.to_string())?
         }
         Err(_) => {
@@ -63,7 +64,9 @@ impl Signer for AndroidSigner {
         use p256::pkcs8::DecodePublicKey;
         let der = base64::engine::general_purpose::STANDARD.decode(&self.spki).unwrap_or_default();
         p256::PublicKey::from_public_key_der(&der)
-            .map(|k| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(p256::ecdsa::VerifyingKey::from(&k).to_sec1_point(false).as_bytes()))
+            .map(|k| {
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(p256::ecdsa::VerifyingKey::from(&k).to_sec1_point(false).as_bytes())
+            })
             .unwrap_or_default()
     }
 

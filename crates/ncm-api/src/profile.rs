@@ -304,7 +304,6 @@ pub struct ExpertSettings {
 
 }
 
-
 impl Default for Profile {
     fn default() -> Self {
         Self {
@@ -379,8 +378,26 @@ impl Default for PhpSettings {
 /// Extensions Nextcloud needs or recommends, in the names Web Station uses.
 pub fn default_extensions() -> Vec<String> {
     [
-        "bcmath", "bz2", "curl", "exif", "ftp", "gd", "gmp", "iconv", "imagick", "intl", "mysqli",
-        "openssl", "pdo_mysql", "posix", "redis", "sockets", "sodium", "sysvsem", "zip", "zlib",
+        "bcmath",
+        "bz2",
+        "curl",
+        "exif",
+        "ftp",
+        "gd",
+        "gmp",
+        "iconv",
+        "imagick",
+        "intl",
+        "mysqli",
+        "openssl",
+        "pdo_mysql",
+        "posix",
+        "redis",
+        "sockets",
+        "sodium",
+        "sysvsem",
+        "zip",
+        "zlib",
         "apcu",
     ]
     .iter()
@@ -390,13 +407,7 @@ pub fn default_extensions() -> Vec<String> {
 
 impl Default for FpmSettings {
     fn default() -> Self {
-        Self {
-            mode: "dynamic".into(),
-            max_children: 40,
-            start_servers: 8,
-            min_spare_servers: 4,
-            max_spare_servers: 16,
-        }
+        Self { mode: "dynamic".into(), max_children: 40, start_servers: 8, min_spare_servers: 4, max_spare_servers: 16 }
     }
 }
 
@@ -478,12 +489,7 @@ impl Default for MailSettings {
 
 impl Default for SharingSettings {
     fn default() -> Self {
-        Self {
-            default_expire_days: 30,
-            user_enumeration: false,
-            profile_enabled_by_default: false,
-            default_quota: String::new(),
-        }
+        Self { default_expire_days: 30, user_enumeration: false, profile_enabled_by_default: false, default_quota: String::new() }
     }
 }
 
@@ -495,13 +501,7 @@ impl Default for RetentionSettings {
 
 impl Default for WebSettings {
     fn default() -> Self {
-        Self {
-            timeout_seconds: 3600,
-            hsts: true,
-            client_body_timeout: 300,
-            max_request_workers: 128,
-            favicon_redirects: true,
-        }
+        Self { timeout_seconds: 3600, hsts: true, client_body_timeout: 300, max_request_workers: 128, favicon_redirects: true }
     }
 }
 
@@ -521,4 +521,3 @@ impl Default for CronSettings {
         Self { interval_minutes: 5, mail_on_error: true }
     }
 }
-

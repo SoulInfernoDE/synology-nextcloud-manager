@@ -2,9 +2,7 @@
 //! profile. Nothing changes on the system; the user's own adjustments
 //! become the wanted state, and later checks compare against them.
 
-use ncm_api::{
-    CacheKind, DatabaseKind, InstanceKind, Observed, Profile, RuntimeKind, SystemFacts, TemplateId, WebServer,
-};
+use ncm_api::{CacheKind, DatabaseKind, InstanceKind, Observed, Profile, RuntimeKind, SystemFacts, TemplateId, WebServer};
 
 use crate::templates;
 
@@ -17,9 +15,10 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
 
     p.runtime.kind = if kind == InstanceKind::Native { RuntimeKind::Native } else { RuntimeKind::Docker };
     if let Some(v) = &o.php_version
-        && let Some((major, minor)) = crate::versions::major_minor(v) {
-            p.runtime.php_version = format!("{major}.{minor}");
-        }
+        && let Some((major, minor)) = crate::versions::major_minor(v)
+    {
+        p.runtime.php_version = format!("{major}.{minor}");
+    }
     if let Some(ws) = &o.web_service {
         p.runtime.web_server = if ws.backend.contains("nginx") { WebServer::Nginx } else { WebServer::Apache };
         p.web.timeout_seconds = ws.read_timeout.max(ws.connect_timeout);
@@ -32,12 +31,13 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
         p.web.hsts = portal.hsts;
     }
     if p.hostname.is_empty()
-        && let Some(url) = sys("overwrite.cli.url") {
-            let host = url.split("://").nth(1).unwrap_or(&url).split(['/', ':']).next().unwrap_or("").to_string();
-            if host != "localhost" {
-                p.hostname = host;
-            }
+        && let Some(url) = sys("overwrite.cli.url")
+    {
+        let host = url.split("://").nth(1).unwrap_or(&url).split(['/', ':']).next().unwrap_or("").to_string();
+        if host != "localhost" {
+            p.hostname = host;
         }
+    }
     p.nextcloud.trusted_domains = o
         .system_config
         .get("trusted_domains")
@@ -131,9 +131,10 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
             p.cache.kind = CacheKind::RedisPackage;
         }
         if p.cache.socket
-            && let Some(dir) = host.rsplit_once('/').map(|x| x.0).and_then(|d| d.rsplit_once('/').map(|x| x.0)) {
-                p.paths.sockets = dir.to_string();
-            }
+            && let Some(dir) = host.rsplit_once('/').map(|x| x.0).and_then(|d| d.rsplit_once('/').map(|x| x.0))
+        {
+            p.paths.sockets = dir.to_string();
+        }
     }
     if let Some(r) = &o.redis {
         if let Some(policy) = &r.policy {
@@ -154,12 +155,12 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
     }
     p.database.socket = dbhost.contains(".sock") || dbhost.contains(":/");
     // A database socket in a project folder (`<project>/sockets/…`) names the project.
-    if let Some(path) = dbhost.split_once(":/").map(|(_, rest)| format!("/{rest}")) {
-        if let Some(idx) = path.find("/sockets/") {
-            p.paths.project = path[..idx].to_string();
-            p.paths.sockets = format!("{}/sockets", p.paths.project);
-            p.paths.backups = format!("{}/backups", p.paths.project);
-        }
+    if let Some(path) = dbhost.split_once(":/").map(|(_, rest)| format!("/{rest}"))
+        && let Some(idx) = path.find("/sockets/")
+    {
+        p.paths.project = path[..idx].to_string();
+        p.paths.sockets = format!("{}/sockets", p.paths.project);
+        p.paths.backups = format!("{}/backups", p.paths.project);
     }
     if let Some(name) = sys("dbname") {
         p.database.name = name;
@@ -227,42 +228,6 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
     p
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn adopts_what_is_there() {
-        let mut o = Observed { installed: true, webroot: "/volume1/web/cloud".into(), datadirectory: Some("/volume2/cloud-data".into()), ..Observed::default() };
-        o.system_config.insert("overwrite.cli.url".into(), json!("https://cloud.example.com"));
-        o.system_config.insert("trusted_domains".into(), json!(["cloud.example.com", "192.0.2.5"]));
-        o.system_config.insert("memcache.locking".into(), json!("\\OC\\Memcache\\Redis"));
-        o.system_config.insert("redis".into(), json!({"host": "/volume1/docker/stack/sockets/redis/redis.sock", "port": 0}));
-        o.system_config.insert("dbhost".into(), json!("localhost:/volume1/docker/stack/sockets/mysqld/mysqld.sock"));
-        o.system_config.insert("loglevel".into(), json!(1));
-        o.php_fpm.insert("memory_limit".into(), "2G".into());
-        o.php_fpm.insert("session.save_handler".into(), "redis".into());
-        o.app_config.insert("files.default_quota".into(), "200,3 MB".into());
-        let facts = SystemFacts { memory_mb: 8192, ..SystemFacts::default() };
-        let p = profile_from(&o, InstanceKind::Native, &facts);
-        assert_eq!(p.template, TemplateId::Custom);
-        assert_eq!(p.hostname, "cloud.example.com");
-        assert_eq!(p.paths.webroot, "/volume1/web/cloud");
-        assert_eq!(p.paths.data, "/volume2/cloud-data");
-        assert_eq!(p.php.memory_limit, "2G");
-        assert!(p.php.sessions_in_redis);
-        assert_eq!(p.cache.kind, CacheKind::RedisContainer);
-        assert!(p.cache.socket);
-        assert_eq!(p.paths.sockets, "/volume1/docker/stack/sockets");
-        assert!(p.database.socket);
-        assert_eq!(p.nextcloud.loglevel, 1);
-        // The odd quota is kept as is: adopting changes nothing.
-        assert_eq!(p.nextcloud.sharing.default_quota, "200,3 MB");
-        assert_eq!(p.nextcloud.trusted_domains.len(), 2);
-    }
-}
-
 /// The installation's structure (paths, building blocks, address, names)
 /// with the values of a template: what "recommended" means for it.
 pub fn with_template(o: &Observed, kind: InstanceKind, facts: &SystemFacts, template: TemplateId) -> Profile {
@@ -310,4 +275,45 @@ pub fn with_template(o: &Observed, kind: InstanceKind, facts: &SystemFacts, temp
     p.web.max_request_workers = templates::apache_workers(p.php.fpm.max_children);
     p.template = template;
     p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn adopts_what_is_there() {
+        let mut o = Observed {
+            installed: true,
+            webroot: "/volume1/web/cloud".into(),
+            datadirectory: Some("/volume2/cloud-data".into()),
+            ..Observed::default()
+        };
+        o.system_config.insert("overwrite.cli.url".into(), json!("https://cloud.example.com"));
+        o.system_config.insert("trusted_domains".into(), json!(["cloud.example.com", "192.0.2.5"]));
+        o.system_config.insert("memcache.locking".into(), json!("\\OC\\Memcache\\Redis"));
+        o.system_config.insert("redis".into(), json!({"host": "/volume1/docker/stack/sockets/redis/redis.sock", "port": 0}));
+        o.system_config.insert("dbhost".into(), json!("localhost:/volume1/docker/stack/sockets/mysqld/mysqld.sock"));
+        o.system_config.insert("loglevel".into(), json!(1));
+        o.php_fpm.insert("memory_limit".into(), "2G".into());
+        o.php_fpm.insert("session.save_handler".into(), "redis".into());
+        o.app_config.insert("files.default_quota".into(), "200,3 MB".into());
+        let facts = SystemFacts { memory_mb: 8192, ..SystemFacts::default() };
+        let p = profile_from(&o, InstanceKind::Native, &facts);
+        assert_eq!(p.template, TemplateId::Custom);
+        assert_eq!(p.hostname, "cloud.example.com");
+        assert_eq!(p.paths.webroot, "/volume1/web/cloud");
+        assert_eq!(p.paths.data, "/volume2/cloud-data");
+        assert_eq!(p.php.memory_limit, "2G");
+        assert!(p.php.sessions_in_redis);
+        assert_eq!(p.cache.kind, CacheKind::RedisContainer);
+        assert!(p.cache.socket);
+        assert_eq!(p.paths.sockets, "/volume1/docker/stack/sockets");
+        assert!(p.database.socket);
+        assert_eq!(p.nextcloud.loglevel, 1);
+        // The odd quota is kept as is: adopting changes nothing.
+        assert_eq!(p.nextcloud.sharing.default_quota, "200,3 MB");
+        assert_eq!(p.nextcloud.trusted_domains.len(), 2);
+    }
 }

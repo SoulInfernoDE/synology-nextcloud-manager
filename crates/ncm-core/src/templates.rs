@@ -31,11 +31,7 @@ pub fn key(id: TemplateId) -> &'static str {
 
 /// The template that fits the NAS best when nothing is chosen.
 pub fn suggested(facts: &SystemFacts) -> TemplateId {
-    if facts.memory_mb > 0 && facts.memory_mb < 3 * 1024 {
-        TemplateId::Lean
-    } else {
-        TemplateId::Recommended
-    }
+    if facts.memory_mb > 0 && facts.memory_mb < 3 * 1024 { TemplateId::Lean } else { TemplateId::Recommended }
 }
 
 /// A profile of the template, sized for the memory and processors of the NAS.

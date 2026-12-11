@@ -32,7 +32,11 @@
 <div class="stack">
   <h1>{t('diag-title')}</h1>
   <p>{t('diag-text')}</p>
-  <div><button class="btn primary" onclick={create} disabled={!!job && job.state === 'running'}>{t('diag-create')}</button></div>
+  <div>
+    <button class="btn primary" onclick={create} disabled={!!job && job.state === 'running'}
+      >{t('diag-create')}</button
+    >
+  </div>
   {#if job}<section class="card"><JobProgress {job} ondone={() => load()} /></section>{/if}
   {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
   {#if list.length === 0}<p class="muted">{t('diag-empty')}</p>{/if}
@@ -40,9 +44,13 @@
     <section class="card row spread">
       <div>
         <strong>{date(r.created_at)}</strong>
-        <div class="muted small">{bytes(r.size)} · {#if r.verified}<span class="badge ok">{t('diag-verified')}</span>{/if}</div>
+        <div class="muted small">
+          {bytes(r.size)} · {#if r.verified}<span class="badge ok">{t('diag-verified')}</span>{/if}
+        </div>
       </div>
-      <button class="btn" onclick={() => s.api.downloadReport(r.file_name)}>{t('action-download')}</button>
+      <button class="btn" onclick={() => s.api.downloadReport(r.file_name)}
+        >{t('action-download')}</button
+      >
     </section>
   {/each}
 </div>

@@ -13,12 +13,12 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::{Form, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, post};
-use axum::Router;
 use ncm_agent::app::{App, HelperApi, PasswordCheck};
 use ncm_agent::helper_client::HelperError;
 use ncm_agent::localdsm::Check;
@@ -65,7 +65,13 @@ impl Nas {
             php_extensions_cli: vec!["curl".into(), "gd".into(), "intl".into()],
             php_extensions_fpm: vec!["curl".into(), "gd".into(), "intl".into(), "apcu".into()],
             redis_in_extension_list: Some(true),
-            fpm: Some(ncm_api::FpmSettings { mode: "dynamic".into(), max_children: 20, start_servers: 2, min_spare_servers: 1, max_spare_servers: 3 }),
+            fpm: Some(ncm_api::FpmSettings {
+                mode: "dynamic".into(),
+                max_children: 20,
+                start_servers: 2,
+                min_spare_servers: 1,
+                max_spare_servers: 3,
+            }),
             web_service: Some(ncm_api::WebServiceInfo {
                 id: "11111111-2222-3333-4444-555555555555".into(),
                 backend: "apache".into(),
@@ -75,8 +81,19 @@ impl Nas {
                 read_timeout: 60,
                 send_timeout: 60,
             }),
-            portal: Some(ncm_api::PortalInfo { id: "99999999-8888-7777-6666-555555555555".into(), fqdn: "cloud.example.com".into(), https: true, hsts: false }),
-            permissions: Some(ncm_api::PermissionReport { webroot_owner: "http:http".into(), webroot_mode: "755".into(), config_mode: "644".into(), world_readable: 32000, hardened: false }),
+            portal: Some(ncm_api::PortalInfo {
+                id: "99999999-8888-7777-6666-555555555555".into(),
+                fqdn: "cloud.example.com".into(),
+                https: true,
+                hsts: false,
+            }),
+            permissions: Some(ncm_api::PermissionReport {
+                webroot_owner: "http:http".into(),
+                webroot_mode: "755".into(),
+                config_mode: "644".into(),
+                world_readable: 32000,
+                hardened: false,
+            }),
             eadir_in_webroot: 2,
             ..Observed::default()
         };
@@ -135,8 +152,12 @@ impl Nas {
                 ok(serde_json::to_value(o).unwrap_or_default())
             }
             Request::Logs { .. } => ok(json!({ "groups": [] })),
-            Request::ReadFile { file } => ok(json!({ "content": self.files.get(&ncm_core::plan::file_key(file)).cloned().unwrap_or_default(), "exists": true, "managed": false })),
-            Request::ReadBlock { file } => ok(json!({ "content": self.files.get(&ncm_core::plan::block_key(*file)).cloned().unwrap_or_default() })),
+            Request::ReadFile { file } => ok(
+                json!({ "content": self.files.get(&ncm_core::plan::file_key(file)).cloned().unwrap_or_default(), "exists": true, "managed": false }),
+            ),
+            Request::ReadBlock { file } => {
+                ok(json!({ "content": self.files.get(&ncm_core::plan::block_key(*file)).cloned().unwrap_or_default() }))
+            }
             Request::WriteFile { file, content, .. } => {
                 if matches!(file, ncm_core::protocol::ManagedFile::PhpCliIni { .. }) {
                     self.observed.php_extensions_cli.extend(["apcu".to_string(), "redis".to_string()]);
@@ -198,11 +219,23 @@ impl Nas {
                 ok(json!({ "output": "ok" }))
             }
             Request::CronTask { spec } => {
-                self.cron = Some(ncm_api::CronTaskInfo { name: spec.name.clone(), enabled: true, command: spec.command.clone(), interval_minutes: spec.interval_minutes, mail_on_error: spec.mail_on_error });
+                self.cron = Some(ncm_api::CronTaskInfo {
+                    name: spec.name.clone(),
+                    enabled: true,
+                    command: spec.command.clone(),
+                    interval_minutes: spec.interval_minutes,
+                    mail_on_error: spec.mail_on_error,
+                });
                 ok(json!({ "id": 7 }))
             }
             Request::Permissions { .. } => {
-                self.observed.permissions = Some(ncm_api::PermissionReport { webroot_owner: "root:http".into(), webroot_mode: "750".into(), config_mode: "640".into(), world_readable: 0, hardened: true });
+                self.observed.permissions = Some(ncm_api::PermissionReport {
+                    webroot_owner: "root:http".into(),
+                    webroot_mode: "750".into(),
+                    config_mode: "640".into(),
+                    world_readable: 0,
+                    hardened: true,
+                });
                 ok(json!({ "changed": 3 }))
             }
             Request::RemoveEaDir { .. } => {
@@ -311,7 +344,12 @@ async fn entry(State(g): State<Gateway>, headers: HeaderMap, Form(form): Form<BT
         }
         ("SYNO.Core.User.PasswordConfirm", "auth") => {
             let ok = session_user(&g, &headers).is_some() && form.get("password").is_some_and(|p| p.trim_matches('"') == ADMIN_PASSWORD);
-            axum::Json(if ok { json!({ "success": true, "data": { "SynoConfirmPWToken": "confirm" } }) } else { json!({ "success": false, "error": { "code": 400 } }) }).into_response()
+            axum::Json(if ok {
+                json!({ "success": true, "data": { "SynoConfirmPWToken": "confirm" } })
+            } else {
+                json!({ "success": false, "error": { "code": 400 } })
+            })
+            .into_response()
         }
         ("SYNO.Core.EventScheduler", "get") => axum::Json(json!({ "success": true, "data": {} })).into_response(),
         _ => axum::Json(json!({ "success": true, "data": {} })).into_response(),
@@ -335,17 +373,26 @@ async fn api(State(g): State<Gateway>, method: Method, uri: Uri, headers: Header
         None => path.clone(),
     };
     let reply = |status: u16, body: Body, content_type: &str| {
-        Response::builder().status(StatusCode::OK).header("x-ncm-status", status.to_string()).header("content-type", content_type).body(body).unwrap_or_default()
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("x-ncm-status", status.to_string())
+            .header("content-type", content_type)
+            .body(body)
+            .unwrap_or_default()
     };
-    let deny = |status: u16, code: &str| reply(status, Body::from(json!({ "code": code, "message": format!("error-{code}") }).to_string()), "application/json");
+    let deny = |status: u16, code: &str| {
+        reply(status, Body::from(json!({ "code": code, "message": format!("error-{code}") }).to_string()), "application/json")
+    };
     let client = headers.get("x-ncm-client").and_then(|v| v.to_str().ok()).unwrap_or_default();
     if client != "dsm-window" && client != "app" {
         return deny(403, "client-header");
     }
-    if let (Some(origin), Some(host)) = (headers.get("origin").and_then(|v| v.to_str().ok()), headers.get("host").and_then(|v| v.to_str().ok())) {
-        if origin != format!("https://{host}") && origin != format!("http://{host}") {
-            return deny(403, "origin");
-        }
+    if let (Some(origin), Some(host)) =
+        (headers.get("origin").and_then(|v| v.to_str().ok()), headers.get("host").and_then(|v| v.to_str().ok()))
+        && origin != format!("https://{host}")
+        && origin != format!("http://{host}")
+    {
+        return deny(403, "origin");
     }
     let mut req = axum::http::Request::builder().method(method).uri(&target);
     for name in ["x-ncm-client", "x-ncm-device", "x-ncm-time", "x-ncm-nonce", "x-ncm-signature", "content-type"] {

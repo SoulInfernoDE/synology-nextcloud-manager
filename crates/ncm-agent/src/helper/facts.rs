@@ -33,7 +33,11 @@ pub fn facts() -> SystemFacts {
         .map(|d| {
             d.filter_map(Result::ok)
                 .filter_map(|e| e.file_name().to_str().map(str::to_string))
-                .filter_map(|n| n.strip_prefix("php").filter(|v| v.len() == 2 && v.chars().all(|c| c.is_ascii_digit())).map(|v| format!("{}.{}", &v[..1], &v[1..])))
+                .filter_map(|n| {
+                    n.strip_prefix("php")
+                        .filter(|v| v.len() == 2 && v.chars().all(|c| c.is_ascii_digit()))
+                        .map(|v| format!("{}.{}", &v[..1], &v[1..]))
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -45,7 +49,14 @@ pub fn facts() -> SystemFacts {
             let mut v: Vec<String> = d
                 .filter_map(Result::ok)
                 .filter_map(|e| e.file_name().to_str().map(str::to_string))
-                .filter(|n| n != "lo" && !n.starts_with("docker") && !n.starts_with("veth") && !n.starts_with("br-") && !n.starts_with("sit") && !n.starts_with("tun"))
+                .filter(|n| {
+                    n != "lo"
+                        && !n.starts_with("docker")
+                        && !n.starts_with("veth")
+                        && !n.starts_with("br-")
+                        && !n.starts_with("sit")
+                        && !n.starts_with("tun")
+                })
                 .collect();
             v.sort();
             v
@@ -59,7 +70,8 @@ pub fn facts() -> SystemFacts {
                 let f: Vec<&str> = l.split_whitespace().collect();
                 (f.len() > 2 && f[1] == v).then(|| f[2].to_string())
             });
-            let (free_bytes, total_bytes) = rustix::fs::statvfs(v.as_str()).map_or((0, 0), |s| (s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize));
+            let (free_bytes, total_bytes) =
+                rustix::fs::statvfs(v.as_str()).map_or((0, 0), |s| (s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize));
             VolumeInfo { path: v, filesystem: filesystem.unwrap_or_default(), free_bytes, total_bytes, ssd: false }
         })
         .collect();

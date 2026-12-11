@@ -90,8 +90,16 @@ impl App {
     /// Calls the helper with the usual time limit for the request.
     pub fn ask(&self, request: &Request) -> Result<serde_json::Value, HelperError> {
         let seconds = match request {
-            Request::Ping | Request::ReadFile { .. } | Request::ReadBlock { .. } | Request::EnsureSecret { .. } | Request::SetSecret { .. } => 30,
-            Request::Updater { .. } | Request::FetchNextcloud { .. } | Request::Occ { .. } | Request::DumpDatabase { .. } | Request::Compose { .. } => 3900,
+            Request::Ping
+            | Request::ReadFile { .. }
+            | Request::ReadBlock { .. }
+            | Request::EnsureSecret { .. }
+            | Request::SetSecret { .. } => 30,
+            Request::Updater { .. }
+            | Request::FetchNextcloud { .. }
+            | Request::Occ { .. }
+            | Request::DumpDatabase { .. }
+            | Request::Compose { .. } => 3900,
             Request::Diagnostics | Request::Observe { deep: true, .. } => 1200,
             _ => 600,
         };

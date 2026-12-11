@@ -58,7 +58,12 @@ export class ManagerState {
     this.loading = true;
     try {
       this.info = await this.api.info();
-      i18n.lang = pickLanguage(localStorage.getItem('ncm-lang'), languageHint, this.info.session.language, navigator.language);
+      i18n.lang = pickLanguage(
+        localStorage.getItem('ncm-lang'),
+        languageHint,
+        this.info.session.language,
+        navigator.language,
+      );
       await this.refresh();
       if (this.instances.length === 0 && this.info.helper.state === 'ready') {
         const job = await this.api.discover();

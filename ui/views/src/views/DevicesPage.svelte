@@ -53,10 +53,17 @@
   <section class="card stack">
     <div class="row spread">
       <h2>{t('devices-remote')}</h2>
-      <button class="btn {remote ? '' : 'primary'}" role="switch" aria-checked={remote} onclick={toggle}>{remote ? t('on') : t('off')}</button>
+      <button
+        class="btn {remote ? '' : 'primary'}"
+        role="switch"
+        aria-checked={remote}
+        onclick={toggle}>{remote ? t('on') : t('off')}</button
+      >
     </div>
     <p class="muted">{t('devices-remote-text')}</p>
-    <p class="notice {remote ? 'warn' : ''}">{remote ? t('devices-remote-on') : t('devices-remote-off')}</p>
+    <p class="notice {remote ? 'warn' : ''}">
+      {remote ? t('devices-remote-on') : t('devices-remote-off')}
+    </p>
   </section>
 
   {#if remote && s.info?.session.mode === 'dsm_session'}
@@ -69,7 +76,8 @@
           <div class="stack">
             <span class="muted small">{t('devices-code')}</span>
             <code class="code">{offer.code}</code>
-            <span class="muted small">{t('devices-expires', { date: date(offer.expires_at) })}</span>
+            <span class="muted small">{t('devices-expires', { date: date(offer.expires_at) })}</span
+            >
           </div>
         </div>
       {:else}
@@ -88,7 +96,12 @@
           <li class="row spread">
             <div>
               <strong>{d.name}</strong> <span class="muted small">({d.user})</span>
-              <div class="muted small">{d.last_used ? t('devices-last-used', { when: ago(d.last_used) }) : ''} · {t('devices-expires', { date: date(d.expires_at) })}</div>
+              <div class="muted small">
+                {d.last_used ? t('devices-last-used', { when: ago(d.last_used) }) : ''} · {t(
+                  'devices-expires',
+                  { date: date(d.expires_at) },
+                )}
+              </div>
             </div>
             <button class="btn danger small" onclick={() => revoke(d)}>{t('action-revoke')}</button>
           </li>

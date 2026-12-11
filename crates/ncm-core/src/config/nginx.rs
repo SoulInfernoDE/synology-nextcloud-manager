@@ -31,10 +31,7 @@ pub fn user_conf_path(service_id: &str) -> Option<String> {
 
 /// Web Station's service ids are UUIDs.
 pub fn valid_service_id(id: &str) -> bool {
-    id.len() == 36
-        && id.chars().enumerate().all(|(i, c)| {
-            if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() }
-        })
+    id.len() == 36 && id.chars().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() })
 }
 
 fn headers(hsts: bool) -> String {
@@ -53,11 +50,7 @@ fn headers(hsts: bool) -> String {
 
 fn indent(text: &str, level: usize) -> String {
     let pad = "    ".repeat(level);
-    text.lines()
-        .map(|l| if l.is_empty() { String::new() } else { format!("{pad}{l}") })
-        .collect::<Vec<_>>()
-        .join("\n")
-        + "\n"
+    text.lines().map(|l| if l.is_empty() { String::new() } else { format!("{pad}{l}") }).collect::<Vec<_>>().join("\n") + "\n"
 }
 
 /// The include file for a native nginx service.

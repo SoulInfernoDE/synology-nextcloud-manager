@@ -66,9 +66,10 @@ pub fn database_support(kind: &str, version: &str, nextcloud: Option<&str>) -> O
         return Some((format!("{}.{}", now.mariadb_min.0, now.mariadb_min.1), Severity::Critical));
     }
     if let Some(n) = next
-        && v < n.mariadb_min {
-            return Some((format!("{}.{}", n.mariadb_min.0, n.mariadb_min.1), Severity::Warning));
-        }
+        && v < n.mariadb_min
+    {
+        return Some((format!("{}.{}", n.mariadb_min.0, n.mariadb_min.1), Severity::Warning));
+    }
     None
 }
 

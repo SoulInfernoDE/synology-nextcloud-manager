@@ -14,9 +14,12 @@
   $effect(() => {
     let stopped = false;
     s.api
-      .follow(untrack(() => initial.id), (j) => {
-        if (!stopped) job = j;
-      })
+      .follow(
+        untrack(() => initial.id),
+        (j) => {
+          if (!stopped) job = j;
+        },
+      )
       .then((j) => {
         if (!stopped) ondone?.(j);
       })
@@ -25,7 +28,8 @@
   });
 
   async function resume() {
-    if (['apply', 'update', 'install', 'restore'].includes(job.kind) && !(await s.ensureStepUp())) return;
+    if (['apply', 'update', 'install', 'restore'].includes(job.kind) && !(await s.ensureStepUp()))
+      return;
     try {
       await s.api.resume(job.id);
       job = { ...job, state: 'running' };
@@ -35,21 +39,43 @@
       error = s.message(e);
     }
   }
-  const icon: Record<string, string> = { done: 'check', failed: 'x', running: 'refresh', pending: 'chevron', skipped: 'chevron' };
+  const icon: Record<string, string> = {
+    done: 'check',
+    failed: 'x',
+    running: 'refresh',
+    pending: 'chevron',
+    skipped: 'chevron',
+  };
 </script>
 
 <section class="job" aria-live="polite" aria-busy={job.state === 'running'}>
   <div class="row spread">
     <h3>{t(`job-title-${job.kind}`)}</h3>
-    <span class="badge {job.state === 'done' ? 'ok' : job.state === 'failed' ? 'critical' : job.state === 'paused' ? 'warning' : 'info'}">{t(`job-state-${job.state}`)}</span>
+    <span
+      class="badge {job.state === 'done'
+        ? 'ok'
+        : job.state === 'failed'
+          ? 'critical'
+          : job.state === 'paused'
+            ? 'warning'
+            : 'info'}">{t(`job-state-${job.state}`)}</span
+    >
   </div>
   <ol class="steps">
     {#each job.steps as step, i (i)}
       <li class={step.state}>
         <span class="mark"><Icon name={icon[step.state] ?? 'chevron'} size={16} /></span>
-        <span class="label">{t(step.key, step.args)}{#if step.args?.target}<span class="muted small"> · {step.args.target}</span>{/if}</span>
+        <span class="label"
+          >{t(step.key, step.args)}{#if step.args?.target}<span class="muted small">
+              · {step.args.target}</span
+            >{/if}</span
+        >
         {#if step.log}
-          <button class="btn ghost small" aria-expanded={!!open[i]} onclick={() => (open[i] = !open[i])}>{t('job-log')}</button>
+          <button
+            class="btn ghost small"
+            aria-expanded={!!open[i]}
+            onclick={() => (open[i] = !open[i])}>{t('job-log')}</button
+          >
         {/if}
         {#if open[i]}<pre class="log">{step.log}</pre>{/if}
       </li>

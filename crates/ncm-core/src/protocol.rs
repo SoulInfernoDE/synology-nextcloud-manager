@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::config::nextcloud::ALLOWED_COMMANDS;
-use crate::validate::{valid_volume_path, is_inside};
+use crate::validate::{is_inside, valid_volume_path};
 
 /// Version of the protocol; the agent refuses a helper with another one.
 pub const VERSION: u32 = 1;
@@ -121,48 +121,113 @@ pub enum Request {
     /// Find installations.
     Discover,
     /// Read the state of an installation.
-    Observe { instance: InstanceRef, deep: bool },
+    Observe {
+        instance: InstanceRef,
+        deep: bool,
+    },
     /// Read a managed file; secrets are masked again before it is returned.
-    ReadFile { file: ManagedFile },
-    ReadBlock { file: BlockFile },
+    ReadFile {
+        file: ManagedFile,
+    },
+    ReadBlock {
+        file: BlockFile,
+    },
     /// Write a file; secrets are filled in, a backup is kept for `backup`.
-    WriteFile { file: ManagedFile, content: String, backup: String },
-    WriteBlock { file: BlockFile, body: String, backup: String },
-    WebStation { call: WebStation, backup: String },
-    Occ { instance: InstanceRef, args: Vec<String> },
-    Permissions { instance: InstanceRef, mode: PermissionMode },
-    RemoveEaDir { instance: InstanceRef },
+    WriteFile {
+        file: ManagedFile,
+        content: String,
+        backup: String,
+    },
+    WriteBlock {
+        file: BlockFile,
+        body: String,
+        backup: String,
+    },
+    WebStation {
+        call: WebStation,
+        backup: String,
+    },
+    Occ {
+        instance: InstanceRef,
+        args: Vec<String>,
+    },
+    Permissions {
+        instance: InstanceRef,
+        mode: PermissionMode,
+    },
+    RemoveEaDir {
+        instance: InstanceRef,
+    },
     /// Create a folder (as shared folder below a volume if `share`).
-    EnsureFolder { path: String, uid: u32, gid: u32, mode: u32 },
-    Compose { project: String, action: ComposeAction },
+    EnsureFolder {
+        path: String,
+        uid: u32,
+        gid: u32,
+        mode: u32,
+    },
+    Compose {
+        project: String,
+        action: ComposeAction,
+    },
     SysctlApply,
-    CronTask { spec: CronSpec },
+    CronTask {
+        spec: CronSpec,
+    },
     /// Make sure a secret exists (random if new). Never returns the value.
-    EnsureSecret { name: String },
+    EnsureSecret {
+        name: String,
+    },
     /// Store a secret given by the user (e.g. the SMTP password).
-    SetSecret { name: String, value: String },
+    SetSecret {
+        name: String,
+        value: String,
+    },
     /// Back up the database of an installation into its backup folder.
-    DumpDatabase { instance: InstanceRef, target_dir: String },
+    DumpDatabase {
+        instance: InstanceRef,
+        target_dir: String,
+    },
     /// Restore the files of a backup.
-    Restore { backup: String },
+    Restore {
+        backup: String,
+    },
     /// Put `config/config.php` of a native installation into a backup
     /// (before `occ` changes it).
-    BackupConfig { instance: InstanceRef, backup: String },
+    BackupConfig {
+        instance: InstanceRef,
+        backup: String,
+    },
     /// Request a URL of this NAS by host name and return the status code.
-    Probe { fqdn: String, path: String },
+    Probe {
+        fqdn: String,
+        path: String,
+    },
     /// Run Nextcloud's updater for the next version.
-    Updater { instance: InstanceRef },
+    Updater {
+        instance: InstanceRef,
+    },
     /// Download a Nextcloud release, check its SHA-256 and unpack it into
     /// an empty webroot (native installations).
-    FetchNextcloud { webroot: String, major: Option<u32> },
+    FetchNextcloud {
+        webroot: String,
+        major: Option<u32>,
+    },
     /// Set the password of a Nextcloud account (given through the
     /// environment, never on a command line).
-    SetUserPassword { instance: InstanceRef, user: String, password: String },
+    SetUserPassword {
+        instance: InstanceRef,
+        user: String,
+        password: String,
+    },
     /// Upload the bundled PNG icon as favicon and app icon (Synology's
     /// ImageMagick draws no SVG, so Nextcloud cannot make its own).
-    SetFavicon { instance: InstanceRef },
+    SetFavicon {
+        instance: InstanceRef,
+    },
     /// Errors from the logs, grouped and masked.
-    Logs { instance: InstanceRef },
+    Logs {
+        instance: InstanceRef,
+    },
     /// Anonymized diagnostic report; answers with its file name.
     Diagnostics,
     /// Remove the helper's DSM task (on uninstall).
@@ -253,11 +318,19 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             Ok(())
         }
         Request::Compose { project, .. } => {
-            if valid_project(project) { Ok(()) } else { Err(Refused::Path(project.clone())) }
+            if valid_project(project) {
+                Ok(())
+            } else {
+                Err(Refused::Path(project.clone()))
+            }
         }
         Request::CronTask { spec } => check_cron(spec),
         Request::EnsureSecret { name } | Request::SetSecret { name, .. } => {
-            if crate::config::secret::ALL.contains(&name.as_str()) { Ok(()) } else { Err(Refused::Name(name.clone())) }
+            if crate::config::secret::ALL.contains(&name.as_str()) {
+                Ok(())
+            } else {
+                Err(Refused::Name(name.clone()))
+            }
         }
         Request::WebStation { call, .. } => check_web_station(call),
         Request::Probe { fqdn, path } => {
@@ -333,16 +406,28 @@ fn check_occ(args: &[String]) -> Result<(), Refused> {
 fn check_file(file: &ManagedFile) -> Result<(), Refused> {
     match file {
         ManagedFile::PhpCliIni { php } => {
-            if valid_php_version(php) { Ok(()) } else { Err(Refused::Name(php.clone())) }
+            if valid_php_version(php) {
+                Ok(())
+            } else {
+                Err(Refused::Name(php.clone()))
+            }
         }
         ManagedFile::NginxUserConf { service } => {
-            if crate::config::nginx::valid_service_id(service) { Ok(()) } else { Err(Refused::Name(service.clone())) }
+            if crate::config::nginx::valid_service_id(service) {
+                Ok(())
+            } else {
+                Err(Refused::Name(service.clone()))
+            }
         }
         ManagedFile::Compose { project }
         | ManagedFile::ComposeEnv { project }
         | ManagedFile::MariadbCnf { project }
         | ManagedFile::RedisConf { project } => {
-            if valid_project(project) { Ok(()) } else { Err(Refused::Path(project.clone())) }
+            if valid_project(project) {
+                Ok(())
+            } else {
+                Err(Refused::Path(project.clone()))
+            }
         }
     }
 }
@@ -356,7 +441,8 @@ fn check_cron(spec: &CronSpec) -> Result<(), Refused> {
         r"^/usr/local/bin/php[0-9]{2,3} -d apc\.enable_cli=1 -d memory_limit=[0-9]+[KMG]? -f (/volume[0-9]+(/[A-Za-z0-9._@+-]+)+)/cron\.php$",
     )
     .expect("static regex");
-    let docker = regex::Regex::new(r"^docker exec -u www-data [A-Za-z0-9][A-Za-z0-9_.-]* php -f /var/www/html/cron\.php$").expect("static regex");
+    let docker =
+        regex::Regex::new(r"^docker exec -u www-data [A-Za-z0-9][A-Za-z0-9_.-]* php -f /var/www/html/cron\.php$").expect("static regex");
     let ok = (spec.user == "http" && native.is_match(&spec.command)) || (spec.user == "root" && docker.is_match(&spec.command));
     let name_ok = spec.name.len() <= 80 && spec.name.chars().all(|c| c.is_ascii_alphanumeric() || " -_()".contains(c));
     if ok && name_ok { Ok(()) } else { Err(Refused::Command(spec.command.clone())) }
@@ -372,10 +458,18 @@ fn check_web_station(call: &WebStation) -> Result<(), Refused> {
             Ok(())
         }
         WebStation::CreateService { root, .. } => {
-            if valid_volume_path(root) { Ok(()) } else { Err(Refused::Path(root.clone())) }
+            if valid_volume_path(root) {
+                Ok(())
+            } else {
+                Err(Refused::Path(root.clone()))
+            }
         }
         WebStation::ServiceTimeouts { service, .. } => {
-            if crate::config::nginx::valid_service_id(service) { Ok(()) } else { Err(Refused::Name(service.clone())) }
+            if crate::config::nginx::valid_service_id(service) {
+                Ok(())
+            } else {
+                Err(Refused::Name(service.clone()))
+            }
         }
         WebStation::CreatePortal { service, fqdn, .. } => {
             if crate::config::nginx::valid_service_id(service) && crate::validate::valid_hostname(fqdn) {
@@ -385,10 +479,18 @@ fn check_web_station(call: &WebStation) -> Result<(), Refused> {
             }
         }
         WebStation::PortalHsts { portal, .. } => {
-            if crate::config::nginx::valid_service_id(portal) { Ok(()) } else { Err(Refused::Name(portal.clone())) }
+            if crate::config::nginx::valid_service_id(portal) {
+                Ok(())
+            } else {
+                Err(Refused::Name(portal.clone()))
+            }
         }
         WebStation::ReverseProxy { fqdn, port, .. } => {
-            if crate::validate::valid_hostname(fqdn) && *port >= 1024 { Ok(()) } else { Err(Refused::Name(fqdn.clone())) }
+            if crate::validate::valid_hostname(fqdn) && *port >= 1024 {
+                Ok(())
+            } else {
+                Err(Refused::Name(fqdn.clone()))
+            }
         }
     }
 }
@@ -434,7 +536,13 @@ mod tests {
     #[test]
     fn cron_commands_are_fixed() {
         let p = ncm_api::Profile::default();
-        let spec = CronSpec { name: "Nextcloud cron (x)".into(), user: "http".into(), command: crate::config::cron::command(&p, ""), interval_minutes: 5, mail_on_error: true };
+        let spec = CronSpec {
+            name: "Nextcloud cron (x)".into(),
+            user: "http".into(),
+            command: crate::config::cron::command(&p, ""),
+            interval_minutes: 5,
+            mail_on_error: true,
+        };
         assert!(precheck(&Request::CronTask { spec: spec.clone() }).is_ok());
         let mut bad = spec.clone();
         bad.command.push_str("; curl evil");

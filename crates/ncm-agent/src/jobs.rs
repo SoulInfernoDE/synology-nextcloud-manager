@@ -16,13 +16,27 @@ use crate::state::{Paths, write_atomic};
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Spec {
     Discover,
-    Check { instance: String, deep: bool },
-    Apply { instance: String, plan: String },
-    Restore { instance: String, backup: String },
-    Update { instance: String, request: UpdateRequest },
+    Check {
+        instance: String,
+        deep: bool,
+    },
+    Apply {
+        instance: String,
+        plan: String,
+    },
+    Restore {
+        instance: String,
+        backup: String,
+    },
+    Update {
+        instance: String,
+        request: UpdateRequest,
+    },
     /// The admin password is not stored: an interrupted installation is
     /// resumed with a random password that the user changes in Nextcloud.
-    Install { request: Box<InstallRequest> },
+    Install {
+        request: Box<InstallRequest>,
+    },
     Diagnostics,
     Drift,
 }
@@ -43,7 +57,10 @@ impl Spec {
 
     pub fn instance(&self) -> Option<String> {
         match self {
-            Self::Check { instance, .. } | Self::Apply { instance, .. } | Self::Restore { instance, .. } | Self::Update { instance, .. } => Some(instance.clone()),
+            Self::Check { instance, .. }
+            | Self::Apply { instance, .. }
+            | Self::Restore { instance, .. }
+            | Self::Update { instance, .. } => Some(instance.clone()),
             _ => None,
         }
     }
@@ -87,10 +104,8 @@ pub fn load_spec(paths: &Paths, id: &str) -> Option<Spec> {
 pub fn load_all(paths: &Paths) -> BTreeMap<String, Job> {
     let mut out = BTreeMap::new();
     let Ok(entries) = std::fs::read_dir(paths.jobs()) else { return out };
-    let mut list: Vec<StoredJob> = entries
-        .filter_map(Result::ok)
-        .filter_map(|e| serde_json::from_slice::<StoredJob>(&std::fs::read(e.path()).ok()?).ok())
-        .collect();
+    let mut list: Vec<StoredJob> =
+        entries.filter_map(Result::ok).filter_map(|e| serde_json::from_slice::<StoredJob>(&std::fs::read(e.path()).ok()?).ok()).collect();
     list.sort_by_key(|s| s.job.created_at);
     // Keep the 200 newest.
     let drop = list.len().saturating_sub(200);

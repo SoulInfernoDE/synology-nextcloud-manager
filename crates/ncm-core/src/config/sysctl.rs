@@ -22,11 +22,7 @@ pub const ALLOWED: &[&str] = &[
 
 /// Body of the managed block.
 pub fn block(values: &BTreeMap<String, String>) -> String {
-    values
-        .iter()
-        .filter(|(k, _)| ALLOWED.contains(&k.as_str()))
-        .map(|(k, v)| format!("{k} = {v}\n"))
-        .collect()
+    values.iter().filter(|(k, _)| ALLOWED.contains(&k.as_str())).map(|(k, v)| format!("{k} = {v}\n")).collect()
 }
 
 /// Reads `key = value` lines.

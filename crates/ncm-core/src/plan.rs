@@ -72,10 +72,7 @@ struct Builder<'a> {
 impl Builder<'_> {
     fn push(&mut self, title: &str, target: &str, diff: String, request: Request) {
         let id = format!("{}-{}", self.plan_id, self.steps.len() + 1);
-        self.steps.push(Step {
-            change: Change { id, title: title.into(), args: BTreeMap::new(), target: target.into(), diff },
-            request,
-        });
+        self.steps.push(Step { change: Change { id, title: title.into(), args: BTreeMap::new(), target: target.into(), diff }, request });
     }
 
     fn write_file(&mut self, title: &str, file: ManagedFile, target: &str, content: String) {
@@ -151,15 +148,29 @@ pub fn build(
                     interval_minutes: p.cron.interval_minutes,
                     mail_on_error: p.cron.mail_on_error,
                 };
-                let before = o.cron_task.as_ref().map(|t| format!("{} ({} min, {})\n", t.command, t.interval_minutes, if t.enabled { "on" } else { "off" })).unwrap_or_default();
+                let before = o
+                    .cron_task
+                    .as_ref()
+                    .map(|t| format!("{} ({} min, {})\n", t.command, t.interval_minutes, if t.enabled { "on" } else { "off" }))
+                    .unwrap_or_default();
                 let after = format!("{} ({} min, on)\n", spec.command, spec.interval_minutes);
                 b.push("change-cron-task", &format!("dsm-task:{}", spec.name), diff(&before, &after, "task"), Request::CronTask { spec });
             }
             Fix::Permissions if native => {
-                b.push("change-permissions", &p.paths.webroot, "root:http 750/640, apps config themes updater: http\n".into(), Request::Permissions { instance: instance.clone(), mode: PermissionMode::Hardened });
+                b.push(
+                    "change-permissions",
+                    &p.paths.webroot,
+                    "root:http 750/640, apps config themes updater: http\n".into(),
+                    Request::Permissions { instance: instance.clone(), mode: PermissionMode::Hardened },
+                );
             }
             Fix::RemoveEaDir => {
-                b.push("change-eadir", &o.webroot, format!("- {} @eaDir\n", o.eadir_in_webroot), Request::RemoveEaDir { instance: instance.clone() });
+                b.push(
+                    "change-eadir",
+                    &o.webroot,
+                    format!("- {} @eaDir\n", o.eadir_in_webroot),
+                    Request::RemoveEaDir { instance: instance.clone() },
+                );
             }
             Fix::DbIndices => {
                 for cmd in ["db:add-missing-indices", "db:add-missing-columns", "db:add-missing-primary-keys"] {
@@ -170,7 +181,12 @@ pub fn build(
             Fix::RedisConfig => redis_config(&mut b),
             Fix::WebService => {
                 if let Some(portal) = &s.portal_id {
-                    b.push("change-portal-hsts", &format!("portal:{portal}"), "+ hsts\n".into(), Request::WebStation { call: WebStation::PortalHsts { portal: portal.clone(), hsts: true }, backup: plan_id.into() });
+                    b.push(
+                        "change-portal-hsts",
+                        &format!("portal:{portal}"),
+                        "+ hsts\n".into(),
+                        Request::WebStation { call: WebStation::PortalHsts { portal: portal.clone(), hsts: true }, backup: plan_id.into() },
+                    );
                 }
             }
             Fix::MaintenanceOff => b.occ("change-maintenance-off", vec!["maintenance:mode".into(), "--off".into()]),
@@ -192,7 +208,12 @@ fn php_profile(b: &mut Builder<'_>) {
         return;
     }
     let target = format!("php-profile:{}", b.p.runtime.php_profile);
-    b.push("change-php-profile", &target, diff(&before, &after, &target), Request::WebStation { call: WebStation::PhpProfile { profile: new }, backup: b.plan_id.into() });
+    b.push(
+        "change-php-profile",
+        &target,
+        diff(&before, &after, &target),
+        Request::WebStation { call: WebStation::PhpProfile { profile: new }, backup: b.plan_id.into() },
+    );
 }
 
 /// The profile fields that matter, one per line, for diffs.
@@ -270,12 +291,23 @@ fn db_config(b: &mut Builder<'_>) {
         DatabaseKind::MariadbContainer => {
             let project = b.p.paths.project.clone();
             let cnf = mariadb::server_cnf(b.p, Some("/run/mysqld/mysqld.sock"));
-            b.write_file("change-db-config", ManagedFile::MariadbCnf { project: project.clone() }, &format!("{project}/conf/mariadb.cnf"), cnf);
-            b.push("change-db-restart", &project, "restart mariadb\n".into(), Request::Compose { project: project.clone(), action: ComposeAction::Restart });
+            b.write_file(
+                "change-db-config",
+                ManagedFile::MariadbCnf { project: project.clone() },
+                &format!("{project}/conf/mariadb.cnf"),
+                cnf,
+            );
+            b.push(
+                "change-db-restart",
+                &project,
+                "restart mariadb\n".into(),
+                Request::Compose { project: project.clone(), action: ComposeAction::Restart },
+            );
         }
         DatabaseKind::Mariadb10Package => {
             let cnf = mariadb::server_cnf(b.p, None).replace("[mysqld]\n", "").replace("[client]\n", "");
-            let body: String = cnf.lines().filter(|l| !l.starts_with('#') && !l.starts_with("default_character_set")).map(|l| format!("{l}\n")).collect();
+            let body: String =
+                cnf.lines().filter(|l| !l.starts_with('#') && !l.starts_with("default_character_set")).map(|l| format!("{l}\n")).collect();
             b.write_block("change-db-config", BlockFile::Mariadb10Cnf, "/var/packages/MariaDB10/etc/my.cnf", format!("[mysqld]\n{body}"));
             b.warnings.push("plan-mariadb10-restart".into());
         }
@@ -289,14 +321,40 @@ fn redis_config(b: &mut Builder<'_>) {
         return;
     }
     let project = b.p.paths.project.clone();
-    b.push("change-secret-redis", "secret:redis_password", "+ password (random)\n".into(), Request::EnsureSecret { name: config::secret::REDIS.into() });
+    b.push(
+        "change-secret-redis",
+        "secret:redis_password",
+        "+ password (random)\n".into(),
+        Request::EnsureSecret { name: config::secret::REDIS.into() },
+    );
     let socket_dir = (b.p.runtime.kind == RuntimeKind::Native).then_some("/run/redis");
-    b.write_file("change-redis-config", ManagedFile::RedisConf { project: project.clone() }, &format!("{project}/conf/redis.conf"), redis::redis_conf(b.p, socket_dir));
-    b.write_file("change-compose-env", ManagedFile::ComposeEnv { project: project.clone() }, &format!("{project}/.env"), compose::env_file(b.p));
-    b.push("change-redis-restart", &project, "restart redis\n".into(), Request::Compose { project: project.clone(), action: ComposeAction::Restart });
+    b.write_file(
+        "change-redis-config",
+        ManagedFile::RedisConf { project: project.clone() },
+        &format!("{project}/conf/redis.conf"),
+        redis::redis_conf(b.p, socket_dir),
+    );
+    b.write_file(
+        "change-compose-env",
+        ManagedFile::ComposeEnv { project: project.clone() },
+        &format!("{project}/.env"),
+        compose::env_file(b.p),
+    );
+    b.push(
+        "change-redis-restart",
+        &project,
+        "restart redis\n".into(),
+        Request::Compose { project: project.clone(), action: ComposeAction::Restart },
+    );
     b.occ(
         "change-nc-system",
-        vec!["config:system:set".into(), "redis".into(), "password".into(), format!("--value={}", config::secret(config::secret::REDIS)), "--type=string".into()],
+        vec![
+            "config:system:set".into(),
+            "redis".into(),
+            "password".into(),
+            format!("--value={}", config::secret(config::secret::REDIS)),
+            "--type=string".into(),
+        ],
     );
 }
 
@@ -312,14 +370,20 @@ mod tests {
         p.hostname = "cloud.example.com".into();
         let o = Observed { installed: true, webroot: p.paths.webroot.clone(), background_mode: Some("ajax".into()), ..Observed::default() };
         let i = InstanceRef { kind: InstanceKind::Native, path: p.paths.webroot.clone(), container: String::new(), php: "8.4".into() };
-        let s = Surroundings { php_profile_uuid: Some("bce5016e-ecae-4458-b318-066444779cb6".into()), php_backend: Some(13), cron_name: "Nextcloud cron (nc)".into(), ..Surroundings::default() };
+        let s = Surroundings {
+            php_profile_uuid: Some("bce5016e-ecae-4458-b318-066444779cb6".into()),
+            php_backend: Some(13),
+            cron_name: "Nextcloud cron (nc)".into(),
+            ..Surroundings::default()
+        };
         (p, o, facts, i, s)
     }
 
     #[test]
     fn plans_have_diffs_and_requests() {
         let (p, o, facts, i, s) = setup();
-        let (steps, warnings) = build(&[Fix::PhpCli, Fix::ApacheConf, Fix::NextcloudConfig, Fix::PhpProfile, Fix::CronTask], &p, &o, &facts, &i, &s, "plan1");
+        let (steps, warnings) =
+            build(&[Fix::PhpCli, Fix::ApacheConf, Fix::NextcloudConfig, Fix::PhpProfile, Fix::CronTask], &p, &o, &facts, &i, &s, "plan1");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert!(steps.iter().any(|s| s.change.title == "change-php-cli" && s.change.diff.contains("+extension = apcu.so")));
         assert!(steps.iter().any(|s| s.change.target == apache::USER_CONF));
@@ -348,7 +412,11 @@ mod tests {
         let (p, o, facts, i, s) = setup();
         let (steps, _) = build(&[Fix::PhpProfile, Fix::NextcloudConfig], &p, &o, &facts, &i, &s, "plan3");
         for step in steps {
-            assert!(!step.change.diff.to_lowercase().contains("password=") || step.change.diff.contains("@@NCM_SECRET"), "{}", step.change.diff);
+            assert!(
+                !step.change.diff.to_lowercase().contains("password=") || step.change.diff.contains("@@NCM_SECRET"),
+                "{}",
+                step.change.diff
+            );
         }
     }
 }

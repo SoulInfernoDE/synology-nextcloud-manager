@@ -1,0 +1,249 @@
+name: Release
+
+# A v* tag builds the DSM package, the desktop packages and the Android APK
+# and publishes them with SHA256SUMS.txt (and its signature) as a GitHub
+# release. A manual run builds everything and keeps the files as workflow
+# artifacts without publishing anything.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  validate:
+    name: Validate tag
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tag matches the versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          cargo="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+          app="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/ncm-app/Cargo.toml | head -1)"
+          for v in "$cargo" "$app" "$(node -p "require('./ui/app/package.json').version")" "$(node -p "require('./ui/views/package.json').version")"; do
+            [ "$tag" = "$v" ] || { echo "tag $GITHUB_REF_NAME does not match version $v" >&2; exit 1; }
+          done
+
+  spk:
+    name: DSM package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: spk
+      - run: tools/build-binaries.sh target/spk-bin
+      - name: Build the package (signed programs when the key is set)
+        shell: bash
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          SPK_BUILD: ${{ vars.SPK_BUILD || '0001' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            printf '%s\n' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/release.key"
+            export SIGN_KEY="$RUNNER_TEMP/release.key"
+          fi
+          packaging/build-spk.sh target/spk-bin dist "$SPK_BUILD"
+          rm -f "$RUNNER_TEMP/release.key"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-spk
+          path: dist/*
+          if-no-files-found: error
+
+  desktop:
+    name: Desktop (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            bundles: deb,rpm,appimage
+          - name: linux-aarch64
+            os: ubuntu-22.04-arm
+            bundles: deb,rpm,appimage
+          - name: macos-universal
+            os: macos-latest
+            bundles: dmg
+            target: universal-apple-darwin
+          - name: windows-x64
+            os: windows-latest
+            bundles: msi,nsis
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Tauri system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev file
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: rustup show active-toolchain
+      - name: Add the macOS targets for a universal build
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: ${{ matrix.name }}
+          workspaces: crates/ncm-app
+      - name: Build packages
+        shell: bash
+        env:
+          BUNDLES: ${{ matrix.bundles }}
+          TARGET: ${{ matrix.target }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          set -euo pipefail
+          args=(--bundles "$BUNDLES")
+          if [ -n "$TARGET" ]; then args+=(--target "$TARGET"); fi
+          npm run app:build -- "${args[@]}"
+      - name: Collect packages
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          dir="crates/ncm-app/target/release/bundle"
+          if [ -n "$TARGET" ]; then dir="crates/ncm-app/target/${TARGET}/release/bundle"; fi
+          node tools/collect-bundles.mjs "$dir" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - name: Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "ndk;28.2.13676358" "build-tools;36.0.0" "platforms;android-36" >/dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: android
+          workspaces: crates/ncm-app
+      - run: npm run android:init
+      - run: npm run android:build
+      - name: Sign the APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/ncm-app/Cargo.toml | head -1)"
+          apk="$(find crates/ncm-app/gen/android -name '*universal-release-unsigned.apk' | head -1)"
+          mkdir -p dist
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/zipalign" -p -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+          if [ -n "$ANDROID_KEYSTORE" ]; then
+            printf '%s' "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.p12"
+            "$bt/apksigner" sign --ks "$RUNNER_TEMP/release.p12" --ks-type PKCS12 --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --out "dist/ncmanager-${version}-android-universal.apk" "$RUNNER_TEMP/aligned.apk"
+            rm -f "$RUNNER_TEMP/release.p12"
+            "$bt/apksigner" verify --print-certs "dist/ncmanager-${version}-android-universal.apk" | head -3
+          else
+            echo "No signing key: the APK stays unsigned."
+            cp "$RUNNER_TEMP/aligned.apk" "dist/ncmanager-${version}-android-universal-unsigned.apk"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-android
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: [validate, spk, desktop, android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: release-dist
+      - name: Checksums and their signature
+        shell: bash
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          cp crates/ncm-agent/share/release-signing.pem release-dist/release-signing.pem
+          cd release-dist
+          for pattern in '*-noarch.spk' '*_amd64.deb' '*_arm64.deb' '*.dmg' '*.msi' '*-setup.exe' '*-android-*.apk'; do
+            [ -n "$(find . -maxdepth 1 -type f -name "$pattern" -print -quit)" ] || { echo "missing $pattern" >&2; exit 1; }
+          done
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt*' -printf '%f\n' | sort | xargs -d '\n' sha256sum > SHA256SUMS.txt
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            printf '%s\n' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/release.key"
+            openssl dgst -sha256 -sign "$RUNNER_TEMP/release.key" -out SHA256SUMS.txt.sig SHA256SUMS.txt
+            openssl dgst -sha256 -verify release-signing.pem -signature SHA256SUMS.txt.sig SHA256SUMS.txt
+            rm -f "$RUNNER_TEMP/release.key"
+          fi
+          cat SHA256SUMS.txt
+      - name: Publish GitHub release
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes="docs/release-notes/${TAG}.md"
+          [ -f "$notes" ] || { echo "missing $notes" >&2; exit 1; }
+          prerelease=()
+          if [[ "$TAG" =~ ^v0\. || "$TAG" =~ (alpha|beta|rc) ]]; then prerelease+=(--prerelease); fi
+          mapfile -t assets < <(find release-dist -maxdepth 1 -type f | sort)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Manager for Nextcloud ${TAG}" --notes-file "$notes" "${prerelease[@]}"
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" --title "Manager for Nextcloud ${TAG}" --notes-file "$notes" "${prerelease[@]}"
+          fi

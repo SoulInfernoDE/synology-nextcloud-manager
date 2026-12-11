@@ -59,7 +59,14 @@ async fn saved_connection(app: AppHandle, conn: State<'_, Connection>) -> Result
 }
 
 #[tauri::command]
-async fn connect_account(app: AppHandle, conn: State<'_, Connection>, url: String, user: String, password: String, otp: Option<String>) -> Result<ConnectionInfo, String> {
+async fn connect_account(
+    app: AppHandle,
+    conn: State<'_, Connection>,
+    url: String,
+    user: String,
+    password: String,
+    otp: Option<String>,
+) -> Result<ConnectionInfo, String> {
     let pin = saved::load(&app).filter(|s| s.base.trim_end_matches('/') == url.trim_end_matches('/')).and_then(|s| s.pin);
     let client = match Client::sign_in(&url, pin, &user, &password, otp.as_deref()).await {
         Err(ncm_client::Error::UnknownCertificate(fingerprint)) => {
@@ -125,7 +132,12 @@ async fn download(app: AppHandle, conn: State<'_, Connection>, path: String, fil
 }
 
 #[tauri::command]
-async fn create_helper_task(conn: State<'_, Connection>, task: ncm_api::HelperTask, password: String, otp: Option<String>) -> Result<(), String> {
+async fn create_helper_task(
+    conn: State<'_, Connection>,
+    task: ncm_api::HelperTask,
+    password: String,
+    otp: Option<String>,
+) -> Result<(), String> {
     let guard = conn.0.read().await;
     let client = guard.as_ref().ok_or("error-auth-missing")?;
     client.create_helper_task(&task, &password, otp.as_deref()).await.map_err(|e| e.key())
@@ -148,7 +160,16 @@ pub fn run() {
             let _ = app.path().app_config_dir();
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![saved_connection, connect_account, trust_certificate, connect_pairing, disconnect, api, download, create_helper_task])
+        .invoke_handler(tauri::generate_handler![
+            saved_connection,
+            connect_account,
+            trust_certificate,
+            connect_pairing,
+            disconnect,
+            api,
+            download,
+            create_helper_task
+        ])
         .run(tauri::generate_context!())
         .expect("error while running the app");
 }

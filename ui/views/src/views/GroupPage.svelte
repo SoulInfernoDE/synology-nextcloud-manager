@@ -22,17 +22,39 @@
   <div class="row spread">
     <h1>{t(`group-${group}`)}</h1>
     {#if adopted && fixable.length > 1}
-      <button class="btn primary" onclick={() => (fixing = fixable.map((f) => f.id))}>{t('action-fix-all')}</button>
+      <button class="btn primary" onclick={() => (fixing = fixable.map((f) => f.id))}
+        >{t('action-fix-all')}</button
+      >
     {/if}
   </div>
 
   {#if group === 'performance' && o?.runtime}
     <section class="card stats">
-      <div><span class="muted small">{t('stat-opcache')}</span><strong>{o.runtime.opcache_used_percent?.toFixed(0) ?? '–'} %</strong></div>
-      <div><span class="muted small">{t('stat-hit-rate')}</span><strong>{o.runtime.opcache_hit_rate?.toFixed(1) ?? '–'} %</strong></div>
-      <div><span class="muted small">{t('stat-interned')}</span><strong>{o.runtime.interned_used_percent?.toFixed(0) ?? '–'} %</strong></div>
-      <div><span class="muted small">{t('stat-apcu')}</span><strong>{o.runtime.apcu_used_percent?.toFixed(0) ?? '–'} %</strong></div>
-      {#if o.redis}<div><span class="muted small">{t('stat-redis')}</span><strong>{bytes(o.redis.used_memory)}</strong></div>{/if}
+      <div>
+        <span class="muted small">{t('stat-opcache')}</span><strong
+          >{o.runtime.opcache_used_percent?.toFixed(0) ?? '–'} %</strong
+        >
+      </div>
+      <div>
+        <span class="muted small">{t('stat-hit-rate')}</span><strong
+          >{o.runtime.opcache_hit_rate?.toFixed(1) ?? '–'} %</strong
+        >
+      </div>
+      <div>
+        <span class="muted small">{t('stat-interned')}</span><strong
+          >{o.runtime.interned_used_percent?.toFixed(0) ?? '–'} %</strong
+        >
+      </div>
+      <div>
+        <span class="muted small">{t('stat-apcu')}</span><strong
+          >{o.runtime.apcu_used_percent?.toFixed(0) ?? '–'} %</strong
+        >
+      </div>
+      {#if o.redis}<div>
+          <span class="muted small">{t('stat-redis')}</span><strong
+            >{bytes(o.redis.used_memory)}</strong
+          >
+        </div>{/if}
     </section>
   {/if}
 
@@ -40,7 +62,9 @@
     <section class="card">
       <p class="muted small">{o.database.kind} {o.database.version ?? ''}</p>
       <table>
-        <thead><tr><th scope="col">{t('db-table')}</th><th scope="col">{t('db-size')}</th></tr></thead>
+        <thead
+          ><tr><th scope="col">{t('db-table')}</th><th scope="col">{t('db-size')}</th></tr></thead
+        >
         <tbody>
           {#each o.database.largest_tables.slice(0, 6) as [name, size] (name)}
             <tr><td><code>{name}</code></td><td>{bytes(size)}</td></tr>
@@ -62,7 +86,13 @@
         {#each o.log.groups as g, i (i)}
           <li>
             <div class="row spread">
-              <span><span class="badge {g.harmless ? 'ok' : g.level === 'error' ? 'critical' : 'info'}">{t(`log-source-${g.source}`)}</span> {t('log-count', { count: g.count })}{#if g.harmless} · <span class="muted">{t('log-harmless')}</span>{/if}</span>
+              <span
+                ><span class="badge {g.harmless ? 'ok' : g.level === 'error' ? 'critical' : 'info'}"
+                  >{t(`log-source-${g.source}`)}</span
+                >
+                {t('log-count', { count: g.count })}{#if g.harmless}
+                  · <span class="muted">{t('log-harmless')}</span>{/if}</span
+              >
               {#if g.last}<span class="muted small">{ago(g.last)}</span>{/if}
             </div>
             {#if g.kind}<p class="small">{t(`log-kind-${g.kind}`)}</p>{/if}
@@ -74,7 +104,9 @@
   {/if}
 
   {#if fine.length > 0}
-    <button class="btn ghost" aria-expanded={showOk} onclick={() => (showOk = !showOk)}>{t('overview-ok-count', { count: fine.length })}</button>
+    <button class="btn ghost" aria-expanded={showOk} onclick={() => (showOk = !showOk)}
+      >{t('overview-ok-count', { count: fine.length })}</button
+    >
     {#if showOk}
       {#each fine as f (f.id)}<FindingCard finding={f} />{/each}
     {/if}

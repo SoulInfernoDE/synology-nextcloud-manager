@@ -57,23 +57,20 @@ pub fn open_basedir(p: &Profile, facts: &SystemFacts) -> String {
         parts.push(dir);
     }
     if p.database.socket
-        && let Some(dir) = dir_of(&mysql_socket(p)) {
-            parts.push(dir);
-        }
-    if p.cache.kind != CacheKind::ApcuOnly && p.cache.socket
-        && let Some(dir) = dir_of(&redis_socket(p)) {
-            parts.push(dir);
-        }
+        && let Some(dir) = dir_of(&mysql_socket(p))
+    {
+        parts.push(dir);
+    }
+    if p.cache.kind != CacheKind::ApcuOnly
+        && p.cache.socket
+        && let Some(dir) = dir_of(&redis_socket(p))
+    {
+        parts.push(dir);
+    }
     parts.extend(
-        ["/tmp", "/var/services/tmp", "/dev/urandom", "/proc/meminfo", "/proc/cpuinfo", "/proc/uptime"]
-            .iter()
-            .map(|s| (*s).to_string()),
+        ["/tmp", "/var/services/tmp", "/dev/urandom", "/proc/meminfo", "/proc/cpuinfo", "/proc/uptime"].iter().map(|s| (*s).to_string()),
     );
-    let interfaces: Vec<&String> = if facts.interfaces.is_empty() {
-        Vec::new()
-    } else {
-        facts.interfaces.iter().collect()
-    };
+    let interfaces: Vec<&String> = if facts.interfaces.is_empty() { Vec::new() } else { facts.interfaces.iter().collect() };
     if interfaces.is_empty() {
         parts.push("/sys/class/net/eth0".into());
     }
@@ -98,9 +95,8 @@ pub fn suspicious_open_basedir(value: &str) -> Vec<String> {
     value
         .split(':')
         .filter(|part| {
-            known_roots.iter().any(|root| {
-                part.find(root).is_some_and(|pos| pos > 0 && !part[..pos].ends_with("/volume"))
-            }) || part.starts_with("/tmp/var/")
+            known_roots.iter().any(|root| part.find(root).is_some_and(|pos| pos > 0 && !part[..pos].ends_with("/volume")))
+                || part.starts_with("/tmp/var/")
         })
         .map(str::to_string)
         .collect()
@@ -185,11 +181,7 @@ pub fn cli_ini(p: &Profile) -> String {
 }
 
 fn ini_value(v: &str) -> String {
-    if v.chars().all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c)) {
-        v.to_string()
-    } else {
-        format!("\"{v}\"")
-    }
+    if v.chars().all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c)) { v.to_string() } else { format!("\"{v}\"") }
 }
 
 /// Parameters for `SYNO.WebStation.PHP.Profile` `add` (or `update` with

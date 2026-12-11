@@ -44,17 +44,25 @@ struct Entry {
 pub fn classify(source: Source, message: &str) -> (&'static str, bool) {
     let m = message;
     match source {
-        Source::Nginx if m.contains("connect() to unix:") && m.contains("php-fpm") && m.contains("No such file") => ("fpm-socket-missing", false),
+        Source::Nginx if m.contains("connect() to unix:") && m.contains("php-fpm") && m.contains("No such file") => {
+            ("fpm-socket-missing", false)
+        }
         Source::Nginx if m.contains("Connection reset by peer") && m.contains("upstream") => ("upstream-reset", false),
         Source::Nginx if m.contains("client intended to send too large body") => ("body-too-large", false),
         Source::Nginx if m.contains("upstream timed out") => ("upstream-timeout", false),
-        Source::Nginx if (m.contains("open()") || m.contains("is not found")) && m.contains("No such file or directory") => ("not-found", true),
-        Source::Apache if m.contains("AH00128") && (m.contains("favicon.ico") || m.contains("apple-touch-icon")) => ("favicon-missing", true),
+        Source::Nginx if (m.contains("open()") || m.contains("is not found")) && m.contains("No such file or directory") => {
+            ("not-found", true)
+        }
+        Source::Apache if m.contains("AH00128") && (m.contains("favicon.ico") || m.contains("apple-touch-icon")) => {
+            ("favicon-missing", true)
+        }
         Source::Apache if harmless_message(m) => ("apache-info", true),
         Source::Apache if m.contains("open_basedir restriction") => ("open-basedir", false),
         Source::PhpFpm if m.contains("max_children setting") => ("fpm-max-children", false),
         Source::PhpFpm if m.contains("seems busy") => ("fpm-busy", false),
-        Source::Nextcloud if m.contains("Could not find the session token") || m.contains("ExpiredTokenException") => ("session-expired", true),
+        Source::Nextcloud if m.contains("Could not find the session token") || m.contains("ExpiredTokenException") => {
+            ("session-expired", true)
+        }
         Source::Nextcloud if m.contains("Cannot modify header information") => ("headers-sent", false),
         Source::Nextcloud if m.contains("Login failed") || m.contains("Bruteforce attempt") => ("login-failed", false),
         Source::Nextcloud if m.contains("open_basedir") => ("open-basedir", false),
@@ -178,9 +186,12 @@ mod tests {
             "2026/12/10 10:00:05 [error] 123#123: *46 connect() to unix:/run/php-fpm/php-abc.sock failed (2: No such file or directory) while connecting to upstream, client: 198.51.100.2, server: cloud.example.com",
         ];
         summarize(Source::Nginx, &nginx, &mut g);
-        let apache = ["d7ba399c-49f8-4383-b3d4-8ae8e7dceac9;Thu Dec 10 10:00:00 2026;203.0.113.9;info;\"AH00128: File does not exist: /volume1/web/nextcloud/favicon.ico\""];
+        let apache = [
+            "d7ba399c-49f8-4383-b3d4-8ae8e7dceac9;Thu Dec 10 10:00:00 2026;203.0.113.9;info;\"AH00128: File does not exist: /volume1/web/nextcloud/favicon.ico\"",
+        ];
         summarize(Source::Apache, &apache, &mut g);
-        let nc = [r#"{"level":3,"message":"Login failed: 'alice' (Remote IP: 203.0.113.9)","user":"alice"}"#, r#"{"level":1,"message":"info"}"#];
+        let nc =
+            [r#"{"level":3,"message":"Login failed: 'alice' (Remote IP: 203.0.113.9)","user":"alice"}"#, r#"{"level":1,"message":"info"}"#];
         summarize(Source::Nextcloud, &nc, &mut g);
         let s = finish(g, 10);
         let text = serde_json::to_string(&s).unwrap();
@@ -196,10 +207,12 @@ mod tests {
 
     #[test]
     fn classic_apache_and_fpm() {
-        let e = parse_apache("[Thu Dec 10 10:00:00.1 2026] [core:info] [pid 1:tid 2] [client 203.0.113.9:1] AH00128: File does not exist").unwrap();
+        let e = parse_apache("[Thu Dec 10 10:00:00.1 2026] [core:info] [pid 1:tid 2] [client 203.0.113.9:1] AH00128: File does not exist")
+            .unwrap();
         assert_eq!(e.level, "info");
         assert!(e.message.starts_with("AH00128"));
-        let f = parse_fpm("[10-Dec-2026 10:00:00] WARNING: [pool www] server reached max_children setting (20), consider raising it").unwrap();
+        let f =
+            parse_fpm("[10-Dec-2026 10:00:00] WARNING: [pool www] server reached max_children setting (20), consider raising it").unwrap();
         assert_eq!(f.level, "warning");
         assert_eq!(classify(Source::PhpFpm, &f.message).0, "fpm-max-children");
     }

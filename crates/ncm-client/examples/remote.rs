@@ -26,7 +26,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let info = client.info().await?;
-    println!("signed in as {} ({:?}), helper {:?}, remote access {}", info.session.user, info.session.mode, info.helper.state, info.settings.remote_access);
+    println!(
+        "signed in as {} ({:?}), helper {:?}, remote access {}",
+        info.session.user, info.session.mode, info.helper.state, info.settings.remote_access
+    );
     // Remote access and pairing need the password confirmed.
     client.json::<serde_json::Value>("POST", "/api/v1/auth/step-up", Some(serde_json::json!({ "password": password }))).await?;
     let offer: ncm_api::PairingOffer = client.json("POST", "/api/v1/devices/pairing", None).await?;

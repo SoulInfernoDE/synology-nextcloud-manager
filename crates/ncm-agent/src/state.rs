@@ -7,10 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use ncm_api::{
-    AuditEntry, Device, DriftReport, Finding, InstanceKind, InstanceSummary, Observed, Profile,
-    Settings,
-};
+use ncm_api::{AuditEntry, Device, DriftReport, Finding, InstanceKind, InstanceSummary, Observed, Profile, Settings};
 use ncm_core::plan::Surroundings;
 use serde::{Deserialize, Serialize};
 
@@ -147,10 +144,7 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: &Path) -> Self {
-        let state = std::fs::read(path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let state = std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
         Self { path: path.to_path_buf(), state: Mutex::new(state) }
     }
 
@@ -211,14 +205,12 @@ impl DeviceStore {
 pub fn audit(paths: &Paths, entry: &AuditEntry) {
     use std::io::Write;
     if let Ok(line) = serde_json::to_string(entry)
-        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(paths.audit()) {
-            let _ = writeln!(f, "{line}");
-        }
+        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(paths.audit())
+    {
+        let _ = writeln!(f, "{line}");
+    }
     // DSM's Log Center reads the system log.
-    let text = format!(
-        "{} {} {} via {} from {}: {}",
-        entry.user, entry.action, entry.target, entry.via, entry.from, entry.result
-    );
+    let text = format!("{} {} {} via {} from {}: {}", entry.user, entry.action, entry.target, entry.via, entry.from, entry.result);
     let _ = std::process::Command::new("logger")
         .args(["-t", PACKAGE, "-p", "user.notice", "--", &text])
         .stdout(std::process::Stdio::null())
@@ -250,7 +242,10 @@ mod tests {
 
     #[test]
     fn ids_are_stable() {
-        assert_eq!(instance_id(InstanceKind::Native, "/volume1/web/nextcloud"), instance_id(InstanceKind::Native, "/volume1/web/nextcloud"));
+        assert_eq!(
+            instance_id(InstanceKind::Native, "/volume1/web/nextcloud"),
+            instance_id(InstanceKind::Native, "/volume1/web/nextcloud")
+        );
         assert_ne!(instance_id(InstanceKind::Native, "/a"), instance_id(InstanceKind::Docker, "/a"));
     }
 }

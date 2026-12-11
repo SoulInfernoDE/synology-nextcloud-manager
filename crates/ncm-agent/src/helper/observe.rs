@@ -6,8 +6,8 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 
 use ncm_api::{
-    CronTaskInfo, DatabaseInfo, DockerInfo, InstanceKind, Observed, PermissionReport, PortalInfo, RedisInfo,
-    RuntimeStats, SetupCheck, WebServiceInfo,
+    CronTaskInfo, DatabaseInfo, DockerInfo, InstanceKind, Observed, PermissionReport, PortalInfo, RedisInfo, RuntimeStats, SetupCheck,
+    WebServiceInfo,
 };
 use ncm_core::config::{blocks, php};
 use ncm_core::protocol::InstanceRef;
@@ -107,9 +107,8 @@ fn after_marker(text: &str) -> Option<Value> {
 /// Owner of `config/config.php` (before the installation: of the `config`
 /// folder): `occ` runs as this account, never as root.
 pub fn owner(webroot: &str) -> Option<(u32, u32)> {
-    let meta = std::fs::metadata(format!("{webroot}/config/config.php"))
-        .or_else(|_| std::fs::metadata(format!("{webroot}/config")))
-        .ok()?;
+    let meta =
+        std::fs::metadata(format!("{webroot}/config/config.php")).or_else(|_| std::fs::metadata(format!("{webroot}/config"))).ok()?;
     (meta.uid() != 0).then_some((meta.uid(), meta.gid()))
 }
 
@@ -119,9 +118,15 @@ pub fn php_code(i: &InstanceRef, code: &str, timeout: u64) -> super::exec::Outpu
         InstanceKind::Native => {
             let Some((uid, gid)) = owner(&i.path) else { return super::exec::Output { stderr: "owner".into(), ..Default::default() } };
             let bin = php::php_binary(&i.php);
-            Run::new(&bin, ["-d", "memory_limit=1G", "-d", "apc.enable_cli=1", "-r", code]).cwd(&i.path).user(uid, gid).timeout(timeout).run()
+            Run::new(&bin, ["-d", "memory_limit=1G", "-d", "apc.enable_cli=1", "-r", code])
+                .cwd(&i.path)
+                .user(uid, gid)
+                .timeout(timeout)
+                .run()
         }
-        _ => Run::new("/usr/local/bin/docker", ["exec", "-u", "www-data", "-w", "/var/www/html", &i.container, "php", "-r", code]).timeout(timeout).run(),
+        _ => Run::new("/usr/local/bin/docker", ["exec", "-u", "www-data", "-w", "/var/www/html", &i.container, "php", "-r", code])
+            .timeout(timeout)
+            .run(),
     }
 }
 
@@ -131,12 +136,27 @@ pub fn occ(i: &InstanceRef, args: &[String], timeout: u64) -> super::exec::Outpu
         InstanceKind::Native => {
             let Some((uid, gid)) = owner(&i.path) else { return super::exec::Output { stderr: "owner".into(), ..Default::default() } };
             let bin = php::php_binary(&i.php);
-            let mut full = vec!["-d".to_string(), "memory_limit=1G".into(), "-d".into(), "apc.enable_cli=1".into(), format!("{}/occ", i.path), "--no-interaction".into()];
+            let mut full = vec![
+                "-d".to_string(),
+                "memory_limit=1G".into(),
+                "-d".into(),
+                "apc.enable_cli=1".into(),
+                format!("{}/occ", i.path),
+                "--no-interaction".into(),
+            ];
             full.extend(args.iter().cloned());
             Run::new(&bin, full).cwd(&i.path).user(uid, gid).timeout(timeout).run()
         }
         _ => {
-            let mut full = vec!["exec".to_string(), "-u".into(), "www-data".into(), i.container.clone(), "php".into(), "occ".into(), "--no-interaction".into()];
+            let mut full = vec![
+                "exec".to_string(),
+                "-u".into(),
+                "www-data".into(),
+                i.container.clone(),
+                "php".into(),
+                "occ".into(),
+                "--no-interaction".into(),
+            ];
             full.extend(args.iter().cloned());
             Run::new("/usr/local/bin/docker", full).timeout(timeout).run()
         }
@@ -152,14 +172,19 @@ fn str_map(v: Option<&Value>) -> BTreeMap<String, String> {
     v.and_then(Value::as_object)
         .map(|m| {
             m.iter()
-                .map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| if v.is_null() { String::new() } else { v.to_string() }, str::to_string)))
+                .map(|(k, v)| {
+                    (k.clone(), v.as_str().map_or_else(|| if v.is_null() { String::new() } else { v.to_string() }, str::to_string))
+                })
                 .collect()
         })
         .unwrap_or_default()
 }
 
 fn ext_list(v: Option<&Value>) -> Vec<String> {
-    let mut list: Vec<String> = v.and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_ascii_lowercase().replace("zend opcache", "opcache"))).collect()).unwrap_or_default();
+    let mut list: Vec<String> = v
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_ascii_lowercase().replace("zend opcache", "opcache"))).collect())
+        .unwrap_or_default();
     list.sort();
     list
 }
@@ -187,7 +212,11 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
         if let Some(Value::Object(sys)) = p.get("system") {
             o.system_config = sys.clone().into_iter().collect();
         }
-        o.secrets = p.get("secrets").and_then(Value::as_object).map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_bool().unwrap_or(false))).collect()).unwrap_or_default();
+        o.secrets = p
+            .get("secrets")
+            .and_then(Value::as_object)
+            .map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_bool().unwrap_or(false))).collect())
+            .unwrap_or_default();
         o.datadirectory = o.system_config.get("datadirectory").and_then(Value::as_str).map(str::to_string);
         o.php_version = p.get("php").and_then(Value::as_str).map(str::to_string);
         o.php_cli = str_map(p.get("ini"));
@@ -196,15 +225,30 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
             o.database = Some(DatabaseInfo {
                 kind: db.get("kind").and_then(Value::as_str).unwrap_or_default().into(),
                 version: db.get("version").and_then(Value::as_str).map(str::to_string),
-                socket: o.system_config.get("dbhost").and_then(Value::as_str).filter(|h| h.contains('/')).map(|h| h.split_once(':').map_or(h, |x| x.1).to_string()),
+                socket: o
+                    .system_config
+                    .get("dbhost")
+                    .and_then(Value::as_str)
+                    .filter(|h| h.contains('/'))
+                    .map(|h| h.split_once(':').map_or(h, |x| x.1).to_string()),
                 variables: str_map(db.get("vars")),
-                largest_tables: db.get("tables").and_then(Value::as_array).map(|a| a.iter().filter_map(|t| Some((t.get(0)?.as_str()?.to_string(), t.get(1)?.as_u64()?))).collect()).unwrap_or_default(),
+                largest_tables: db
+                    .get("tables")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(|t| Some((t.get(0)?.as_str()?.to_string(), t.get(1)?.as_u64()?))).collect())
+                    .unwrap_or_default(),
             });
         }
         if let Some(r) = p.get("redis") {
             o.redis = Some(RedisInfo {
                 version: r.get("version").and_then(Value::as_str).map(str::to_string),
-                socket: o.system_config.get("redis").and_then(|x| x.get("host")).and_then(Value::as_str).filter(|h| h.starts_with('/')).map(str::to_string),
+                socket: o
+                    .system_config
+                    .get("redis")
+                    .and_then(|x| x.get("host"))
+                    .and_then(Value::as_str)
+                    .filter(|h| h.starts_with('/'))
+                    .map(str::to_string),
                 password_set: o.secrets.get("redis.password").copied().unwrap_or(false),
                 used_memory: r.get("used").and_then(Value::as_u64),
                 maxmemory: r.get("max").and_then(Value::as_u64),
@@ -217,21 +261,22 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
     // App config, background jobs
     let apps = occ(i, &["config:list".into(), "--output=json".into()], 120);
     if let Some(v) = json_in(&apps.stdout)
-        && let Some(Value::Object(map)) = v.get("apps") {
-            for (app, values) in map {
-                if let Value::Object(values) = values {
-                    for (k, x) in values {
-                        if ncm_core::secrets::is_secret_key(k) {
-                            continue;
-                        }
-                        let text = x.as_str().map_or_else(|| x.to_string(), str::to_string);
-                        if text.len() <= 256 {
-                            o.app_config.insert(format!("{app}.{k}"), text);
-                        }
+        && let Some(Value::Object(map)) = v.get("apps")
+    {
+        for (app, values) in map {
+            if let Value::Object(values) = values {
+                for (k, x) in values {
+                    if ncm_core::secrets::is_secret_key(k) {
+                        continue;
+                    }
+                    let text = x.as_str().map_or_else(|| x.to_string(), str::to_string);
+                    if text.len() <= 256 {
+                        o.app_config.insert(format!("{app}.{k}"), text);
                     }
                 }
             }
         }
+    }
     // Nextcloud's default when nothing is set is AJAX.
     o.background_mode = Some(o.app_config.get("core.backgroundjobs_mode").cloned().unwrap_or_else(|| "ajax".into()));
     o.last_cron = o.app_config.get("core.lastcron").and_then(|v| v.parse().ok());
@@ -265,7 +310,10 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
                             category: category.clone(),
                             name: name.clone(),
                             severity: severity.into(),
-                            description: ncm_core::secrets::mask_and_shorten(item.get("description").and_then(Value::as_str).unwrap_or_default(), 300),
+                            description: ncm_core::secrets::mask_and_shorten(
+                                item.get("description").and_then(Value::as_str).unwrap_or_default(),
+                                300,
+                            ),
                         });
                     }
                 }
@@ -310,26 +358,27 @@ fn native_surroundings(i: &InstanceRef, o: &mut Observed) {
         }
         // The pool itself knows the effective values.
         if let Some(uuid) = &found.php_profile_uuid
-            && let Some(probe) = fpm_probe(uuid) {
-                for (k, v) in str_map(probe.get("ini")) {
-                    if k == "open_basedir" {
-                        o.open_basedir = Some(v);
-                    } else {
-                        o.php_fpm.insert(k, redact(&v));
-                    }
+            && let Some(probe) = fpm_probe(uuid)
+        {
+            for (k, v) in str_map(probe.get("ini")) {
+                if k == "open_basedir" {
+                    o.open_basedir = Some(v);
+                } else {
+                    o.php_fpm.insert(k, redact(&v));
                 }
-                let ext = ext_list(probe.get("ext"));
-                if !ext.is_empty() {
-                    o.php_extensions_fpm = ext;
-                }
-                o.runtime = Some(RuntimeStats {
-                    opcache_used_percent: probe.pointer("/opcache/used").and_then(Value::as_f64),
-                    opcache_hit_rate: probe.pointer("/opcache/hit").and_then(Value::as_f64),
-                    opcache_oom_restarts: probe.pointer("/opcache/oom").and_then(Value::as_u64),
-                    interned_used_percent: probe.pointer("/opcache/interned").and_then(Value::as_f64),
-                    apcu_used_percent: probe.get("apcu").and_then(Value::as_f64),
-                });
             }
+            let ext = ext_list(probe.get("ext"));
+            if !ext.is_empty() {
+                o.php_extensions_fpm = ext;
+            }
+            o.runtime = Some(RuntimeStats {
+                opcache_used_percent: probe.pointer("/opcache/used").and_then(Value::as_f64),
+                opcache_hit_rate: probe.pointer("/opcache/hit").and_then(Value::as_f64),
+                opcache_oom_restarts: probe.pointer("/opcache/oom").and_then(Value::as_u64),
+                interned_used_percent: probe.pointer("/opcache/interned").and_then(Value::as_f64),
+                apcu_used_percent: probe.get("apcu").and_then(Value::as_f64),
+            });
+        }
         if let Some(v) = &o.php_version {
             o.redis_in_extension_list = redis_in_extension_list(v);
         }
@@ -400,7 +449,12 @@ pub fn permissions(webroot: &str, data: Option<&str>) -> Option<PermissionReport
     let group = |gid: u32| {
         std::fs::read_to_string("/etc/group")
             .ok()
-            .and_then(|t| t.lines().find_map(|l| { let f: Vec<&str> = l.split(':').collect(); (f.len() > 2 && f[2] == gid.to_string()).then(|| f[0].to_string()) }))
+            .and_then(|t| {
+                t.lines().find_map(|l| {
+                    let f: Vec<&str> = l.split(':').collect();
+                    (f.len() > 2 && f[2] == gid.to_string()).then(|| f[0].to_string())
+                })
+            })
             .unwrap_or_else(|| gid.to_string())
     };
     let mut world_readable = 0u32;

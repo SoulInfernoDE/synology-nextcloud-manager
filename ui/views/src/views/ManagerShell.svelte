@@ -27,7 +27,15 @@
   provideState(s);
   untrack(() => s.load(language));
 
-  const instancePages: Page[] = ['overview', 'performance', 'database', 'security', 'logs', 'after_update', 'expert'];
+  const instancePages: Page[] = [
+    'overview',
+    'performance',
+    'database',
+    'security',
+    'logs',
+    'after_update',
+    'expert',
+  ];
   const toolPages: Page[] = ['update', 'backups', 'install', 'diagnostics'];
   const managerPages: Page[] = ['devices', 'activity', 'settings'];
   const navKey: Record<Page, string> = {
@@ -46,11 +54,16 @@
     activity: 'nav-activity',
     settings: 'nav-settings',
   };
-  const iconName: Record<Page, string> = { ...Object.fromEntries(Object.keys(navKey).map((k) => [k, k])), update: 'update', install: 'install' } as Record<Page, string>;
+  const iconName: Record<Page, string> = {
+    ...Object.fromEntries(Object.keys(navKey).map((k) => [k, k])),
+    update: 'update',
+    install: 'install',
+  } as Record<Page, string>;
   const badge = $derived.by(() => {
     const map: Partial<Record<Page, number>> = {};
     for (const f of s.detail?.findings ?? []) {
-      if (f.severity === 'critical' || f.severity === 'warning') map[f.group as Page] = (map[f.group as Page] ?? 0) + 1;
+      if (f.severity === 'critical' || f.severity === 'warning')
+        map[f.group as Page] = (map[f.group as Page] ?? 0) + 1;
     }
     return map;
   });
@@ -65,7 +78,19 @@
 <div class="ncm shell" data-theme={s.effectiveTheme()}>
   <nav class="rail" aria-label={t('nav-label')}>
     <div class="brand">
-      <svg viewBox="0 0 256 256" width="34" height="34" aria-hidden="true"><rect x="8" y="8" width="240" height="240" rx="56" fill="#2160cc" /><path fill="#fff" d="M78 178c-23 0-40-16-40-37 0-19 14-34 33-36 5-26 28-45 56-45 25 0 46 15 53 37 2 0 4-1 6-1 22 0 39 17 39 41s-17 41-39 41z" /><circle cx="128" cy="140" r="34" fill="#1f5fc4" /><path fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" d="M110 141l13 13 25-27" /></svg>
+      <svg viewBox="0 0 256 256" width="34" height="34" aria-hidden="true"
+        ><rect x="8" y="8" width="240" height="240" rx="56" fill="#2160cc" /><path
+          fill="#fff"
+          d="M78 178c-23 0-40-16-40-37 0-19 14-34 33-36 5-26 28-45 56-45 25 0 46 15 53 37 2 0 4-1 6-1 22 0 39 17 39 41s-17 41-39 41z"
+        /><circle cx="128" cy="140" r="34" fill="#1f5fc4" /><path
+          fill="none"
+          stroke="#fff"
+          stroke-width="12"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          d="M110 141l13 13 25-27"
+        /></svg
+      >
       <span>{t('app-name')}</span>
     </div>
     {#if s.instances.length > 1}
@@ -78,19 +103,43 @@
     {/if}
     <ul>
       {#each instancePages as p (p)}
-        <li><button class:active={s.page === p} aria-current={s.page === p ? 'page' : undefined} onclick={() => go(p)}><Icon name={iconName[p]} size={18} /><span>{t(navKey[p])}</span>{#if badge[p]}<span class="count" aria-label={String(badge[p])}>{badge[p]}</span>{/if}</button></li>
+        <li>
+          <button
+            class:active={s.page === p}
+            aria-current={s.page === p ? 'page' : undefined}
+            onclick={() => go(p)}
+            ><Icon name={iconName[p]} size={18} /><span>{t(navKey[p])}</span>{#if badge[p]}<span
+                class="count"
+                aria-label={String(badge[p])}>{badge[p]}</span
+              >{/if}</button
+          >
+        </li>
       {/each}
     </ul>
     <p class="section">{t('nav-tools')}</p>
     <ul>
       {#each toolPages as p (p)}
-        <li><button class:active={s.page === p} aria-current={s.page === p ? 'page' : undefined} onclick={() => go(p)}><Icon name={iconName[p]} size={18} /><span>{t(navKey[p])}</span></button></li>
+        <li>
+          <button
+            class:active={s.page === p}
+            aria-current={s.page === p ? 'page' : undefined}
+            onclick={() => go(p)}
+            ><Icon name={iconName[p]} size={18} /><span>{t(navKey[p])}</span></button
+          >
+        </li>
       {/each}
     </ul>
     <p class="section">{t('nav-manager')}</p>
     <ul>
       {#each managerPages as p (p)}
-        <li><button class:active={s.page === p} aria-current={s.page === p ? 'page' : undefined} onclick={() => go(p)}><Icon name={iconName[p]} size={18} /><span>{t(navKey[p])}</span></button></li>
+        <li>
+          <button
+            class:active={s.page === p}
+            aria-current={s.page === p ? 'page' : undefined}
+            onclick={() => go(p)}
+            ><Icon name={iconName[p]} size={18} /><span>{t(navKey[p])}</span></button
+          >
+        </li>
       {/each}
     </ul>
     {#if footer}<div class="foot">{@render footer()}</div>{/if}
@@ -101,7 +150,13 @@
       <p aria-busy="true">{t('loading')}</p>
     {:else if s.error}
       <p class="notice bad" role="alert">{s.error}</p>
-      <button class="btn" onclick={() => { s.error = null; s.load(language); }}>{t('action-retry')}</button>
+      <button
+        class="btn"
+        onclick={() => {
+          s.error = null;
+          s.load(language);
+        }}>{t('action-retry')}</button
+      >
     {:else}
       {#if s.info && s.info.helper.state !== 'ready'}<HelperSetup />{/if}
       {#if s.page === 'overview'}<Overview />

@@ -60,17 +60,31 @@ impl ServerCertVerifier for PinningVerifier {
                 Ok(ok)
             }
             Err(e) => {
-                self.record(if self.pinned.is_some() { Verdict::Changed { fingerprint: presented } } else { Verdict::Unknown { fingerprint: presented } });
+                self.record(if self.pinned.is_some() {
+                    Verdict::Changed { fingerprint: presented }
+                } else {
+                    Verdict::Unknown { fingerprint: presented }
+                });
                 Err(e)
             }
         }
     }
 
-    fn verify_tls12_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
         verify_tls12_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
     }
 
-    fn verify_tls13_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
         verify_tls13_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
     }
 

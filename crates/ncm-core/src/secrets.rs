@@ -46,9 +46,24 @@ fn patterns() -> &'static Patterns {
 
 /// File names Nextcloud and PHP use, kept readable in masked text.
 const SAFE_NAMES: &[&str] = &[
-    "index.php", "remote.php", "public.php", "status.php", "cron.php", "config.php", "favicon.ico",
-    "apple-touch-icon.png", "robots.txt", "nextcloud.log", "php-fpm.sock", "user.conf", "occ.php",
-    "console.php", "version.php", "update.php", "ocs-provider", "ocm-provider",
+    "index.php",
+    "remote.php",
+    "public.php",
+    "status.php",
+    "cron.php",
+    "config.php",
+    "favicon.ico",
+    "apple-touch-icon.png",
+    "robots.txt",
+    "nextcloud.log",
+    "php-fpm.sock",
+    "user.conf",
+    "occ.php",
+    "console.php",
+    "version.php",
+    "update.php",
+    "ocs-provider",
+    "ocm-provider",
 ];
 
 /// Masks addresses, names, tokens and paths in one line. The result keeps
@@ -64,18 +79,10 @@ pub fn mask_line(line: &str) -> String {
     let s = p.ipv6.replace_all(&s, |c: &regex::Captures<'_>| {
         // Times like 12:30:45 look like IPv6; keep them.
         let m = &c[0];
-        if m.split(':').all(|g| g.len() <= 2 && g.chars().all(|ch| ch.is_ascii_digit())) {
-            m.to_string()
-        } else {
-            "<ip>".to_string()
-        }
+        if m.split(':').all(|g| g.len() <= 2 && g.chars().all(|ch| ch.is_ascii_digit())) { m.to_string() } else { "<ip>".to_string() }
     });
     let s = p.volume_path.replace_all(&s, |c: &regex::Captures<'_>| {
-        if c.get(2).is_some_and(|m| m.as_str().len() > 1) {
-            format!("/{}/<path>", &c[1])
-        } else {
-            format!("/{}", &c[1])
-        }
+        if c.get(2).is_some_and(|m| m.as_str().len() > 1) { format!("/{}/<path>", &c[1]) } else { format!("/{}", &c[1]) }
     });
     let s = p.hostname.replace_all(&s, |c: &regex::Captures<'_>| {
         let m = &c[0];
@@ -88,7 +95,11 @@ pub fn mask_line(line: &str) -> String {
     let s = p.long_token.replace_all(&s, |c: &regex::Captures<'_>| {
         // Tokens mix letters and digits; long snake_case names do not.
         let m = &c[0];
-        if m.chars().any(|ch| ch.is_ascii_digit()) && m.chars().any(|ch| ch.is_ascii_alphabetic()) { "<token>".to_string() } else { m.to_string() }
+        if m.chars().any(|ch| ch.is_ascii_digit()) && m.chars().any(|ch| ch.is_ascii_alphabetic()) {
+            "<token>".to_string()
+        } else {
+            m.to_string()
+        }
     });
     s.into_owned()
 }
@@ -138,20 +149,74 @@ pub fn mask_and_shorten(line: &str, max: usize) -> String {
 /// codes count, except a few that are common file extensions.
 fn public_suffix(name: &str) -> bool {
     const GENERIC: &[&str] = &[
-        "com", "net", "org", "info", "biz", "io", "app", "dev", "cloud", "online", "site", "xyz", "eu", "name", "pro",
-        "mobi", "tech", "page", "space", "website", "store", "shop", "blog", "home", "lan", "local", "internal", "arpa",
-        "example", "invalid", "test", "localhost", "box", "network", "systems", "services", "email", "host", "server",
+        "com",
+        "net",
+        "org",
+        "info",
+        "biz",
+        "io",
+        "app",
+        "dev",
+        "cloud",
+        "online",
+        "site",
+        "xyz",
+        "eu",
+        "name",
+        "pro",
+        "mobi",
+        "tech",
+        "page",
+        "space",
+        "website",
+        "store",
+        "shop",
+        "blog",
+        "home",
+        "lan",
+        "local",
+        "internal",
+        "arpa",
+        "example",
+        "invalid",
+        "test",
+        "localhost",
+        "box",
+        "network",
+        "systems",
+        "services",
+        "email",
+        "host",
+        "server",
     ];
     const NOT_COUNTRY: &[&str] = &["js", "md", "sh", "py", "rb", "so", "ts", "cs", "gz", "xz", "db", "id", "ok", "rs"];
     let tld = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    GENERIC.contains(&tld.as_str()) || (tld.len() == 2 && tld.chars().all(|c| c.is_ascii_lowercase()) && !NOT_COUNTRY.contains(&tld.as_str()))
+    GENERIC.contains(&tld.as_str())
+        || (tld.len() == 2 && tld.chars().all(|c| c.is_ascii_lowercase()) && !NOT_COUNTRY.contains(&tld.as_str()))
 }
 
 fn looks_like_file(name: &str) -> bool {
     let ext = name.rsplit('.').next().unwrap_or("");
     matches!(
         ext.to_ascii_lowercase().as_str(),
-        "php" | "js" | "css" | "png" | "jpg" | "svg" | "ico" | "json" | "log" | "conf" | "ini" | "sock" | "txt" | "html" | "xml" | "md" | "so" | "mjs"
+        "php"
+            | "js"
+            | "css"
+            | "png"
+            | "jpg"
+            | "svg"
+            | "ico"
+            | "json"
+            | "log"
+            | "conf"
+            | "ini"
+            | "sock"
+            | "txt"
+            | "html"
+            | "xml"
+            | "md"
+            | "so"
+            | "mjs"
     )
 }
 
@@ -179,12 +244,7 @@ impl Canaries {
     /// The canaries that occur in `text` (case-insensitive), by index.
     pub fn found_in(&self, text: &str) -> Vec<usize> {
         let lower = text.to_lowercase();
-        self.values
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| lower.contains(&v.to_lowercase()))
-            .map(|(i, _)| i)
-            .collect()
+        self.values.iter().enumerate().filter(|(_, v)| lower.contains(&v.to_lowercase())).map(|(i, _)| i).collect()
     }
 
     pub fn len(&self) -> usize {
@@ -237,7 +297,9 @@ mod tests {
 
     #[test]
     fn config_keys_are_no_hosts() {
-        let m = mask_line("System config value overwrite.cli.url set to string https://cloud.example.com; net.core.somaxconn = 65535; shareapi_allow_share_dialog_user_enumeration");
+        let m = mask_line(
+            "System config value overwrite.cli.url set to string https://cloud.example.com; net.core.somaxconn = 65535; shareapi_allow_share_dialog_user_enumeration",
+        );
         assert!(m.contains("overwrite.cli.url"), "{m}");
         assert!(m.contains("net.core.somaxconn"), "{m}");
         assert!(m.contains("shareapi_allow_share_dialog_user_enumeration"), "{m}");

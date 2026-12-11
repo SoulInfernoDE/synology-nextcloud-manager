@@ -86,7 +86,11 @@ done
 /// The script for a trusted program hash.
 pub fn script(trusted_sha256: &str) -> String {
     // Only a real SHA-256 goes into the script; anything else trusts nothing.
-    let hash = if trusted_sha256.len() == 64 && trusted_sha256.chars().all(|c| c.is_ascii_hexdigit()) { trusted_sha256.to_ascii_lowercase() } else { "none".into() };
+    let hash = if trusted_sha256.len() == 64 && trusted_sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+        trusted_sha256.to_ascii_lowercase()
+    } else {
+        "none".into()
+    };
     TEMPLATE
         .replace("@VERSION@", &SCRIPT_VERSION.to_string())
         .replace("@PKG@", PACKAGE)

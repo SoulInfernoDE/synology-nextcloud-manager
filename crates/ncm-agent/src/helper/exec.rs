@@ -124,12 +124,7 @@ impl<'a> Run<'a> {
                 Err(_) => break None,
             }
         };
-        Output {
-            status,
-            stdout: out_t.join().unwrap_or_default(),
-            stderr: err_t.join().unwrap_or_default(),
-            timed_out,
-        }
+        Output { status, stdout: out_t.join().unwrap_or_default(), stderr: err_t.join().unwrap_or_default(), timed_out }
     }
 }
 

@@ -225,11 +225,14 @@ impl Client {
     pub async fn pair(payload: &str, name: &str, signer: Arc<dyn Signer>) -> Result<(Self, PairAnswer), Error> {
         let p: PairingPayload = serde_json::from_str(payload.trim()).map_err(|_| Error::Address)?;
         let api = url::Url::parse(&p.url).map_err(|_| Error::Address)?;
-        let base = format!("{}://{}", api.scheme(), api.host_str().ok_or(Error::Address)?) + &api.port().map(|port| format!(":{port}")).unwrap_or_default();
+        let base = format!("{}://{}", api.scheme(), api.host_str().ok_or(Error::Address)?)
+            + &api.port().map(|port| format!(":{port}")).unwrap_or_default();
         let pin = (!p.pin.is_empty()).then(|| p.pin.clone());
         let mut client = Self::new(&base, pin, Auth::None)?;
         let request = PairRequest { code: p.code.clone(), name: name.into(), public_key: signer.public_key() };
-        let answer = client.call("POST", ncm_api::paths::PAIR, Some(serde_json::to_value(&request).map_err(|e| Error::Protocol(e.to_string()))?)).await?;
+        let answer = client
+            .call("POST", ncm_api::paths::PAIR, Some(serde_json::to_value(&request).map_err(|e| Error::Protocol(e.to_string()))?))
+            .await?;
         if !(200..300).contains(&answer.status) {
             return Err(api_error(answer));
         }
@@ -291,7 +294,12 @@ impl Client {
     }
 
     /// Like [`Client::call`], but an error status becomes [`Error::Api`].
-    pub async fn json<T: serde::de::DeserializeOwned>(&self, method: &str, path: &str, body: Option<serde_json::Value>) -> Result<T, Error> {
+    pub async fn json<T: serde::de::DeserializeOwned>(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<T, Error> {
         let answer = self.call(method, path, body).await?;
         if !(200..300).contains(&answer.status) {
             return Err(api_error(answer));
@@ -337,7 +345,12 @@ impl Client {
     /// DSM asks for the password again for tasks that run as root.
     pub async fn create_helper_task(&self, task: &ncm_api::HelperTask, password: &str, otp: Option<&str>) -> Result<(), Error> {
         let q = |v: &str| serde_json::to_string(v).unwrap_or_default();
-        let mut confirm = vec![("api", "SYNO.Core.User.PasswordConfirm".to_string()), ("method", "auth".into()), ("version", "2".into()), ("password", q(password))];
+        let mut confirm = vec![
+            ("api", "SYNO.Core.User.PasswordConfirm".to_string()),
+            ("method", "auth".into()),
+            ("version", "2".into()),
+            ("password", q(password)),
+        ];
         if let Some(code) = otp.filter(|c| !c.is_empty()) {
             confirm.push(("otp_code", q(code)));
         }
@@ -360,7 +373,14 @@ impl Client {
             v.extend(extra);
             v
         };
-        let existing = self.webapi(&[("api", "SYNO.Core.EventScheduler".into()), ("method", "get".into()), ("version", "1".into()), ("task_name", name.clone())]).await?;
+        let existing = self
+            .webapi(&[
+                ("api", "SYNO.Core.EventScheduler".into()),
+                ("method", "get".into()),
+                ("version", "1".into()),
+                ("task_name", name.clone()),
+            ])
+            .await?;
         let exists = existing.pointer("/data/task_name").and_then(serde_json::Value::as_str) == Some(task.task_name.as_str());
         if !exists {
             let mut p = common(vec![("operation", q("exit 0"))]);
@@ -380,12 +400,19 @@ impl Client {
             let _ = self.call("POST", "/api/v1/helper/restart", None).await;
         }
         for _ in 0..12 {
-            let _ = self.webapi(&[("api", "SYNO.Core.EventScheduler".into()), ("method", "run".into()), ("version", "1".into()), ("task_name", name.clone())]).await;
+            let _ = self
+                .webapi(&[
+                    ("api", "SYNO.Core.EventScheduler".into()),
+                    ("method", "run".into()),
+                    ("version", "1".into()),
+                    ("task_name", name.clone()),
+                ])
+                .await;
             tokio_sleep(5).await;
-            if let Ok(status) = self.json::<ncm_api::HelperStatus>("GET", ncm_api::paths::HELPER, None).await {
-                if status.state == ncm_api::HelperState::Ready {
-                    return Ok(());
-                }
+            if let Ok(status) = self.json::<ncm_api::HelperStatus>("GET", ncm_api::paths::HELPER, None).await
+                && status.state == ncm_api::HelperState::Ready
+            {
+                return Ok(());
             }
         }
         Ok(())

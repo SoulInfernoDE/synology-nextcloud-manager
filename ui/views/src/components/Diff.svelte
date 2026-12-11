@@ -10,7 +10,7 @@
 </script>
 
 <pre class="diff">{#each lines as l, i (i)}<span class={kind(l)}>{l}</span>
-{/each}</pre>
+  {/each}</pre>
 
 <style>
   .diff {

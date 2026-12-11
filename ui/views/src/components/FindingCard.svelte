@@ -5,7 +5,9 @@
 
   let { finding, onfix }: { finding: Finding; onfix?: (id: string) => void } = $props();
   let open = $state(false);
-  const icon = $derived(finding.severity === 'ok' ? 'check' : finding.severity === 'info' ? 'info' : 'alert');
+  const icon = $derived(
+    finding.severity === 'ok' ? 'check' : finding.severity === 'info' ? 'info' : 'alert',
+  );
   const why = $derived(`${finding.title}-why`);
 </script>
 
@@ -18,14 +20,20 @@
     </div>
     {#if finding.current || finding.wanted}
       <p class="values small">
-        {#if finding.current}<span><span class="muted">{t('current-value')}:</span> <code>{finding.current}</code></span>{/if}
-        {#if finding.wanted}<span><span class="muted">{t('wanted-value')}:</span> <code>{finding.wanted}</code></span>{/if}
+        {#if finding.current}<span
+            ><span class="muted">{t('current-value')}:</span> <code>{finding.current}</code></span
+          >{/if}
+        {#if finding.wanted}<span
+            ><span class="muted">{t('wanted-value')}:</span> <code>{finding.wanted}</code></span
+          >{/if}
       </p>
     {/if}
     {#if open}<p class="why">{t(why, finding.args)}</p>{/if}
     <div class="row">
       {#if finding.severity !== 'ok'}
-        <button class="btn ghost small" aria-expanded={open} onclick={() => (open = !open)}>{open ? t('action-hide') : t('finding-why')}</button>
+        <button class="btn ghost small" aria-expanded={open} onclick={() => (open = !open)}
+          >{open ? t('action-hide') : t('finding-why')}</button
+        >
       {/if}
       {#if finding.fixable && onfix}
         <button class="btn small primary" onclick={() => onfix(finding.id)}>

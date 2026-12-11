@@ -49,8 +49,17 @@ pub fn services() -> Vec<Service> {
             list.iter()
                 .filter_map(|s| {
                     let root = s.get("root").and_then(Value::as_str)?;
-                    let uuid = s.pointer("/php/id").and_then(Value::as_str).map(str::to_string).or_else(|| s.get("php").and_then(Value::as_str).map(str::to_string));
-                    let name = uuid.as_ref().and_then(|u| profiles.iter().find(|p| p.get("uuid").and_then(Value::as_str) == Some(u))).and_then(|p| p.get("profile_name")).and_then(Value::as_str).map(str::to_string);
+                    let uuid = s
+                        .pointer("/php/id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .or_else(|| s.get("php").and_then(Value::as_str).map(str::to_string));
+                    let name = uuid
+                        .as_ref()
+                        .and_then(|u| profiles.iter().find(|p| p.get("uuid").and_then(Value::as_str) == Some(u)))
+                        .and_then(|p| p.get("profile_name"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
                     let t = s.get("type").and_then(Value::as_str).unwrap_or_default();
                     Some(Service {
                         id: s.get("id").and_then(Value::as_str)?.to_string(),
@@ -124,7 +133,11 @@ pub fn put_php_profile(profile: &Value) -> Result<String, String> {
         obj.remove("group");
     }
     let name = p.get("profile_name").and_then(Value::as_str).unwrap_or_default().to_string();
-    let existing = p.get("uuid").and_then(Value::as_str).map(str::to_string).or_else(|| php_profile_by_name(&name).and_then(|x| x.get("uuid").and_then(Value::as_str).map(str::to_string)));
+    let existing = p
+        .get("uuid")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| php_profile_by_name(&name).and_then(|x| x.get("uuid").and_then(Value::as_str).map(str::to_string)));
     match existing {
         Some(uuid) => {
             p["uuid"] = json!(uuid);
@@ -133,7 +146,9 @@ pub fn put_php_profile(profile: &Value) -> Result<String, String> {
         }
         None => {
             webapi("SYNO.WebStation.PHP.Profile", "add", 1, &[("profile", p)])?;
-            php_profile_by_name(&name).and_then(|x| x.get("uuid").and_then(Value::as_str).map(str::to_string)).ok_or_else(|| "profile-missing".into())
+            php_profile_by_name(&name)
+                .and_then(|x| x.get("uuid").and_then(Value::as_str).map(str::to_string))
+                .ok_or_else(|| "profile-missing".into())
         }
     }
 }
@@ -149,7 +164,8 @@ pub fn php_backend(version: &str) -> Option<u32> {
 
 pub fn create_service(root: &str, backend: u32, php_profile: &str, display_name: &str, timeout: u32) -> Result<String, String> {
     let rel = super::sys::share_relative(root).ok_or("root")?;
-    let id: String = crate::auth::random_token(12).chars().filter(char::is_ascii_alphanumeric).take(9).collect::<String>().to_ascii_lowercase();
+    let id: String =
+        crate::auth::random_token(12).chars().filter(char::is_ascii_alphanumeric).take(9).collect::<String>().to_ascii_lowercase();
     let kind = if backend == 0 { "nginx_php" } else { "apache_php" };
     let service = json!({
         "category": "WebStation",
@@ -212,7 +228,10 @@ pub fn portal_hsts(id: &str, hsts: bool) -> Result<(), String> {
 pub fn reverse_proxy(fqdn: &str, port: u16, timeout: u32, hsts: bool) -> Result<(), String> {
     let existing = webapi("SYNO.Core.AppPortal.ReverseProxy", "list", 1, &[])?;
     let taken = existing.get("entries").and_then(Value::as_array).is_some_and(|l| {
-        l.iter().any(|e| e.pointer("/frontend/fqdn").and_then(Value::as_str) == Some(fqdn) && e.pointer("/frontend/port").and_then(Value::as_u64) == Some(443))
+        l.iter().any(|e| {
+            e.pointer("/frontend/fqdn").and_then(Value::as_str) == Some(fqdn)
+                && e.pointer("/frontend/port").and_then(Value::as_u64) == Some(443)
+        })
     });
     if taken {
         return Err("reverse-proxy-exists".into());

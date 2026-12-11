@@ -226,9 +226,9 @@ fn add_item(id: &str, item: Item) -> Result<(), String> {
     // The first state before a plan counts; later writes of the same file keep it.
     let duplicate = match &item {
         Item::File { path, .. } => m.items.iter().any(|i| matches!(i, Item::File { path: p, .. } if p == path)),
-        Item::PhpProfile { profile } => m.items.iter().any(|i| {
-            matches!(i, Item::PhpProfile { profile: p } if p.get("uuid") == profile.get("uuid"))
-        }),
+        Item::PhpProfile { profile } => {
+            m.items.iter().any(|i| matches!(i, Item::PhpProfile { profile: p } if p.get("uuid") == profile.get("uuid")))
+        }
     };
     if !duplicate {
         m.items.push(item);
@@ -242,10 +242,8 @@ fn add_item(id: &str, item: Item) -> Result<(), String> {
 fn prune_backups() {
     let dir = home().join("backups");
     let Ok(entries) = std::fs::read_dir(&dir) else { return };
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
-        .filter_map(Result::ok)
-        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
-        .collect();
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> =
+        entries.filter_map(Result::ok).filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
     files.sort();
     while files.len() > 50 {
         let (_, path) = files.remove(0);

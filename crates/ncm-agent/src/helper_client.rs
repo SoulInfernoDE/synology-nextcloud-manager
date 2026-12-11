@@ -42,11 +42,7 @@ impl HelperError {
 /// Sends a request and waits up to `timeout` for the answer.
 pub fn call(request: &Request, timeout: Duration) -> Result<serde_json::Value, HelperError> {
     let response = call_raw(request, timeout)?;
-    if response.ok {
-        Ok(response.data)
-    } else {
-        Err(HelperError::Failed { code: response.error, log: response.log })
-    }
+    if response.ok { Ok(response.data) } else { Err(HelperError::Failed { code: response.error, log: response.log }) }
 }
 
 pub fn call_raw(request: &Request, timeout: Duration) -> Result<Response, HelperError> {
@@ -64,7 +60,5 @@ pub fn call_raw(request: &Request, timeout: Duration) -> Result<Response, Helper
 
 /// Async wrapper for the server.
 pub async fn ask(request: Request, timeout: Duration) -> Result<serde_json::Value, HelperError> {
-    tokio::task::spawn_blocking(move || call(&request, timeout))
-        .await
-        .map_err(|e| HelperError::Protocol(e.to_string()))?
+    tokio::task::spawn_blocking(move || call(&request, timeout)).await.map_err(|e| HelperError::Protocol(e.to_string()))?
 }

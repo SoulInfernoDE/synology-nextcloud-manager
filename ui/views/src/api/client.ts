@@ -52,11 +52,17 @@ export class Api {
   check = (id: string, deep = false) =>
     this.call<T.Job>('POST', `/api/v1/instances/${id}/check${deep ? '?deep=true' : ''}`);
   adopt = (id: string, template?: T.TemplateId) =>
-    this.call<T.Profile>('POST', `/api/v1/instances/${id}/adopt${template ? `?template=${template}` : ''}`);
+    this.call<T.Profile>(
+      'POST',
+      `/api/v1/instances/${id}/adopt${template ? `?template=${template}` : ''}`,
+    );
   saveProfile = (id: string, p: T.Profile) =>
     this.call<T.Validation>('PUT', `/api/v1/instances/${id}/profile`, p);
   plan = (id: string, findings: string[], profile?: T.Profile) =>
-    this.call<T.Plan>('POST', `/api/v1/instances/${id}/plan`, { findings, profile: profile ?? null });
+    this.call<T.Plan>('POST', `/api/v1/instances/${id}/plan`, {
+      findings,
+      profile: profile ?? null,
+    });
   apply = (id: string, plan: string) =>
     this.call<T.Job>('POST', `/api/v1/instances/${id}/apply`, { plan });
   updateInfo = (id: string) => this.call<T.UpdateInfo>('GET', `/api/v1/instances/${id}/update`);

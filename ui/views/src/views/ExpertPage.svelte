@@ -80,7 +80,13 @@
   {:else}
     <section class="card grid-2">
       {#each fields as [path, label] (path)}
-        <label class="field"><code>{label}</code><input type="text" value={get(path)} onchange={(e) => set(path, (e.currentTarget as HTMLInputElement).value)} /></label>
+        <label class="field"
+          ><code>{label}</code><input
+            type="text"
+            value={get(path)}
+            onchange={(e) => set(path, (e.currentTarget as HTMLInputElement).value)}
+          /></label
+        >
       {/each}
     </section>
     <details class="card">
@@ -91,7 +97,12 @@
     {#if issues.length}
       <div class="notice warn" role="alert">
         <strong>{t('expert-issues')}</strong>
-        <ul>{#each issues as i (i.field + i.message)}<li><span class="badge {i.severity}">{t(`severity-${i.severity}`)}</span> <code>{i.field}</code>: {t(i.message, i.args)}</li>{/each}</ul>
+        <ul>
+          {#each issues as i (i.field + i.message)}<li>
+              <span class="badge {i.severity}">{t(`severity-${i.severity}`)}</span>
+              <code>{i.field}</code>: {t(i.message, i.args)}
+            </li>{/each}
+        </ul>
       </div>
     {/if}
     {#if message}<p class="notice good" role="status">{message}</p>{/if}

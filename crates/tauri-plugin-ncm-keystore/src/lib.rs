@@ -93,7 +93,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("ncm-keystore")
         .setup(|app, _api| {
             #[cfg(target_os = "android")]
-            let keystore = Keystore { handle: _api.register_android_plugin("io.github.soulinfernode.ncmanager.keystore", "KeystorePlugin")? };
+            let keystore =
+                Keystore { handle: _api.register_android_plugin("io.github.soulinfernode.ncmanager.keystore", "KeystorePlugin")? };
             #[cfg(not(target_os = "android"))]
             let keystore: Keystore<R> = Keystore { _marker: std::marker::PhantomData };
             app.manage(keystore);

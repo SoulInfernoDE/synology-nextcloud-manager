@@ -412,6 +412,7 @@ error-client-header = Die Anfrage kam nicht aus der App.
 error-origin = Die Anfrage kam von einer anderen Seite.
 error-not-admin = Nur Administratoren dürfen den Manager nutzen.
 error-agent-unreachable = Der Dienst des Managers läuft nicht. Starten Sie das Paket im Paket-Zentrum.
+error-method-not-allowed = Diese Aktion ist hier nicht möglich.
 error-network = Das NAS war nicht erreichbar.
 
 ## Prüfung von Werten

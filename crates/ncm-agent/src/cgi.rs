@@ -114,7 +114,13 @@ fn read_body() -> Option<Vec<u8>> {
 }
 
 /// Forwards to the agent and returns (status, content type, body).
-pub fn forward(socket: &Path, method: &str, target: &str, headers: &BTreeMap<String, String>, body: &[u8]) -> std::io::Result<(u16, String, Vec<u8>)> {
+pub fn forward(
+    socket: &Path,
+    method: &str,
+    target: &str,
+    headers: &BTreeMap<String, String>,
+    body: &[u8],
+) -> std::io::Result<(u16, String, Vec<u8>)> {
     let mut stream = UnixStream::connect(socket)?;
     stream.set_read_timeout(Some(Duration::from_secs(600)))?;
     let mut req = format!("{method} {target} HTTP/1.1\r\nHost: agent\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
@@ -133,17 +139,24 @@ pub fn forward(socket: &Path, method: &str, target: &str, headers: &BTreeMap<Str
     let parsed = resp.parse(&raw).map_err(std::io::Error::other)?;
     let httparse::Status::Complete(offset) = parsed else { return Err(std::io::Error::other("incomplete")) };
     let status = resp.code.unwrap_or(500);
-    let content_type = resp.headers.iter().find(|h| h.name.eq_ignore_ascii_case("content-type")).map_or("application/json".to_string(), |h| String::from_utf8_lossy(h.value).into_owned());
-    let chunked = resp.headers.iter().any(|h| h.name.eq_ignore_ascii_case("transfer-encoding") && String::from_utf8_lossy(h.value).contains("chunked"));
+    let content_type = resp
+        .headers
+        .iter()
+        .find(|h| h.name.eq_ignore_ascii_case("content-type"))
+        .map_or("application/json".to_string(), |h| String::from_utf8_lossy(h.value).into_owned());
+    let chunked = resp
+        .headers
+        .iter()
+        .any(|h| h.name.eq_ignore_ascii_case("transfer-encoding") && String::from_utf8_lossy(h.value).contains("chunked"));
     let body = if chunked { dechunk(&raw[offset..]) } else { raw[offset..].to_vec() };
     Ok((status, content_type, body))
 }
 
 fn dechunk(mut data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    loop {
-        let Some(line_end) = data.windows(2).position(|w| w == b"\r\n") else { break };
-        let size = usize::from_str_radix(String::from_utf8_lossy(&data[..line_end]).trim().split(';').next().unwrap_or("0"), 16).unwrap_or(0);
+    while let Some(line_end) = data.windows(2).position(|w| w == b"\r\n") {
+        let size =
+            usize::from_str_radix(String::from_utf8_lossy(&data[..line_end]).trim().split(';').next().unwrap_or("0"), 16).unwrap_or(0);
         if size == 0 {
             break;
         }

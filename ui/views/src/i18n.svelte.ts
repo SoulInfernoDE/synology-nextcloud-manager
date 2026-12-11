@@ -24,7 +24,10 @@ const bundles: Record<Language, FluentBundle> = { en: bundle('en'), de: bundle('
 export function pickLanguage(...wanted: (string | null | undefined)[]): Language {
   const map: Record<string, string> = { ger: 'de', enu: 'en', deu: 'de' };
   const list = wanted.filter((w): w is string => !!w).map((w) => map[w] ?? w);
-  const [best] = negotiateLanguages(list, [...LANGUAGES], { defaultLocale: 'en', strategy: 'lookup' });
+  const [best] = negotiateLanguages(list, [...LANGUAGES], {
+    defaultLocale: 'en',
+    strategy: 'lookup',
+  });
   return (best as Language) ?? 'en';
 }
 
@@ -33,7 +36,8 @@ class I18n {
 
   t = (key: string, args?: Record<string, FluentVariable | undefined | null>): string => {
     const clean: Record<string, FluentVariable> = {};
-    for (const [k, v] of Object.entries(args ?? {})) if (v !== undefined && v !== null) clean[k] = v;
+    for (const [k, v] of Object.entries(args ?? {}))
+      if (v !== undefined && v !== null) clean[k] = v;
     for (const l of [this.lang, 'en'] as Language[]) {
       const msg = bundles[l].getMessage(key);
       if (msg?.value) return bundles[l].formatPattern(msg.value, clean);
@@ -42,7 +46,8 @@ class I18n {
   };
 
   /** Whether a text exists (e.g. optional explanations). */
-  has = (key: string): boolean => !!bundles[this.lang].getMessage(key) || !!bundles.en.getMessage(key);
+  has = (key: string): boolean =>
+    !!bundles[this.lang].getMessage(key) || !!bundles.en.getMessage(key);
 }
 
 export const i18n = new I18n();

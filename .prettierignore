@@ -1,0 +1,6 @@
+# Only the interface is formatted with Prettier.
+*
+!ui/
+!ui/**
+ui/**/dist/
+ui/**/node_modules/

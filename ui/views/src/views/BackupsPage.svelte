@@ -35,16 +35,28 @@
 <div class="stack">
   <h1>{t('backups-title')}</h1>
   <p class="muted">{t('backups-text')}</p>
-  {#if job}<section class="card"><JobProgress {job} ondone={() => { s.refresh(); load(); }} /></section>{/if}
+  {#if job}<section class="card">
+      <JobProgress
+        {job}
+        ondone={() => {
+          s.refresh();
+          load();
+        }}
+      />
+    </section>{/if}
   {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
   {#if list.length === 0}<p class="notice">{t('backups-empty')}</p>{/if}
   {#each list as b (b.id)}
     <section class="card row spread">
       <div>
         <strong>{date(b.created_at)}</strong>
-        <div class="muted small">{t('backups-items', { count: b.items.length })}: {b.items.join(', ')}</div>
+        <div class="muted small">
+          {t('backups-items', { count: b.items.length })}: {b.items.join(', ')}
+        </div>
       </div>
-      <button class="btn" disabled={!b.restorable} onclick={() => restore(b)}>{t('action-undo')}</button>
+      <button class="btn" disabled={!b.restorable} onclick={() => restore(b)}
+        >{t('action-undo')}</button
+      >
     </section>
   {/each}
 </div>

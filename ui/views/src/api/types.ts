@@ -36,7 +36,13 @@ export interface SystemFacts {
   container_manager: boolean;
   apache24: boolean;
   interfaces: string[];
-  volumes: { path: string; filesystem: string; free_bytes: number; total_bytes: number; ssd: boolean }[];
+  volumes: {
+    path: string;
+    filesystem: string;
+    free_bytes: number;
+    total_bytes: number;
+    ssd: boolean;
+  }[];
 }
 
 export interface Info {
@@ -44,7 +50,12 @@ export interface Info {
   api_version: number;
   api_minor: number;
   helper: { state: HelperState; version: string | null; last_seen: number | null };
-  session: { user: string; mode: 'dsm_session' | 'device'; step_up_until: number; language: string };
+  session: {
+    user: string;
+    mode: 'dsm_session' | 'device';
+    step_up_until: number;
+    language: string;
+  };
   settings: Settings;
   system: SystemFacts;
 }
@@ -99,7 +110,12 @@ export interface Observed {
   datadirectory: string | null;
   log: { groups: LogGroup[] } | null;
   database: { kind: string; version: string | null; largest_tables: [string, number][] } | null;
-  redis: { version: string | null; used_memory: number | null; maxmemory: number | null; hit_rate: number | null } | null;
+  redis: {
+    version: string | null;
+    used_memory: number | null;
+    maxmemory: number | null;
+    hit_rate: number | null;
+  } | null;
   runtime: {
     opcache_used_percent: number | null;
     opcache_hit_rate: number | null;

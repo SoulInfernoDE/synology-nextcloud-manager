@@ -37,7 +37,8 @@ fn parse_task(id: u64, text: &str) -> Task {
             "name" => t.name = v.to_string(),
             "state" => t.enabled = v == "enabled",
             "cmd" => {
-                let script = base64::engine::general_purpose::STANDARD.decode(v).ok().and_then(|b| String::from_utf8(b).ok()).unwrap_or_default();
+                let script =
+                    base64::engine::general_purpose::STANDARD.decode(v).ok().and_then(|b| String::from_utf8(b).ok()).unwrap_or_default();
                 t.command = script.trim().strip_prefix("sudo -u http ").unwrap_or(script.trim()).to_string();
             }
             "repeat min" => t.interval_minutes = v.parse().unwrap_or(0),
@@ -127,7 +128,12 @@ pub fn ensure_cron(spec: &CronSpec) -> Result<u64, String> {
     };
     // Old tasks for the same cron.php: switch off, never delete.
     for t in existing.iter().filter(|t| t.id != id && t.enabled && !target_marker.is_empty() && t.command.contains(&target_marker)) {
-        let _ = webapi("SYNO.Core.TaskScheduler", "set_enable", 2, &[("status", json!([{ "id": t.id, "real_owner": "root", "enable": false }]))]);
+        let _ = webapi(
+            "SYNO.Core.TaskScheduler",
+            "set_enable",
+            2,
+            &[("status", json!([{ "id": t.id, "real_owner": "root", "enable": false }]))],
+        );
     }
     Ok(id)
 }
@@ -144,7 +150,9 @@ mod tests {
     #[test]
     fn reads_task_files() {
         let cmd = base64::engine::general_purpose::STANDARD.encode("sudo -u http /usr/local/bin/php84 -f /volume1/web/nc/cron.php");
-        let text = format!("name=Nextcloud cron (nc)\nstate=enabled\ncmd={cmd}\nrepeat min=5\napp args={{\"notify_enable\":true,\"notify_if_error\":true}}\n");
+        let text = format!(
+            "name=Nextcloud cron (nc)\nstate=enabled\ncmd={cmd}\nrepeat min=5\napp args={{\"notify_enable\":true,\"notify_if_error\":true}}\n"
+        );
         let t = parse_task(7, &text);
         assert!(t.enabled);
         assert_eq!(t.interval_minutes, 5);

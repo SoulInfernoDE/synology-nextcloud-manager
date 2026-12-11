@@ -2,10 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use ncm_api::{
-    CacheKind, DatabaseKind, Profile, RuntimeKind, Severity, SystemFacts, Validation,
-    ValidationIssue, WebServer,
-};
+use ncm_api::{CacheKind, DatabaseKind, Profile, RuntimeKind, Severity, SystemFacts, Validation, ValidationIssue, WebServer};
 
 use crate::units::{parse_redis_size, parse_size, valid_quota};
 
@@ -206,8 +203,7 @@ pub fn validate(p: &Profile, facts: &SystemFacts) -> Validation {
         i.warn("nextcloud.loglevel", "valid-loglevel-verbose", &[]);
     }
     if !p.nextcloud.default_phone_region.is_empty()
-        && !(p.nextcloud.default_phone_region.len() == 2
-            && p.nextcloud.default_phone_region.chars().all(|c| c.is_ascii_uppercase()))
+        && !(p.nextcloud.default_phone_region.len() == 2 && p.nextcloud.default_phone_region.chars().all(|c| c.is_ascii_uppercase()))
     {
         i.error("nextcloud.default_phone_region", "valid-phone-region", &[]);
     }
@@ -298,10 +294,7 @@ pub fn valid_hostname(name: &str) -> bool {
 /// An absolute path on a data volume without tricks.
 pub fn valid_volume_path(path: &str) -> bool {
     let re = regex::Regex::new(r"^/volume[0-9]+(/[A-Za-z0-9._@+ -][A-Za-z0-9._@+ -]*)+$").expect("static regex");
-    re.is_match(path)
-        && !path.split('/').any(|part| part == ".." || part == ".")
-        && !path.contains("//")
-        && !path.ends_with('/')
+    re.is_match(path) && !path.split('/').any(|part| part == ".." || part == ".") && !path.contains("//") && !path.ends_with('/')
 }
 
 /// `inner` is `outer` or below it.
@@ -323,9 +316,7 @@ pub fn valid_timezone(tz: &str) -> bool {
     tz == "UTC"
         || (tz.contains('/')
             && tz.len() <= 64
-            && tz.split('/').all(|p| {
-                !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "_+-".contains(c))
-            }))
+            && tz.split('/').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "_+-".contains(c))))
 }
 
 #[cfg(test)]

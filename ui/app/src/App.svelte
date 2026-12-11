@@ -1,5 +1,13 @@
 <script lang="ts">
-  import { DemoTransport, DsmTransport, ManagerShell, i18n, pickLanguage, t, type Transport } from '@ncmanager/views';
+  import {
+    DemoTransport,
+    DsmTransport,
+    ManagerShell,
+    i18n,
+    pickLanguage,
+    t,
+    type Transport,
+  } from '@ncmanager/views';
   import Connect from './Connect.svelte';
   import { TauriTransport, disconnect, isTauri, saved } from './tauri';
 
@@ -7,7 +15,11 @@
   const inDsm = params.has('dsm') || location.pathname.includes('/webman/3rdparty/');
   let transport = $state<Transport | null>(null);
   let checking = $state(isTauri());
-  i18n.lang = pickLanguage(localStorage.getItem('ncm-lang'), params.get('lang'), navigator.language);
+  i18n.lang = pickLanguage(
+    localStorage.getItem('ncm-lang'),
+    params.get('lang'),
+    navigator.language,
+  );
 
   if (inDsm) {
     transport = new DsmTransport();
@@ -34,13 +46,18 @@
     {#key transport}
       <ManagerShell {transport} language={params.get('lang')}>
         {#snippet footer()}
-          {#if transport?.kind === 'app'}<button class="btn small" onclick={leave}>{t('connect-disconnect')}</button>{/if}
+          {#if transport?.kind === 'app'}<button class="btn small" onclick={leave}
+              >{t('connect-disconnect')}</button
+            >{/if}
           {#if transport?.kind === 'demo'}<p class="muted small">{t('connect-demo')}</p>{/if}
         {/snippet}
       </ManagerShell>
     {/key}
   {:else if !checking}
-    <Connect onconnected={() => (transport = new TauriTransport())} ondemo={() => (transport = new DemoTransport())} />
+    <Connect
+      onconnected={() => (transport = new TauriTransport())}
+      ondemo={() => (transport = new DemoTransport())}
+    />
   {/if}
 </div>
 

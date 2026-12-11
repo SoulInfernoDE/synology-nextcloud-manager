@@ -50,7 +50,10 @@ export class DsmTransport implements Transport {
   }
 
   async download(path: string, fileName: string): Promise<void> {
-    const res = await fetch(`${this.base}${path}`, { credentials: 'same-origin', headers: this.headers(false) });
+    const res = await fetch(`${this.base}${path}`, {
+      credentials: 'same-origin',
+      headers: this.headers(false),
+    });
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -100,7 +103,12 @@ export class DsmTransport implements Transport {
       operation_type: JSON.stringify('script'),
       SynoConfirmPWToken: JSON.stringify(token),
     };
-    const existing = await this.webapi({ api: 'SYNO.Core.EventScheduler', method: 'get', version: '1', task_name: name });
+    const existing = await this.webapi({
+      api: 'SYNO.Core.EventScheduler',
+      method: 'get',
+      version: '1',
+      task_name: name,
+    });
     // `get` succeeds without data when the task does not exist.
     const exists = existing?.data?.task_name === task.task_name;
     if (!exists) {
@@ -131,7 +139,12 @@ export class DsmTransport implements Transport {
   async startHelperTask(taskName: string): Promise<void> {
     const name = JSON.stringify(taskName);
     for (let i = 0; i < 12; i++) {
-      await this.webapi({ api: 'SYNO.Core.EventScheduler', method: 'run', version: '1', task_name: name });
+      await this.webapi({
+        api: 'SYNO.Core.EventScheduler',
+        method: 'run',
+        version: '1',
+        task_name: name,
+      });
       await new Promise((r) => setTimeout(r, 5000));
       const status = await this.request('GET', '/api/v1/helper');
       if ((status.body as { state?: string })?.state === 'ready') return;

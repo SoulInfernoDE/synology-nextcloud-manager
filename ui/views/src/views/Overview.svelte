@@ -18,7 +18,9 @@
     for (const f of s.detail?.findings ?? []) map[f.group] && map[f.group][f.severity]++;
     return map;
   });
-  const fixable = $derived((s.detail?.findings ?? []).filter((f) => f.fixable && f.severity !== 'ok'));
+  const fixable = $derived(
+    (s.detail?.findings ?? []).filter((f) => f.fixable && f.severity !== 'ok'),
+  );
 
   async function check(deep: boolean) {
     if (!s.selected) return;
@@ -56,8 +58,11 @@
       <h1>{t('overview-empty-title')}</h1>
       <p class="muted">{t('overview-empty-text')}</p>
       <div class="row">
-        <button class="btn primary" onclick={() => (s.page = 'install')}><Icon name="install" />{t('overview-install')}</button>
-        <button class="btn" onclick={discover}><Icon name="refresh" />{t('action-discover')}</button>
+        <button class="btn primary" onclick={() => (s.page = 'install')}
+          ><Icon name="install" />{t('overview-install')}</button
+        >
+        <button class="btn" onclick={discover}><Icon name="refresh" />{t('action-discover')}</button
+        >
       </div>
     </section>
   {:else if s.current && s.detail}
@@ -67,14 +72,25 @@
         <div>
           <p class="muted small">{t(`overview-kind-${c.kind}`)} · <code>{c.path}</code></p>
           <h1>{c.name}</h1>
-          <p>{c.version ? t('overview-version', { version: c.version }) : ''}{s.detail.observed?.portal ? ` · ${s.detail.observed.portal.fqdn}` : ''}</p>
+          <p>
+            {c.version ? t('overview-version', { version: c.version }) : ''}{s.detail.observed
+              ?.portal
+              ? ` · ${s.detail.observed.portal.fqdn}`
+              : ''}
+          </p>
         </div>
         <div class="light" aria-label={t(`health-${c.health}`)} role="img">
           <span class="dot"></span>
           <strong>{t(`health-${c.health}`)}</strong>
         </div>
       </div>
-      <p class="small muted">{t('counts', { critical: c.counts.critical, warning: c.counts.warning, info: c.counts.info })} · {c.checked_at ? t('checked-at', { when: ago(c.checked_at) }) : t('never-checked')}</p>
+      <p class="small muted">
+        {t('counts', {
+          critical: c.counts.critical,
+          warning: c.counts.warning,
+          info: c.counts.info,
+        })} · {c.checked_at ? t('checked-at', { when: ago(c.checked_at) }) : t('never-checked')}
+      </p>
       {#if c.maintenance}<p class="notice warn">{t('overview-maintenance')}</p>{/if}
       {#if c.kind === 'aio'}
         <p class="notice">{t('overview-aio')}</p>
@@ -83,16 +99,22 @@
           <strong>{t('overview-not-adopted')}</strong>
           <p class="small">{t('overview-not-adopted-text')}</p>
           <div class="row">
-            <button class="btn primary" onclick={() => adopt(true)}>{t('action-adopt-recommended')}</button>
+            <button class="btn primary" onclick={() => adopt(true)}
+              >{t('action-adopt-recommended')}</button
+            >
             <button class="btn" onclick={() => adopt(false)}>{t('action-adopt')}</button>
           </div>
         </div>
       {/if}
       <div class="row">
         {#if c.adopted && fixable.length > 0}
-          <button class="btn primary" onclick={() => (planOpen = true)}><Icon name="check" />{t('action-fix-all')}</button>
+          <button class="btn primary" onclick={() => (planOpen = true)}
+            ><Icon name="check" />{t('action-fix-all')}</button
+          >
         {/if}
-        <button class="btn" onclick={() => check(false)}><Icon name="refresh" />{t('action-check')}</button>
+        <button class="btn" onclick={() => check(false)}
+          ><Icon name="refresh" />{t('action-check')}</button
+        >
         <button class="btn ghost" onclick={() => check(true)}>{t('action-check-deep')}</button>
       </div>
     </section>
@@ -100,7 +122,13 @@
     {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
     {#if job}
       <section class="card">
-        <JobProgress {job} ondone={async () => { await s.refresh(); job = null; }} />
+        <JobProgress
+          {job}
+          ondone={async () => {
+            await s.refresh();
+            job = null;
+          }}
+        />
       </section>
     {/if}
 
@@ -110,14 +138,23 @@
         <button class="card tile {worst(counts)}" onclick={() => (s.page = g as Page)}>
           <span class="icon"><Icon name={g} size={22} /></span>
           <span class="name">{t(`group-${g}`)}</span>
-          <span class="small muted">{t('counts', { critical: counts.critical, warning: counts.warning, info: counts.info })}</span>
+          <span class="small muted"
+            >{t('counts', {
+              critical: counts.critical,
+              warning: counts.warning,
+              info: counts.info,
+            })}</span
+          >
         </button>
       {/each}
     </div>
   {/if}
 </div>
 
-{#if planOpen}<PlanDialog findings={fixable.map((f) => f.id)} onclose={() => (planOpen = false)} />{/if}
+{#if planOpen}<PlanDialog
+    findings={fixable.map((f) => f.id)}
+    onclose={() => (planOpen = false)}
+  />{/if}
 
 <style>
   .hero.problem {

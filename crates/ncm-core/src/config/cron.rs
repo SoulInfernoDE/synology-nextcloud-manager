@@ -6,11 +6,7 @@ use super::php::php_binary;
 
 /// Name of the task in DSM's Task Scheduler.
 pub fn task_name(instance_name: &str) -> String {
-    let clean: String = instance_name
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || " -_".contains(*c))
-        .take(40)
-        .collect();
+    let clean: String = instance_name.chars().filter(|c| c.is_ascii_alphanumeric() || " -_".contains(*c)).take(40).collect();
     format!("Nextcloud cron ({})", clean.trim())
 }
 
