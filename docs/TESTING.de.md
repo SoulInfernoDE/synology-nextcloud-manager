@@ -65,4 +65,16 @@ PHP 8.4 und Container Manager getestet. Szenarien:
    nacheinander auf jede angewendet, die anderen laufen weiter; Rückgängig
    eines Container-Plans startet die Container mit den alten Einstellungen neu.
 
+10. **Einstellungsseite einer übernommenen Installation**, deren
+    Datenbankprojekt jemand anderem gehört: APCu → Redis-Container in einem
+    eigenen Projekt (mit Sitzungen), Rückgängig; Container →
+    SynoCommunity-Paket (Block mit Socket, Passwort und Speicher),
+    Rückgängig stellt die eigenen Einstellungen des Pakets wieder her;
+    Sitzungen aus und ein; ein anderer Redis-Server über TCP ohne Passwort
+    (das alte Passwort verschwindet aus config.php); ganz ohne Redis,
+    Rückgängig; PHP-, Nextcloud- und Hintergrundjob-Werte, Rückgängig. Nach
+    jedem Schritt antwortet die Seite mit 200, die Anmeldung mit 200 und
+    WebDAV mit 401, und Redis hält Schlüssel in den gewählten
+    Datenbanknummern.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

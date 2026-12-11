@@ -64,6 +64,30 @@ sind Standardwerte von DSM; `cloud.example.com` steht für Ihre Adresse.
   diese Version nicht mehr unterstützt, gibt es keine Updates mehr. Ein Umzug
   in einen Container wird angeboten.
 
+## Redis unter DSM
+
+- DSM betreibt ein eigenes Redis für die Weboberfläche (`synocached`, Socket
+  `/run/synocached.sock`); der Virtual Machine Manager bringt ein weiteres
+  mit. Beide gehören DSM und dürfen nie Daten von Nextcloud aufnehmen.
+- Das SynoCommunity-Paket `redis` lauscht auf `127.0.0.1:6379` ohne Passwort
+  und ohne Socket, mit höchstens 64 MB und der Richtlinie `noeviction`: Ist
+  es voll, schlagen Schreibvorgänge von Nextcloud fehl. Seine Konfiguration
+  ist `/var/packages/redis/var/redis.conf`; spätere Zeilen gewinnen, also
+  kann ein Block am Ende einen Socket, ein Passwort und passende
+  Speicherwerte ergänzen.
+- PHP-FPM braucht die Erweiterung `redis` im Web-Station-Profil; die
+  Kommandozeile lädt sie aus ihrer eigenen ini. Fehlt sie, funktioniert
+  `occ`, aber jede Seite scheitert mit 500.
+- Nextcloud kann seine Daten nicht in Redis halten: Dateien, Konten und
+  Freigaben bleiben in MariaDB, MySQL oder PostgreSQL. `dbindex` wählt nur
+  eine der 16 Datenbanken von Redis.
+
+## Paket-Updates
+
+- DSM führt `preuninst` und `postuninst` des alten Pakets auch bei einem
+  Update aus (`SYNOPKG_PKG_STATUS=UPGRADE`). Was dort Aufgaben oder Daten
+  entfernt, muss das prüfen.
+
 ## Aufgabenplaner
 
 - Eine Aufgabe kann nicht als `http` laufen. Hintergrundjobs laufen als

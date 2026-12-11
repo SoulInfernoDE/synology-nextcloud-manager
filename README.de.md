@@ -34,6 +34,15 @@ einer Schaltfläche zum Rückgängigmachen danach.
 - **Behebt** Befunde mit einem Plan: Sie sehen für jede Datei und jede Einstellung
   einen Vergleich (Diff). Der Manager legt eine Sicherung an und kann den
   ganzen Plan später rückgängig machen.
+- **Einstellungsseite** für alltägliche Einstellungen jeder Installation,
+  auch übernommener: PHP-Grenzen, Zeitzone, Telefonregion, Wartungsfenster,
+  Protokoll, Ordner, vertrauenswürdige Domains und Hintergrundjobs.
+- **Redis nach Wunsch:** Dateisperren, gemeinsamer Cache, Anmeldesitzungen
+  und der lokale Cache lassen sich einzeln schalten, mit der
+  Redis-Datenbanknummer Ihrer Wahl. Redis läuft in einem Container des
+  Managers, als SynoCommunity-Paket (der Manager ergänzt Socket, Passwort und
+  eine passende Speichergrenze) oder auf einem anderen Server. Die eigenen
+  Redis-Server von DSM werden erkannt und nie genutzt.
 - **Aktualisiert** Nextcloud Hauptversion für Hauptversion, mit
   Wartungsmodus, Datenbanksicherung, Anpassung der Rechte, Reparaturschritten
   und Dateiprüfung.
@@ -57,6 +66,8 @@ einer Schaltfläche zum Rückgängigmachen danach.
 | ![Übersicht mit Ampel](docs/screenshots/de/overview.png) | ![Plan mit Vergleich](docs/screenshots/de/plan.png) |
 | **Installationsassistent** | **Rückgängig** |
 | ![Installationsassistent](docs/screenshots/de/install.png) | ![Änderungen und Rückgängig](docs/screenshots/de/backups.png) |
+| **Einstellungen einer Installation** | |
+| ![Einstellungen mit Redis-Quelle und -Aufgaben](docs/screenshots/de/settings.png) | |
 
 ## Voraussetzungen
 
@@ -112,6 +123,10 @@ Geräte verfallen, wenn sie nicht genutzt werden.
 - [Tests](docs/TESTING.de.md)
 - [Barrierefreiheit](docs/ACCESSIBILITY.de.md)
 - [Releases und Signaturen](docs/RELEASING.de.md)
+- [Änderungen](CHANGELOG.de.md)
+
+Geplant: der Umzug einer Installation auf eine andere Datenbankart
+(`occ db:convert-type`) über die Einstellungsseite.
 
 ## Bauen
 

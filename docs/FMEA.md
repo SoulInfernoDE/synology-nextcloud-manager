@@ -31,6 +31,9 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | F7 | Permission fix locks out Nextcloud | 403 or update failure | Wrong owner, wrong mode | root:http with 750/640, data owned by http; update flow loosens and tightens rights around the updater | 7 | 2 | 2 | 28 |
 | F9 | Fix for one installation breaks another | `occ` of the other installation fails | Shared CLI ini per PHP version | The CLI ini holds nothing installation-specific; CLI settings are written before maintenance mode | 7 | 2 | 2 | 28 |
 | F10 | Undo leaves services on the new configuration | Containers keep running with changed settings | Restored files are only read on start | Undo restarts the affected containers and re-applies kernel values | 6 | 2 | 2 | 24 |
+| F11 | A Redis switch stops halfway | Nextcloud cannot reach its cache, pages fail | New Redis not ready, PHP without the redis extension | The new Redis is started and checked before config.php changes; the PHP profile gets the extension; maintenance mode during the switch; the job resumes from the failed step; undo | 8 | 2 | 2 | 32 |
+| F12 | The SynoCommunity package gets a password | Other apps using that Redis lose access | Manager's block in the package's config | The settings page says so before the change; undo removes the block and restarts the package | 5 | 2 | 3 | 30 |
+| F13 | DSM's own Redis used for Nextcloud | DSM's web interface slows down or loses its cache | User picks the wrong server | `synocached` and Virtual Machine Manager's Redis are recognized and never offered; the helper refuses their sockets | 7 | 1 | 1 | 7 |
 | F8 | Recommendations too large for the NAS | Memory pressure, swapping | Template ignores RAM | Templates are sized by installed RAM; validation caps workers and caches | 6 | 3 | 3 | 54 |
 
 ## Updates and drift
@@ -61,6 +64,7 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | ID | Failure mode | Effect | Cause | Measures | S | O | D | RPN |
 |---|---|---|---|---|---|---|---|---|
 | O1 | Helper not running after reboot | Manager can only show data | Task disabled or binary rejected | Overview shows the helper state and how to repair it | 4 | 3 | 1 | 12 |
+| O5 | Helper missing after a package update and a restart | Manager can only show data | DSM runs `preuninst` on upgrades too, which removed the boot task (0.1.0) | `preuninst` keeps the task on upgrades; a test checks the script | 6 | 1 | 2 | 12 |
 | O2 | Agent crashes | Window shows an error | Bug | DSM restarts the package service; state is written atomically | 4 | 2 | 2 | 16 |
 | O3 | State file damaged | Settings lost | Power loss while writing | Write to a temporary file, fsync, rename | 5 | 1 | 3 | 15 |
 | O4 | Package removed | Nextcloud keeps running without the manager | Uninstall | `retire` removes the boot task and the helper; Nextcloud, its data and its background job task stay, so it keeps running | 3 | 3 | 2 | 18 |

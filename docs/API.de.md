@@ -72,6 +72,17 @@ x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
 4. `GET /api/v1/jobs/{id}`, bis er fertig ist; `POST /api/v1/instances/{id}/restore`
    macht einen Plan rückgängig.
 
+### Einstellungen und Redis
+
+- `GET /api/v1/redis` listet die Redis-Server des NAS mit `usable` und
+  Hinweisen (Schlüssel der Sprachkataloge); DSMs eigene Server erscheinen,
+  sind aber nie nutzbar.
+- `PUT /api/v1/redis/password` mit `{"password": …}` speichert das Passwort
+  eines externen Redis (mit Passwortbestätigung; wird nie zurückgegeben).
+- `POST /api/v1/instances/{id}/plan` mit `{"profile": …, "areas": ["php",
+  "nextcloud", "background_jobs", "redis"]}` plant nur diese Bereiche; das
+  Profil wird beim Anwenden gespeichert und bei Rückgängig zurückgesetzt.
+
 ## Rust-Client
 
 `crates/ncm-client` übernimmt Anmeldung, Kopplung, Signieren,

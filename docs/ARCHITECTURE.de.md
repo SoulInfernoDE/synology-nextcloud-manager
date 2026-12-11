@@ -94,6 +94,22 @@ Passwortprüfung (5 Minuten) über die eigene Anmelde-API von DSM, begrenzt auf
 Aufträge werden auf der Festplatte gespeichert und können ab dem
 fehlgeschlagenen Schritt fortgesetzt werden.
 
+## Einstellungsseite
+
+Die Einstellungsseite bearbeitet eine Kopie des Profils der Installation und
+schickt sie mit den geänderten Bereichen (`php`, `nextcloud`,
+`background_jobs`, `redis`). Der Plan für diese Bereiche ändert nur, was die
+Seite zeigt: die PHP-Werte im aktuellen Web-Station-Profil (Erweiterungen,
+`open_basedir` und Worker bleiben), die gezeigten Nextcloud-Schlüssel, die
+Art der Hintergrundjobs mit ihrer DSM-Aufgabe sowie Quelle und Aufgaben von
+Redis. Ein Redis-Wechsel läuft in fester Reihenfolge: das neue Redis
+vorbereiten (Container-Projekt, Block im Paket oder nichts bei einem
+externen) und die Verbindung so prüfen, wie Nextclouds PHP sie aufbaut;
+den `redis`-Eintrag und die Aufgaben in config.php setzen; nicht mehr
+gewünschte Aufgaben und Einträge entfernen; PHP ändern (Erweiterung und
+Sitzungen); erneut prüfen. Das Profil wird beim Anwenden gespeichert; das
+vorherige bleibt je Plan erhalten, und Rückgängig setzt es zurück.
+
 ## Verwaltete Bereiche
 
 Der Manager schreibt nur in markierte Blöcke oder in seine eigenen Dateien:

@@ -70,6 +70,16 @@ Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password
 4. `GET /api/v1/jobs/{id}` until it is done; `POST /api/v1/instances/{id}/restore`
    undoes a plan.
 
+### Settings and Redis
+
+- `GET /api/v1/redis` lists the Redis servers of the NAS with `usable` and
+  notes (locale keys); DSM's own servers are listed but never usable.
+- `PUT /api/v1/redis/password` with `{"password": …}` stores the password
+  of an external Redis (step-up; never returned).
+- `POST /api/v1/instances/{id}/plan` with `{"profile": …, "areas": ["php",
+  "nextcloud", "background_jobs", "redis"]}` plans only those areas; the
+  profile is stored when the plan is applied and restored by undo.
+
 ## Rust client
 
 `crates/ncm-client` wraps sign-in, pairing, signing, certificate pinning and

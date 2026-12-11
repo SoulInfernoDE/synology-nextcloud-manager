@@ -1,6 +1,6 @@
 {
   "name": "@ncmanager/app",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "author": "SoulInfernoDE",
@@ -17,7 +17,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
   },
   "dependencies": {
-    "@ncmanager/views": "0.1.0",
+    "@ncmanager/views": "0.2.0",
     "@tauri-apps/api": "2.12.3"
   },
   "devDependencies": {

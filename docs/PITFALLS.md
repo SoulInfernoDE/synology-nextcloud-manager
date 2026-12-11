@@ -56,6 +56,29 @@ paths are DSM defaults; `cloud.example.com` stands for your address.
 - Synology's own MariaDB 10 package stays at 10.11; when Nextcloud drops it,
   updates stop. A move to a container is offered.
 
+## Redis on DSM
+
+- DSM runs its own Redis for the web interface (`synocached`, socket
+  `/run/synocached.sock`); Virtual Machine Manager brings another one. Both
+  belong to DSM and must never hold Nextcloud's data.
+- The SynoCommunity package `redis` listens on `127.0.0.1:6379` without a
+  password and without a socket, with at most 64 MB and the policy
+  `noeviction`: when it is full, Nextcloud's writes fail. Its configuration
+  is `/var/packages/redis/var/redis.conf`; later lines win, so a block at the
+  end can add a socket, a password and fitting memory settings.
+- PHP-FPM needs the `redis` extension in the Web Station profile; the
+  command line loads it from its own ini. Without it `occ` works and every
+  page fails with 500.
+- Nextcloud cannot keep its data in Redis: files, users and shares stay in
+  MariaDB, MySQL or PostgreSQL. `dbindex` only picks one of Redis's 16
+  databases.
+
+## Package updates
+
+- DSM runs `preuninst` and `postuninst` of the old package on an update too
+  (`SYNOPKG_PKG_STATUS=UPGRADE`). Anything that removes tasks or data there
+  must check for it.
+
 ## Task Scheduler
 
 - A task cannot run as `http`. Background jobs run as a root task with

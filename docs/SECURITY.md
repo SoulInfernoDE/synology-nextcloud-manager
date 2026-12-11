@@ -73,6 +73,24 @@ also fixed before the release:
 | The command line PHP check added its own settings, so a reset CLI ini went unnoticed | The check reads the plain settings |
 | An existing helper kept its old task script without the version floor | The manager asks to confirm the helper once more |
 
+## Changes in 0.2.0
+
+The settings page widens what the helper writes, so its allowlists grew by
+exactly these points, nothing more:
+
+| Area | What is allowed now | What stays refused |
+|---|---|---|
+| PHP `session.save_path` | `unix://` with a socket below a volume or the SynoCommunity package's socket; `tcp://` with a checked host name or address; only the parameters `persistent`, `database`, `timeout`, `read_timeout` and `auth`, each once; `auth` only as the placeholder of the manager's two Redis secrets or plain characters | other parameters (`prefix`, …), other secrets, DSM's `/run/synocached.sock`, paths with `..` or `@` folders |
+| SynoCommunity package's `redis.conf` | one marked block at the end with `unixsocket` (only the package's own socket), `unixsocketperm`, `requirepass`, `maxmemory`, `maxmemory-policy` | everything else (`loadmodule`, `dir`, `dbfilename`, `rename-command`, `bind`, …) |
+| Folder of that file | the package's own folder only, the file written without following a link in its place (the folder belongs to the package user `sc-redis`) | any other folder below `@appdata` |
+| `occ` | `background:ajax`, `background:webcron`, `config:system:delete` | as before |
+| Helper requests | `RedisCheck` (connects as `http` or in the app container; the password goes in on standard input), `RedisSources`, `PackageRestart` (only `redis`), `CronDisable` (only tasks named like the manager's) | other packages, other tasks |
+| Secrets | `redis_external_password` (letters, digits and `- . _ ~`, so it cannot change the session URL) | control characters, placeholders |
+
+DSM's own Redis servers (`synocached` for the web interface and the one of
+Virtual Machine Manager) are recognized by their process and socket and are
+never offered; the helper refuses their sockets in every request.
+
 ## Known limits
 
 - During the first installation the database password is passed to

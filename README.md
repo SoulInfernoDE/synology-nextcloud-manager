@@ -30,6 +30,15 @@ preview of every change, a backup before it and an undo button after it.
   Performance, Database, Security, Logs, After DSM updates and Expert.
 - **Fix** with a plan: you see a diff of every file and setting, the manager
   keeps a backup and can undo the whole plan later.
+- **Settings page** for everyday settings of every installation, adopted
+  ones included: PHP limits, time zone, phone region, maintenance window,
+  log, folders, trusted domains and background jobs.
+- **Redis as you like it:** file locking, shared cache, sign-in sessions and
+  the local cache switch on their own, with the Redis database number of
+  your choice. Redis runs in a container of the manager, as the SynoCommunity
+  package (the manager adds a socket, a password and a fitting memory limit)
+  or on another server. DSM's own Redis servers are recognized and never
+  used.
 - **Update** Nextcloud one major version at a time with maintenance mode,
   database dump, permission handling, repair steps and a file check.
 - **Drift check:** after a DSM or PHP package update it notices settings that
@@ -49,6 +58,8 @@ preview of every change, a backup before it and an undo button after it.
 | ![Overview with traffic light](docs/screenshots/en/overview.png) | ![Plan with diff](docs/screenshots/en/plan.png) |
 | **Installation wizard** | **Undo** |
 | ![Installation wizard](docs/screenshots/en/install.png) | ![Changes and undo](docs/screenshots/en/backups.png) |
+| **Settings of an installation** | |
+| ![Settings with Redis source and roles](docs/screenshots/en/settings.png) | |
 
 ## Requirements
 
@@ -101,6 +112,10 @@ you switch it on, and paired devices expire when unused.
 - [Testing](docs/TESTING.md)
 - [Accessibility](docs/ACCESSIBILITY.md)
 - [Releases and signatures](docs/RELEASING.md)
+- [Changes](CHANGELOG.md)
+
+Planned: moving an installation to another database type
+(`occ db:convert-type`) from the settings page.
 
 ## Building
 

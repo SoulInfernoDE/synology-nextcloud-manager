@@ -32,6 +32,9 @@ einer Nextcloud-Installation.
 | F7 | Korrektur der Rechte sperrt Nextcloud aus | 403 oder Fehler beim Update | Falscher Eigentümer, falscher Modus | root:http mit 750/640, Daten gehören http; der Update-Ablauf lockert die Rechte für den Updater und zieht sie danach wieder an | 7 | 2 | 2 | 28 |
 | F9 | Korrektur für eine Installation stört eine andere | `occ` der anderen Installation scheitert | Gemeinsame CLI-ini pro PHP-Version | Die CLI-ini enthält nichts Installationsspezifisches; CLI-Einstellungen werden vor dem Wartungsmodus geschrieben | 7 | 2 | 2 | 28 |
 | F10 | Rückgängig lässt Dienste auf der neuen Konfiguration | Container laufen mit geänderten Einstellungen weiter | Wiederhergestellte Dateien werden erst beim Start gelesen | Rückgängig startet die betroffenen Container neu und wendet Kernelwerte erneut an | 6 | 2 | 2 | 24 |
+| F11 | Ein Redis-Wechsel bricht mittendrin ab | Nextcloud erreicht seinen Cache nicht, Seiten schlagen fehl | Neues Redis nicht bereit, PHP ohne Redis-Erweiterung | Das neue Redis wird gestartet und geprüft, bevor sich config.php ändert; das PHP-Profil bekommt die Erweiterung; Wartungsmodus während des Wechsels; der Job läuft ab dem fehlgeschlagenen Schritt weiter; Rückgängig | 8 | 2 | 2 | 32 |
+| F12 | Das SynoCommunity-Paket bekommt ein Passwort | Andere Apps, die dieses Redis nutzen, verlieren den Zugang | Block des Managers in der Konfiguration des Pakets | Die Einstellungsseite sagt es vor der Änderung; Rückgängig entfernt den Block und startet das Paket neu | 5 | 2 | 3 | 30 |
+| F13 | DSMs eigenes Redis wird für Nextcloud genutzt | DSMs Weboberfläche wird langsam oder verliert ihren Cache | Falscher Server gewählt | `synocached` und das Redis des Virtual Machine Manager werden erkannt und nie angeboten; der Helfer lehnt ihre Sockets ab | 7 | 1 | 1 | 7 |
 | F8 | Empfehlungen zu groß für das NAS | Speicherknappheit, Auslagern | Vorlage berücksichtigt den Arbeitsspeicher nicht | Vorlagen richten sich nach dem eingebauten Arbeitsspeicher; die Prüfung begrenzt Worker und Caches | 6 | 3 | 3 | 54 |
 
 ## Updates und Abweichungen
@@ -62,6 +65,7 @@ einer Nextcloud-Installation.
 | ID | Fehlerart | Folge | Ursache | Maßnahmen | B | A | E | RPZ |
 |---|---|---|---|---|---|---|---|---|
 | O1 | Helfer läuft nach einem Neustart nicht | Manager kann nur Daten anzeigen | Aufgabe deaktiviert oder Programmdatei abgelehnt | Die Übersicht zeigt den Zustand des Helfers und wie man ihn repariert | 4 | 3 | 1 | 12 |
+| O5 | Helfer fehlt nach einem Paket-Update und einem Neustart | Manager kann nur Daten anzeigen | DSM führt `preuninst` auch bei Updates aus, was die Boot-Aufgabe entfernte (0.1.0) | `preuninst` behält die Aufgabe bei Updates; ein Test prüft das Skript | 6 | 1 | 2 | 12 |
 | O2 | Agent stürzt ab | Fenster zeigt einen Fehler | Programmfehler | DSM startet den Paketdienst neu; der Zustand wird atomar geschrieben | 4 | 2 | 2 | 16 |
 | O3 | Zustandsdatei beschädigt | Einstellungen verloren | Stromausfall beim Schreiben | In eine temporäre Datei schreiben, fsync, umbenennen | 5 | 1 | 3 | 15 |
 | O4 | Paket entfernt | Nextcloud läuft ohne den Manager weiter | Deinstallation | `retire` entfernt die Startaufgabe und den Helfer; Nextcloud, seine Daten und seine Aufgabe für Hintergrundjobs bleiben, es läuft also weiter | 3 | 3 | 2 | 18 |

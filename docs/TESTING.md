@@ -60,4 +60,14 @@ PHP 8.4 and Container Manager. Scenarios:
    each in turn keeps the others working; undo of a container plan restarts
    the containers with the old settings.
 
+10. **Settings page on an adopted installation** whose database project
+    belongs to someone else: APCu → Redis container in a project of its own
+    (with sessions), undo; container → SynoCommunity package (socket,
+    password, memory block), undo restores the package's own settings;
+    sessions off and on; another Redis server over TCP without password
+    (the old password leaves config.php); no Redis at all, undo; PHP,
+    Nextcloud and background job values, undo. After each step the site
+    answers 200, the login 200 and WebDAV 401, and Redis holds keys in the
+    chosen database numbers.
+
 Test addresses use `example.test`; no real system is involved.

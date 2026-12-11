@@ -87,6 +87,21 @@ to 5 attempts per 15 minutes.
 
 Jobs are stored on disk and can be resumed from the failed step.
 
+## Settings page
+
+The settings page edits a copy of the installation's profile and sends it
+with the areas that changed (`php`, `nextcloud`, `background_jobs`,
+`redis`). The plan for these areas changes only what the page shows: the
+PHP values inside the current Web Station profile (extensions,
+`open_basedir` and workers stay), the shown Nextcloud keys, the background
+job mode with its DSM task, and the Redis source and roles. A Redis switch
+runs in a fixed order: prepare the new Redis (container project, package
+block or nothing for an external one) and check the connection as
+Nextcloud's PHP would, set the `redis` entry and the roles in config.php,
+remove roles and entries no longer wanted, change PHP (extension and
+sessions), check again. The profile is stored when the plan is applied; the
+previous one is kept per plan, and undo puts it back.
+
 ## Managed areas
 
 The manager writes only into marked blocks or its own files:

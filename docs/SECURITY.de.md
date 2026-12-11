@@ -73,6 +73,24 @@ weitere Punkte, ebenfalls vor dem Release behoben:
 | Die Prüfung der Kommandozeilen-PHP setzte eigene Werte, eine zurückgesetzte CLI-ini fiel deshalb nicht auf | Die Prüfung liest die unveränderten Werte |
 | Ein vorhandener Helfer behielt sein altes Task-Skript ohne Versionsuntergrenze | Der Manager bittet einmal um erneute Bestätigung des Helfers |
 
+## Änderungen in 0.2.0
+
+Die Einstellungsseite erweitert, was der Helfer schreibt. Seine Allowlists
+sind deshalb um genau diese Punkte gewachsen, nicht mehr:
+
+| Bereich | Was jetzt erlaubt ist | Was abgelehnt bleibt |
+|---|---|---|
+| PHP `session.save_path` | `unix://` mit einem Socket unterhalb eines Volumes oder dem Socket des SynoCommunity-Pakets; `tcp://` mit geprüftem Hostnamen oder geprüfter Adresse; nur die Parameter `persistent`, `database`, `timeout`, `read_timeout` und `auth`, jeweils einmal; `auth` nur als Platzhalter der beiden Redis-Geheimnisse des Managers oder aus einfachen Zeichen | andere Parameter (`prefix`, …), andere Geheimnisse, DSMs `/run/synocached.sock`, Pfade mit `..` oder `@`-Ordnern |
+| `redis.conf` des SynoCommunity-Pakets | ein markierter Block am Ende mit `unixsocket` (nur der eigene Socket des Pakets), `unixsocketperm`, `requirepass`, `maxmemory`, `maxmemory-policy` | alles andere (`loadmodule`, `dir`, `dbfilename`, `rename-command`, `bind`, …) |
+| Ordner dieser Datei | nur der eigene Ordner des Pakets; die Datei wird geschrieben, ohne einem Link an ihrer Stelle zu folgen (der Ordner gehört dem Paketbenutzer `sc-redis`) | jeder andere Ordner unter `@appdata` |
+| `occ` | `background:ajax`, `background:webcron`, `config:system:delete` | wie bisher |
+| Helfer-Anfragen | `RedisCheck` (verbindet sich als `http` oder im App-Container; das Passwort geht über die Standardeingabe), `RedisSources`, `PackageRestart` (nur `redis`), `CronDisable` (nur Aufgaben mit dem Namensmuster des Managers) | andere Pakete, andere Aufgaben |
+| Geheimnisse | `redis_external_password` (Buchstaben, Ziffern und `- . _ ~`, damit es die Sitzungs-URL nicht verändern kann) | Steuerzeichen, Platzhalter |
+
+Die eigenen Redis-Server von DSM (`synocached` für die Weboberfläche und der
+des Virtual Machine Manager) werden an Prozess und Socket erkannt und nie
+angeboten; der Helfer lehnt ihre Sockets in jeder Anfrage ab.
+
 ## Bekannte Grenzen
 
 - Bei der ersten Installation wird das Datenbankpasswort für einige Sekunden
