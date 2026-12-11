@@ -187,7 +187,8 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     let surroundings = surroundings(app, &record, &observed, &profile);
     let plan_id = jobs::new_id("plan");
     let (steps, warnings) = plan::build(&fixes, &profile, &observed, &facts, &record.reference(), &surroundings, &plan_id);
-    let needs_step_up = fixes.iter().any(|f| f.dangerous());
+    // Every change goes through the root helper: always ask for the password.
+    let needs_step_up = true;
     let maintenance = fixes.iter().any(|f| matches!(f, Fix::PhpProfile | Fix::Permissions | Fix::DbConfig | Fix::RedisConfig));
     let result = Plan {
         id: plan_id.clone(),
@@ -977,17 +978,39 @@ mod tests {
             php_backends: [("8.4".to_string(), 13)].into_iter().collect(),
             ..SystemFacts::default()
         };
-        let mut p = ncm_core::templates::build(ncm_api::TemplateId::Recommended, &facts);
-        p.hostname = "cloud.example.com".into();
-        let r =
-            InstallRequest { profile: p, admin_user: "admin".into(), admin_password: "correct horse battery".into(), admin_email: None };
-        let (keys, reqs, _) = install_steps(&r, &facts).unwrap();
-        assert_eq!(keys.len(), reqs.len());
-        for req in &reqs {
-            ncm_core::protocol::precheck(req).unwrap_or_else(|e| panic!("{e}: {req:?}"));
+        for kind in [RuntimeKind::Native, RuntimeKind::Docker] {
+            let mut p = ncm_core::templates::build(ncm_api::TemplateId::Recommended, &facts);
+            p.hostname = "cloud.example.com".into();
+            p.runtime.kind = kind;
+            p.nextcloud.mail = Some(ncm_api::MailSettings {
+                host: "smtp.example.com".into(),
+                port: 587,
+                secure: "tls".into(),
+                auth: true,
+                user: "cloud".into(),
+                ..ncm_api::MailSettings::default()
+            });
+            let r = InstallRequest {
+                profile: p.clone(),
+                admin_user: "admin".into(),
+                admin_password: "correct horse battery".into(),
+                admin_email: None,
+            };
+            let (keys, mut reqs, instance) = install_steps(&r, &facts).unwrap();
+            assert_eq!(keys.len(), reqs.len());
+            // The settings after the installation, with secrets.
+            let socket = php::redis_socket(&p);
+            reqs.extend(
+                config::nextcloud::commands(&p, Some(&socket))
+                    .into_iter()
+                    .map(|c| Request::Occ { instance: instance.clone(), args: c.args }),
+            );
+            for req in &reqs {
+                ncm_core::protocol::precheck(req).unwrap_or_else(|e| panic!("{e}: {req:?}"));
+            }
+            // The admin password of the request is never part of a request.
+            let text = serde_json::to_string(&reqs).unwrap();
+            assert!(!text.contains("correct horse battery"));
         }
-        // The admin password of the request is never part of a request.
-        let text = serde_json::to_string(&reqs).unwrap();
-        assert!(!text.contains("correct horse battery"));
     }
 }

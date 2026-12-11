@@ -463,7 +463,8 @@ valid-cron-interval = Between 1 and 60 minutes.
 valid-cron-five = { -nc } recommends every 5 minutes.
 valid-ini-key = Not a valid setting name.
 valid-ini-reserved = { $key } is set by the manager itself.
-valid-ini-value = Line breaks and quotes are not allowed.
+valid-ini-not-allowed = { $key } cannot be set here: the manager only writes settings that cannot load code or files.
+valid-ini-value = This value is not allowed for { $key }.
 valid-config-key = Not allowed here.
 
 ## Plan warnings

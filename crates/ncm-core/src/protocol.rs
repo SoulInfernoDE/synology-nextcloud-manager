@@ -267,6 +267,8 @@ pub enum Refused {
     Command(String),
     #[error("name refused: {0}")]
     Name(String),
+    #[error("content refused: {0}")]
+    Content(String),
 }
 
 /// Folders below which project folders of the manager may live.
@@ -310,7 +312,12 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             }
             Ok(())
         }
-        Request::ReadFile { file } | Request::WriteFile { file, .. } => check_file(file),
+        Request::ReadFile { file } => check_file(file),
+        Request::WriteFile { file, content, .. } => {
+            check_file(file)?;
+            crate::config::guard::managed_file(file, content).map_err(|e| Refused::Content(e.0))
+        }
+        Request::WriteBlock { file, body, .. } => crate::config::guard::block_file(*file, body).map_err(|e| Refused::Content(e.0)),
         Request::EnsureFolder { path, mode, .. } => {
             if !valid_volume_path(path) || path.split('/').count() < 3 || *mode > 0o777 {
                 return Err(Refused::Path(path.clone()));
@@ -325,12 +332,18 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             }
         }
         Request::CronTask { spec } => check_cron(spec),
-        Request::EnsureSecret { name } | Request::SetSecret { name, .. } => {
+        Request::EnsureSecret { name } => {
             if crate::config::secret::ALL.contains(&name.as_str()) {
                 Ok(())
             } else {
                 Err(Refused::Name(name.clone()))
             }
+        }
+        Request::SetSecret { name, value } => {
+            if !crate::config::secret::ALL.contains(&name.as_str()) || !valid_secret_value(name, value) {
+                return Err(Refused::Name(name.clone()));
+            }
+            Ok(())
         }
         Request::WebStation { call, .. } => check_web_station(call),
         Request::Probe { fqdn, path } => {
@@ -347,7 +360,6 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             }
         }
         Request::ReadBlock { .. }
-        | Request::WriteBlock { .. }
         | Request::Ping
         | Request::Facts
         | Request::Discover
@@ -400,7 +412,71 @@ fn check_occ(args: &[String]) -> Result<(), Refused> {
             return Err(Refused::Command(first.clone()));
         }
     }
-    Ok(())
+    let refused = || Err(Refused::Command(first.clone()));
+    // Nothing that prints secrets in plain text.
+    if args.iter().any(|a| a == "--private" || a.starts_with("--private=")) {
+        return refused();
+    }
+    let names: Vec<&str> = args[1..].iter().map(String::as_str).filter(|a| !a.starts_with('-')).collect();
+    let reveals = match first.as_str() {
+        // Only the system config, which Nextcloud prints with secrets removed.
+        "config:list" => names != ["system"] || args[1..].iter().any(|a| a.starts_with('-') && !a.starts_with("--output=")),
+        "config:system:get" => names.is_empty() || names.iter().any(|k| reveals_secret(k)),
+        "config:app:get" => names.len() != 2 || reveals_secret(names[1]),
+        _ => false,
+    };
+    if reveals {
+        return refused();
+    }
+    check_occ_placeholders(args)
+}
+
+/// Config keys whose values are, or contain, secrets: `occ` must not read
+/// them for the agent.
+pub fn reveals_secret(key: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    ["password", "passwd", "secret", "salt", "token", "key", "credential", "private", "smtpname"].iter().any(|s| k.contains(s))
+        || ["redis", "redis.cluster", "redis.sentinel", "objectstore", "objectstore_multibucket", "memcached_servers"].contains(&k.as_str())
+}
+
+/// Where `occ` arguments may carry secret placeholders. The helper fills
+/// them in only here; `config:system:set` of a secret goes to `occ` through
+/// standard input (`config:import`), never on the command line.
+pub const OCC_SECRETS: &[(&[&str], &str)] =
+    &[(&["redis", "password"], crate::config::secret::REDIS), (&["mail_smtppassword"], crate::config::secret::SMTP)];
+
+fn check_occ_placeholders(args: &[String]) -> Result<(), Refused> {
+    use crate::config::{SECRET_PREFIX, secret};
+    let refused = || Err(Refused::Command(args[0].clone()));
+    let with_secret: Vec<&String> = args.iter().filter(|a| a.contains(SECRET_PREFIX)).collect();
+    if with_secret.is_empty() {
+        return Ok(());
+    }
+    if with_secret.len() != 1 {
+        return refused();
+    }
+    let arg = with_secret[0].as_str();
+    match args[0].as_str() {
+        // A documented limit: the installer takes the database password only as an argument.
+        "maintenance:install" if arg == format!("--database-pass={}", secret(secret::DB_USER)) => Ok(()),
+        "config:system:set" => {
+            let keys: Vec<&str> = args[1..].iter().map(String::as_str).filter(|a| !a.starts_with('-')).collect();
+            let options_ok = args[1..].iter().filter(|a| a.starts_with('-')).all(|a| a.starts_with("--value=") || a == "--type=string");
+            let allowed = OCC_SECRETS.iter().any(|(path, name)| *path == keys.as_slice() && arg == format!("--value={}", secret(name)));
+            if allowed && options_ok { Ok(()) } else { refused() }
+        }
+        _ => refused(),
+    }
+}
+
+/// Secrets the helper writes into configuration files must stay plain
+/// words; only the SMTP password (used by Nextcloud alone) may hold any
+/// printable character.
+pub fn valid_secret_value(name: &str, value: &str) -> bool {
+    if value.is_empty() || value.len() > 256 || value.chars().any(char::is_control) || value.contains("@@") {
+        return false;
+    }
+    name == crate::config::secret::SMTP || value.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 fn check_file(file: &ManagedFile) -> Result<(), Refused> {
@@ -450,19 +526,17 @@ fn check_cron(spec: &CronSpec) -> Result<(), Refused> {
 
 fn check_web_station(call: &WebStation) -> Result<(), Refused> {
     match call {
-        WebStation::PhpProfile { profile } => {
-            let ob = profile.get("open_basedir").and_then(|v| v.as_str()).unwrap_or_default();
-            if ob.split(':').any(|p| !p.starts_with('/') || p.contains("..")) {
-                return Err(Refused::Path(ob.to_string()));
+        WebStation::PhpProfile { .. } => crate::config::guard::web_station(call).map_err(|e| Refused::Content(e.0)),
+        WebStation::CreateService { root, php_profile, .. } => {
+            // A webroot below a shared folder, never the share itself; the
+            // helper checks again that it holds a Nextcloud.
+            if !valid_volume_path(root) || root.split('/').count() < 4 {
+                return Err(Refused::Path(root.clone()));
             }
-            Ok(())
-        }
-        WebStation::CreateService { root, .. } => {
-            if valid_volume_path(root) {
-                Ok(())
-            } else {
-                Err(Refused::Path(root.clone()))
+            if !crate::config::nginx::valid_service_id(php_profile) {
+                return Err(Refused::Name(php_profile.clone()));
             }
+            crate::config::guard::web_station(call).map_err(|e| Refused::Content(e.0))
         }
         WebStation::ServiceTimeouts { service, .. } => {
             if crate::config::nginx::valid_service_id(service) {
@@ -517,6 +591,99 @@ mod tests {
         assert!(precheck(&bad).is_err());
         let sneaky = Request::Occ { instance: native(), args: vec!["app:install".into(), "x;rm".into()] };
         assert!(precheck(&sneaky).is_err());
+    }
+
+    #[test]
+    fn occ_never_reveals_secrets() {
+        let occ = |args: &[&str]| precheck(&Request::Occ { instance: native(), args: args.iter().map(|s| (*s).to_string()).collect() });
+        for bad in [
+            &["config:system:get", "dbpassword"][..],
+            &["config:system:get", "passwordsalt"],
+            &["config:system:get", "secret"],
+            &["config:system:get", "redis"],
+            &["config:system:get", "redis", "password"],
+            &["config:system:get", "mail_smtppassword"],
+            &["config:system:get", "objectstore"],
+            &["config:system:get"],
+            &["config:app:get", "user_ldap", "ldap_agent_password"],
+            &["config:app:get", "oidc", "client_secret"],
+            &["config:app:get", "core", "token"],
+            &["config:list", "--private"],
+            &["config:list", "system", "--private"],
+            &["config:list", "system", "--private=1"],
+            &["config:list"],
+            &["config:list", "user_ldap"],
+            &["status", "--private"],
+            // Placeholders only where the helper fills them in.
+            &["config:system:set", "overwrite.cli.url", "--value=@@NCM_SECRET:db_root_password@@"],
+            &["config:system:set", "redis", "password", "--value=@@NCM_SECRET:db_root_password@@", "--type=string"],
+            &["config:app:set", "core", "x", "--value=@@NCM_SECRET:redis_password@@"],
+            &["user:info", "@@NCM_SECRET:smtp_password@@"],
+            &["maintenance:install", "--database-pass=@@NCM_SECRET:db_root_password@@"],
+        ] {
+            assert!(occ(bad).is_err(), "{bad:?}");
+        }
+        for good in [
+            &["config:system:get", "instanceid"][..],
+            &["config:system:get", "trusted_domains", "--output=json"],
+            &["config:app:get", "core", "backgroundjobs_mode"],
+            &["config:list", "system", "--output=json"],
+            &["config:system:set", "redis", "password", "--value=@@NCM_SECRET:redis_password@@", "--type=string"],
+            &["config:system:set", "mail_smtppassword", "--value=@@NCM_SECRET:smtp_password@@", "--type=string"],
+            &["maintenance:install", "--database-pass=@@NCM_SECRET:db_password@@", "--admin-user=admin"],
+        ] {
+            assert!(occ(good).is_ok(), "{good:?}");
+        }
+    }
+
+    #[test]
+    fn secrets_set_by_hand() {
+        let set = |name: &str, value: &str| precheck(&Request::SetSecret { name: name.into(), value: value.into() });
+        assert!(set("smtp_password", "p@ss word!").is_ok());
+        assert!(set("redis_password", "abc\nloadmodule /tmp/x.so").is_err());
+        assert!(set("redis_password", "a b").is_err());
+        assert!(set("redis_password", "Abc123").is_ok());
+        assert!(set("smtp_password", "x@@NCM_SECRET:redis_password@@").is_err());
+        assert!(set("smtp_password", "").is_err());
+    }
+
+    #[test]
+    fn web_services_only_for_webroots() {
+        let service = |root: &str, profile: &str| {
+            precheck(&Request::WebStation {
+                call: WebStation::CreateService {
+                    root: root.into(),
+                    backend: 2,
+                    php_profile: profile.into(),
+                    display_name: "Nextcloud".into(),
+                    timeout: 3600,
+                },
+                backup: "b".into(),
+            })
+        };
+        let uuid = "bce5016e-ecae-4458-b318-066444779cb6";
+        assert!(service("/volume1/web/nextcloud", uuid).is_ok());
+        assert!(service("/volume1/homes", uuid).is_err());
+        assert!(service("/volume1", uuid).is_err());
+        assert!(service("/volume1/web/nextcloud", "x\"y").is_err());
+    }
+
+    #[test]
+    fn written_content_is_checked() {
+        let write = |file: ManagedFile, content: &str| precheck(&Request::WriteFile { file, content: content.into(), backup: "b".into() });
+        assert!(write(ManagedFile::PhpCliIni { php: "8.4".into() }, "allow_url_include = 1\n").is_err());
+        assert!(write(ManagedFile::Compose { project: "/volume1/docker/nc".into() }, "services:\n  x:\n    privileged: true\n").is_err());
+        let block = |file: BlockFile, body: &str| precheck(&Request::WriteBlock { file, body: body.into(), backup: "b".into() });
+        assert!(block(BlockFile::ApacheUserConf, "ErrorLog \"|/bin/sh\"\n").is_err());
+        assert!(block(BlockFile::Sysctl, "kernel.core_pattern = |/tmp/x\n").is_err());
+        assert!(block(BlockFile::Sysctl, "vm.overcommit_memory = 1\n").is_ok());
+        let mut profile = serde_json::json!({ "profile_name": "Nextcloud", "php_settings": { "memory_limit": "1G" } });
+        let call = |p: &serde_json::Value| {
+            precheck(&Request::WebStation { call: WebStation::PhpProfile { profile: p.clone() }, backup: "b".into() })
+        };
+        assert!(call(&profile).is_ok());
+        profile["php_settings"]["auto_prepend_file"] = "data://text/plain;base64,PD9waHA=".into();
+        assert!(call(&profile).is_err());
     }
 
     #[test]

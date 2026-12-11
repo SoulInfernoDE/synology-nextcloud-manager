@@ -100,7 +100,7 @@ const ROUTES: &[Route] = &[
     ("get", "/api/v1/instances/{id}/profile", "The wanted state", None, "Profile", false),
     ("put", "/api/v1/instances/{id}/profile", "Save the wanted state (validated)", Some("Profile"), "Validation", false),
     ("post", "/api/v1/instances/{id}/plan", "Compute the changes for findings or a profile", Some("PlanRequest"), "Plan", false),
-    ("post", "/api/v1/instances/{id}/apply", "Apply a plan (job; step-up if the plan says so)", Some("ApplyRequest"), "Job", false),
+    ("post", "/api/v1/instances/{id}/apply", "Apply a plan (job)", Some("ApplyRequest"), "Job", true),
     ("get", "/api/v1/instances/{id}/update", "Update information", None, "UpdateInfo", false),
     ("post", "/api/v1/instances/{id}/update", "Update Nextcloud (job)", Some("UpdateRequest"), "Job", true),
     ("get", "/api/v1/instances/{id}/backups", "Backups made before changes", None, "Backup[]", false),
