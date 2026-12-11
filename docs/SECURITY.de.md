@@ -1,0 +1,92 @@
+# Sicherheit und Bedrohungsmodell
+
+[English](SECURITY.md)
+
+Melden Sie Schwachstellen bitte vertraulich über die Schaltfläche *Report a
+vulnerability* im Reiter „Security“ des Repositorys, nicht in öffentlichen
+Issues.
+
+## Schützenswerte Werte
+
+- Root-Zugriff auf das NAS (der Helfer läuft als root).
+- Die Nextcloud-Installation, ihre Daten und ihre Konfiguration.
+- Geheimnisse: Passwörter für Datenbank, Redis und SMTP, `secret` und
+  `passwordsalt` von Nextcloud, Geräteschlüssel, der Release-Signierschlüssel.
+- Die Verfügbarkeit des Webservers, der oft auch andere Seiten ausliefert.
+
+## Vertrauensgrenzen
+
+| Grenze | Wer auf der anderen Seite steht | Schutz |
+|---|---|---|
+| Browser → `api.cgi` | Jede Seite, die der Administrator besucht | Origin-Prüfung, Header `x-ncm-client`, SynoToken, DSM-Sitzung, Gruppe `administrators` |
+| App → `api.cgi` | Netzwerk, verlorene Geräte | TLS mit Zertifikats-Pin, ECDSA-P-256-Signatur über Methode, Pfad mit Query, Zeit, Nonce und Inhalt, ±300 s, Nonce-Speicher, Ablauf ungenutzter Geräte, Fernzugriff anfangs aus |
+| Aufrufer → Änderung | Ein angemeldeter Administrator oder ein Gerät | Passwortbestätigung: DSM-Passwort (und 2-Faktor-Code), höchstens 5 Minuten alt, 5 Versuche je 15 Minuten, für jede Änderung |
+| Agent → Helfer | Der Paketbenutzer `NCManager` | Socket 0660 root:NCManager mit Prüfung des Gegenübers; nur typisierte Anfragen; Pfade, Benutzer, Modi und jede geschriebene Datei prüft der Helfer selbst |
+| Helfer → Dateien und Programme | Benutzer, die ins Webverzeichnis schreiben können (`http`) | Keinen Links folgen, Dateien relativ zu Ordner-Handles öffnen, temporäre Dateien exklusiv anlegen, Besitzer an offenen Dateien setzen |
+| Paket-Update → Helfer | Wer das Programm im Paket ersetzen kann | Die Startaufgabe nimmt das Programm nur mit freigegebener Prüfsumme oder Release-Signatur an, nie eine ältere signierte Version |
+| Nextcloud → Web | Internet | Webserver-Regeln sperren `config/`, `data/`, `lib/`, `3rdparty/`, Punktdateien und jede PHP-Datei außer den Einstiegspunkten |
+
+## Bedrohungen und Maßnahmen (STRIDE)
+
+| Bedrohung | Beispiel | Maßnahme |
+|---|---|---|
+| Vortäuschen | Eine fremde Seite ruft die API mit den Cookies des Administrators auf | Prüfung von Origin und eigenem Header; die DSM-Sitzung bestätigt DSM selbst |
+| Vortäuschen | Eine mitgeschnittene Anfrage wird erneut gesendet | Nonce-Speicher und Zeitfenster |
+| Verändern | Der Agent lässt den Helfer eine Webserver-Direktive schreiben, die ein Programm als root startet | Der Helfer prüft jede Datei vor dem Schreiben gegen eine Allowlist von Direktiven und Schlüsseln je Dateityp |
+| Verändern | Ein PHP-ini-Wert lädt Code in einen root-Prozess | PHP-Prüfungen laufen als `http`; ini-Schlüssel, die Code oder Dateien laden, werden abgelehnt |
+| Verändern | Ein Link im Webverzeichnis lenkt ein chown als root um | Durchlauf über Ordner-Handles ohne Linkverfolgung |
+| Verändern | Rückkehr zu einem älteren signierten Build | Versionsuntergrenze in der Startaufgabe |
+| Abstreiten | Wer hat was geändert? | Protokoll mit Benutzer oder Gerät, zusätzlich im Syslog |
+| Preisgabe | Geheimnisse in Plänen, Fehlern, Berichten oder `occ`-Ausgaben | Platzhalter in Plänen und Sicherungen; der Helfer ersetzt jedes gespeicherte Geheimnis in jeder Ausgabe; `occ`-Aufrufe, die Geheimnisse ausgeben, werden abgelehnt; Berichte werden vor dem Kürzen maskiert |
+| Preisgabe | Geheimnisse auf der Kommandozeile | Werte gehen über stdin oder die Umgebung; eine Ausnahme bei der ersten Installation (siehe unten) |
+| Dienstblockade | Eine kaputte Konfiguration stoppt den Webserver | `httpd -t` / `nginx -t` vor dem Neuladen, automatisches Zurücksetzen, Rückgängig |
+| Dienstblockade | Anfragefluten | Begrenzung auf 20/s (Spitze 60), Größenlimit für Anfragen |
+| Rechteausweitung | Kompromittierter Agent wird root | Typisiertes Protokoll ohne Shell oder freie Befehle; geprüfte Pfade, Benutzer und Modi; Allowlists für Inhalte |
+
+## Sicherheitsprüfung von 0.1.0
+
+API, Root-Helfer und Webserver-Regeln wurden vor dem ersten Release geprüft.
+Ergebnis: Der Helfer prüfte, wohin er schrieb, aber nicht genug, was er
+schrieb. Ein kompromittierter Paketbenutzer hätte so auf mehreren Wegen root
+werden können, und ein Weg (ein PHP-ini-Wert) war über die API ohne erneute
+Passwortbestätigung erreichbar. Alle Funde wurden vor dem Release behoben:
+
+| Fund | Behebung |
+|---|---|
+| PHP-CLI-Prüfung lief als root mit vom Benutzer bestimmten ini-Werten | Läuft als `http`; gefährliche ini-Schlüssel abgelehnt; jede Änderung braucht die Passwortbestätigung |
+| Dateiinhalte (Compose, sysctl, Apache, nginx, MariaDB, Redis) nicht geprüft | Allowlists je Dateityp im Helfer |
+| Ordneranlage konnte vorhandene Systemordner übernehmen | Nur Neuanlage, keine `@`-Ordner, feste Besitzer und Modi |
+| Atomares Schreiben folgte Links | Exklusive temporäre Dateien, Besitzer an der offenen Datei gesetzt |
+| Rechte-Durchlauf folgte ausgetauschten Ordnern | Durchlauf über Ordner-Handles |
+| Instanzpfade konnten einen anderen Benutzer für `occ` wählen | Besitzer ohne Linkverfolgung geprüft, muss `http` sein |
+| Geheimnisse konnten in Fehlermeldungen oder `occ`-Ausgaben auftauchen | Zentrale Ersetzung gespeicherter Geheimnisse, Prüfung der `occ`-Argumente |
+| Redis- und SMTP-Passwörter auf der Kommandozeile | Übergabe über stdin |
+| Ältere signierte Builds wurden angenommen | Versionsuntergrenze |
+| Query-String nicht signiert, einige Einstellungen ohne Passwortbestätigung | Behoben |
+
+Der End-to-End-Lauf auf einem Test-DSM nach diesen Korrekturen fand drei
+weitere Punkte, ebenfalls vor dem Release behoben:
+
+| Fund | Behebung |
+|---|---|
+| Der MariaDB-Datenordner war für Gruppe 999 lesbar; auf DSM ist das `synopkgs`, in der jeder Paketbenutzer ist | Der Ordner wird mit 0700 angelegt |
+| Die Prüfung der Kommandozeilen-PHP setzte eigene Werte, eine zurückgesetzte CLI-ini fiel deshalb nicht auf | Die Prüfung liest die unveränderten Werte |
+| Ein vorhandener Helfer behielt sein altes Task-Skript ohne Versionsuntergrenze | Der Manager bittet einmal um erneute Bestätigung des Helfers |
+
+## Bekannte Grenzen
+
+- Bei der ersten Installation wird das Datenbankpasswort für einige Sekunden
+  auf der Kommandozeile an `occ maintenance:install` übergeben.
+- Der Helfer vertraut den DSM-eigenen Werkzeugen (`synowebapi`, `synoshare`,
+  `synosystemctl`, Docker). Ein kompromittiertes DSM liegt außerhalb des
+  Modells.
+- Ein DSM-Administrator kann auf dem NAS immer root werden; der Manager
+  versucht nicht, Administratoren zu beschränken. Er begrenzt, was ein
+  gestohlenes Gerät oder ein Fehler im unprivilegierten Agenten anrichten
+  kann.
+
+## Prüfungen in jedem Build
+
+`cargo deny check` (Sicherheitsmeldungen, Lizenzen, Quellen), `npm audit`,
+Eigenschaftstests der Eingabeprüfungen des Helfers, API-Fuzzing gegen das
+OpenAPI-Dokument und `clippy -D warnings`.

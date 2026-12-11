@@ -30,6 +30,8 @@ einer Nextcloud-Installation.
 | F5 | Plan auf ein inzwischen geändertes System angewendet | Lösung überschreibt neuere Änderungen von Hand | Zeit zwischen Vorschau und Anwenden | Pläne verfallen nach einer Stunde; Schritte ersetzen ganze verwaltete Blöcke oder einzelne Werte, Änderungen von Hand außerhalb davon bleiben also erhalten; Rückgängig stellt den Zustand vor dem Anwenden wieder her | 6 | 3 | 4 | 72 |
 | F6 | Falsche Instanz geändert | Eine andere Installation verändert | Mehrere Installationen auf einem NAS | Jede Anfrage trägt die Instanz-ID; Pfade kommen aus der gespeicherten Instanz, nicht vom Client | 8 | 1 | 2 | 16 |
 | F7 | Korrektur der Rechte sperrt Nextcloud aus | 403 oder Fehler beim Update | Falscher Eigentümer, falscher Modus | root:http mit 750/640, Daten gehören http; der Update-Ablauf lockert die Rechte für den Updater und zieht sie danach wieder an | 7 | 2 | 2 | 28 |
+| F9 | Korrektur für eine Installation stört eine andere | `occ` der anderen Installation scheitert | Gemeinsame CLI-ini pro PHP-Version | Die CLI-ini enthält nichts Installationsspezifisches; CLI-Einstellungen werden vor dem Wartungsmodus geschrieben | 7 | 2 | 2 | 28 |
+| F10 | Rückgängig lässt Dienste auf der neuen Konfiguration | Container laufen mit geänderten Einstellungen weiter | Wiederhergestellte Dateien werden erst beim Start gelesen | Rückgängig startet die betroffenen Container neu und wendet Kernelwerte erneut an | 6 | 2 | 2 | 24 |
 | F8 | Empfehlungen zu groß für das NAS | Speicherknappheit, Auslagern | Vorlage berücksichtigt den Arbeitsspeicher nicht | Vorlagen richten sich nach dem eingebauten Arbeitsspeicher; die Prüfung begrenzt Worker und Caches | 6 | 3 | 3 | 54 |
 
 ## Updates und Abweichungen
@@ -52,6 +54,7 @@ einer Nextcloud-Installation.
 | S4 | Wiederholung einer signierten Anfrage | Änderung wird wiederholt | Mitgeschnittener Datenverkehr | Nonce-Zwischenspeicher, Zeitfenster ±300 s, TLS mit Zertifikats-Pinning | 7 | 1 | 2 | 14 |
 | S5 | Paketbenutzer kompromittiert | root-Zugriff | Fehler im Agenten | Der Helfer nimmt nur typisierte Anfragen mit geprüften Pfaden und Werten an; keine Shell, keine freien Befehle | 10 | 2 | 4 | 80 |
 | S6 | Geheimnisse in einem Diagnosebericht | Passwörter oder Adressen veröffentlicht | Benutzer veröffentlicht den Bericht | Geheimnisse, Benutzernamen, Hostnamen und private Adressen werden vor dem Kürzen unkenntlich gemacht; Canary-Tests | 8 | 2 | 3 | 48 |
+| S8 | Datenbankdateien für andere Pakete lesbar | Daten werden offengelegt | Gruppe 999 ist auf DSM `synopkgs` | Datenordner mit 0700 | 8 | 1 | 2 | 16 |
 | S7 | Kopplungscode erraten | Fremdes Gerät gekoppelt | Kurzer Code | Einmalcode, 10 Minuten gültig, begrenzte Versuche, nur bei eingeschaltetem Fernzugriff | 8 | 1 | 2 | 16 |
 
 ## Betrieb

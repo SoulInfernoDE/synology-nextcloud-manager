@@ -61,4 +61,8 @@ PHP 8.4 und Container Manager getestet. Szenarien:
    Passwortbestätigung, Kopplung, signierte Anfragen; ein schon benutzter
    Kopplungscode und ein widerrufenes Gerät werden abgelehnt.
 
+9. **Mehrere Installationen auf einer PHP-Version:** Das volle Profil wird
+   nacheinander auf jede angewendet, die anderen laufen weiter; Rückgängig
+   eines Container-Plans startet die Container mit den alten Einstellungen neu.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

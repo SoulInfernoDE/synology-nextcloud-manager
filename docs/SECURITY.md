@@ -64,6 +64,15 @@ release:
 | Older signed builds accepted | Version floor |
 | Query string not signed, some settings without step-up | Fixed |
 
+The end-to-end run on a test DSM after these fixes found three more points,
+also fixed before the release:
+
+| Finding | Fix |
+|---|---|
+| The MariaDB data folder was readable for group 999, which on DSM is `synopkgs` with every package user in it | The folder is created 0700 |
+| The command line PHP check added its own settings, so a reset CLI ini went unnoticed | The check reads the plain settings |
+| An existing helper kept its old task script without the version floor | The manager asks to confirm the helper once more |
+
 ## Known limits
 
 - During the first installation the database password is passed to

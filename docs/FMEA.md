@@ -29,6 +29,8 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | F5 | Plan applied to a changed system | Fix overwrites newer manual changes | Time between preview and apply | Plans expire after one hour; steps replace whole managed blocks or single values, so manual changes outside them stay; undo restores the state before apply | 6 | 3 | 4 | 72 |
 | F6 | Wrong instance changed | Another installation altered | Several installations on one NAS | Every request carries the instance id; paths come from the stored instance, not from the client | 8 | 1 | 2 | 16 |
 | F7 | Permission fix locks out Nextcloud | 403 or update failure | Wrong owner, wrong mode | root:http with 750/640, data owned by http; update flow loosens and tightens rights around the updater | 7 | 2 | 2 | 28 |
+| F9 | Fix for one installation breaks another | `occ` of the other installation fails | Shared CLI ini per PHP version | The CLI ini holds nothing installation-specific; CLI settings are written before maintenance mode | 7 | 2 | 2 | 28 |
+| F10 | Undo leaves services on the new configuration | Containers keep running with changed settings | Restored files are only read on start | Undo restarts the affected containers and re-applies kernel values | 6 | 2 | 2 | 24 |
 | F8 | Recommendations too large for the NAS | Memory pressure, swapping | Template ignores RAM | Templates are sized by installed RAM; validation caps workers and caches | 6 | 3 | 3 | 54 |
 
 ## Updates and drift
@@ -51,6 +53,7 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | S4 | Replay of a signed request | Repeated change | Captured traffic | Nonce cache, ±300 s window, TLS with certificate pinning | 7 | 1 | 2 | 14 |
 | S5 | Compromised package user | Root access | Bug in the agent | Helper accepts only typed requests with checked paths and values; no shell, no free commands | 10 | 2 | 4 | 80 |
 | S6 | Secrets in a diagnostic report | Passwords or addresses published | User posts the report | Masking of secrets, user names, host names and private addresses before shortening; canary tests | 8 | 2 | 3 | 48 |
+| S8 | Database files readable by other packages | Data disclosure | Group 999 is `synopkgs` on DSM | Data folder 0700 | 8 | 1 | 2 | 16 |
 | S7 | Pairing code guessed | Foreign device paired | Short code | One-time code, 10 minutes, attempt limit, only while remote access is on | 8 | 1 | 2 | 16 |
 
 ## Operation

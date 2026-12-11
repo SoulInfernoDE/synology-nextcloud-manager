@@ -56,4 +56,8 @@ PHP 8.4 and Container Manager. Scenarios:
    pairing, signed requests; a used pairing code and a revoked device are
    refused.
 
+9. **Several installations on one PHP version:** applying the full profile to
+   each in turn keeps the others working; undo of a container plan restarts
+   the containers with the old settings.
+
 Test addresses use `example.test`; no real system is involved.
