@@ -147,6 +147,7 @@
             bind:value={hostname}
             placeholder="cloud.example.com"
             autocomplete="off"
+            aria-invalid={error !== null && !hostname.trim()}
           /><span class="hint">{t('install-hostname-hint')}</span></label
         >
       {:else if steps[index] === 'storage'}
@@ -190,6 +191,7 @@
             bind:value={adminPassword}
             autocomplete="new-password"
             minlength="10"
+            aria-invalid={adminPassword.length > 0 && adminPassword.length < 10}
           /><span class="hint">{t('install-admin-password-hint')}</span></label
         >
         <label class="field"

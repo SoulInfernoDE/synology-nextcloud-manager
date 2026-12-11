@@ -613,7 +613,7 @@ pub struct PairingPayload {
     pub v: u32,
     /// Address of the API, e.g. `https://nas.example.com:5001/webman/3rdparty/NCManager/api.cgi`.
     pub url: String,
-    /// SHA-256 of the certificate's public key (SPKI), hex.
+    /// SHA-256 of the certificate (DER), lower-case hex.
     pub pin: String,
     /// One-time code.
     pub code: String,

@@ -69,9 +69,10 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
         }
     }
     let profile = effective_profile(&record, &observed, &facts);
-    let rated = rules::check(&observed, &profile, &facts);
-    let findings = rules::findings(&rated);
     let surroundings = surroundings(app, &record, &observed, &profile);
+    let mut rated = rules::check(&observed, &profile, &facts);
+    limit_fixes(&mut rated, &profile, &surroundings);
+    let findings = rules::findings(&rated);
     app.store.write(|s| {
         if let Some(r) = s.instances.get_mut(id) {
             if r.php.is_empty()
@@ -126,10 +127,13 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
         files.push(f);
     }
     for f in files {
-        if let Ok(v) = app.ask(&Request::ReadFile { file: f.clone() })
-            && let Some(c) = v.get("content").and_then(Value::as_str)
-        {
-            s.files.insert(plan::file_key(&f), c.to_string());
+        if let Ok(v) = app.ask(&Request::ReadFile { file: f.clone() }) {
+            if matches!(f, ManagedFile::ComposeEnv { .. }) && v.get("managed").and_then(Value::as_bool) == Some(true) {
+                s.project_managed = true;
+            }
+            if let Some(c) = v.get("content").and_then(Value::as_str) {
+                s.files.insert(plan::file_key(&f), c.to_string());
+            }
         }
     }
     for b in [BlockFile::ApacheUserConf, BlockFile::Sysctl, BlockFile::Mariadb10Cnf] {
@@ -140,6 +144,26 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
         }
     }
     s
+}
+
+/// Database and cache fixes exist only for containers the manager created;
+/// for anything else a finding stays, but without a fix button.
+fn limit_fixes(rated: &mut [rules::Rated], p: &Profile, s: &Surroundings) {
+    for r in rated.iter_mut() {
+        let allowed = match r.fix {
+            Some(Fix::DbConfig) => match p.database.kind {
+                ncm_api::DatabaseKind::MariadbContainer => s.project_managed,
+                ncm_api::DatabaseKind::Mariadb10Package => true,
+                _ => false,
+            },
+            Some(Fix::RedisConfig) => p.cache.kind == ncm_api::CacheKind::RedisContainer && s.project_managed,
+            _ => true,
+        };
+        if !allowed {
+            r.fix = None;
+            r.finding.fixable = false;
+        }
+    }
 }
 
 /// Extensions Web Station knows as profile extensions (the probe lists core ones too).
@@ -164,7 +188,9 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
             return Err(ApiError::new("invalid-profile", "error-invalid-profile"));
         }
     }
-    let rated = rules::check(&observed, &profile, &facts);
+    let surroundings = surroundings(app, &record, &observed, &profile);
+    let mut rated = rules::check(&observed, &profile, &facts);
+    limit_fixes(&mut rated, &profile, &surroundings);
     let fixes: Vec<Fix> = if request.findings.iter().any(|f| f == "*") {
         // Bring everything to the profile, whether a check complained or not.
         let mut all = vec![
@@ -184,7 +210,6 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     } else {
         rated.iter().filter(|r| request.findings.contains(&r.finding.id)).filter_map(|r| r.fix).collect()
     };
-    let surroundings = surroundings(app, &record, &observed, &profile);
     let plan_id = jobs::new_id("plan");
     let (steps, warnings) = plan::build(&fixes, &profile, &observed, &facts, &record.reference(), &surroundings, &plan_id);
     let needs_step_up = fixes.iter().any(|f| f.dangerous());

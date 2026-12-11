@@ -1653,7 +1653,7 @@
             "type": "string"
           },
           "pin": {
-            "description": "SHA-256 of the certificate's public key (SPKI), hex.",
+            "description": "SHA-256 of the certificate (DER), lower-case hex.",
             "type": "string"
           },
           "url": {
