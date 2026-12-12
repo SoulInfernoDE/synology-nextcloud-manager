@@ -4,12 +4,30 @@
 
 All versions before 1.0.0 are pre-releases.
 
-## Unreleased
+## 0.2.1
 
 - The desktop and Android apps and the Rust client use aws-lc-rs instead of
   the deprecated ring provider for TLS. Servers that know it get a
   post-quantum key exchange (X25519MLKEM768); DSM keeps using X25519. The
   DSM package is not affected.
+- Fixed: after the first sign-in the window stayed at "Loading" until the
+  search and the check of every installation were done. The page now shows
+  at once, with the progress of the search; installations appear as soon as
+  they are found. If the NAS does not answer within 30 seconds, the page
+  says so and offers another try.
+- Fixed: "Search again" showed neither progress nor errors when no
+  installation was known, and did not reload the list.
+- Fixed: the helper's time limits did not end a program whose children kept
+  running, so a search or check could hang.
+- Fixed: a Redis container from a Compose project of your own was shown as
+  a foreign one, or taken for a container of the manager. The manager now
+  compares the address in `config.php` with the containers, shows which
+  installation uses which Redis, treats yours as "Your own Redis", never
+  changes it, and takes over its password from `config.php`. Targets saved
+  with 0.2.0 are corrected at the next check.
+- The settings page checks whether SynoCommunity is one of Package Center's
+  package sources and offers to add it (with password confirmation). Nothing
+  is installed by that.
 
 ## 0.2.0
 

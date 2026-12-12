@@ -1,6 +1,6 @@
 {
   "name": "@ncmanager/views",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Views of Manager for Nextcloud as Svelte 5 components without an app frame, for embedding in other apps",
   "license": "GPL-3.0-or-later",
   "author": "SoulInfernoDE",

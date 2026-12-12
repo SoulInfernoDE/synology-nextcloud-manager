@@ -4,12 +4,33 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
-## Unveröffentlicht
+## 0.2.1
 
 - Die Apps für Desktop und Android und der Rust-Client nutzen für TLS
   aws-lc-rs statt des veralteten ring-Anbieters. Server, die ihn kennen,
   bekommen einen Post-Quanten-Schlüsselaustausch (X25519MLKEM768); DSM nutzt
   weiter X25519. Das DSM-Paket ist nicht betroffen.
+- Behoben: Nach der ersten Anmeldung blieb das Fenster bei „Wird geladen“,
+  bis die Suche und die Prüfung jeder Installation fertig waren. Die Seite
+  erscheint jetzt sofort und zeigt den Fortschritt der Suche;
+  Installationen erscheinen, sobald sie gefunden sind. Antwortet das NAS
+  30 Sekunden lang nicht, sagt die Seite das und bietet einen neuen Versuch
+  an.
+- Behoben: „Erneut suchen“ zeigte weder Fortschritt noch Fehler, wenn keine
+  Installation bekannt war, und lud die Liste nicht neu.
+- Behoben: Die Zeitgrenzen des Helfers beendeten ein Programm nicht, wenn
+  dessen Unterprogramme weiterliefen; eine Suche oder Prüfung konnte so
+  hängen bleiben.
+- Behoben: Ein Redis-Container aus einem eigenen Compose-Projekt erschien
+  als fremder Container oder galt als Container des Managers. Der Manager
+  vergleicht jetzt die Adresse in der `config.php` mit den Containern,
+  zeigt, welche Installation welches Redis nutzt, führt Ihres als „Eigenes
+  Redis“, ändert es nie und übernimmt sein Passwort aus der `config.php`.
+  Mit 0.2.0 gespeicherte Sollwerte werden bei der nächsten Prüfung
+  berichtigt.
+- Die Einstellungsseite prüft, ob SynoCommunity im Paket-Zentrum als
+  Paketquelle eingetragen ist, und bietet an, sie hinzuzufügen (mit
+  Passwortbestätigung). Installiert wird dabei nichts.
 
 ## 0.2.0
 

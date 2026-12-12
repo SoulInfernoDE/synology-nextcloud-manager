@@ -2348,6 +2348,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "project": {
+            "description": "Compose project of a container.",
+            "type": "string"
+          },
           "running": {
             "type": "boolean"
           },
@@ -2357,6 +2361,13 @@
           "usable": {
             "description": "Whether Nextcloud may use it.",
             "type": "boolean"
+          },
+          "used_by": {
+            "description": "Names of the installations that use it now.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "version": {
             "type": [
@@ -2492,6 +2503,13 @@
           "package_installed": {
             "description": "The SynoCommunity package is installed.",
             "type": "boolean"
+          },
+          "package_source": {
+            "description": "SynoCommunity is one of Package Center's package sources; `None`\nwhen DSM did not answer.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3213,7 +3231,7 @@
       "name": "GPL-3.0-or-later"
     },
     "title": "Manager for Nextcloud API",
-    "version": "1.0"
+    "version": "1.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4352,6 +4370,34 @@
           }
         },
         "summary": "Resume a paused or failed job"
+      }
+    },
+    "/api/v1/package-sources/synocommunity": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add SynoCommunity to Package Center's package sources",
+        "x-ncm-step-up": true
       }
     },
     "/api/v1/pair": {

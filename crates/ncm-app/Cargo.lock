@@ -2477,7 +2477,7 @@ dependencies = [
 
 [[package]]
 name = "ncm-api"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2485,7 +2485,7 @@ dependencies = [
 
 [[package]]
 name = "ncm-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.22.1",
  "keyring",
@@ -2503,7 +2503,7 @@ dependencies = [
 
 [[package]]
 name = "ncm-client"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -4414,7 +4414,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-ncm-keystore"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
