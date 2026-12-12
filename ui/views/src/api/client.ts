@@ -69,6 +69,8 @@ export class Api {
     this.call<T.SettingsReport>('GET', `/api/v1/instances/${id}/settings`);
   redisPassword = (password: string) =>
     this.call<unknown>('PUT', '/api/v1/redis/password', { password });
+  addSynoCommunity = () =>
+    this.call<{ added: boolean }>('POST', '/api/v1/package-sources/synocommunity');
   apply = (id: string, plan: string) =>
     this.call<T.Job>('POST', `/api/v1/instances/${id}/apply`, { plan });
   updateInfo = (id: string) => this.call<T.UpdateInfo>('GET', `/api/v1/instances/${id}/update`);

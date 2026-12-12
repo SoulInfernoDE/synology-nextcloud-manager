@@ -46,8 +46,9 @@ einer Schaltfläche zum Rückgängigmachen danach.
   und der lokale Cache lassen sich einzeln schalten, mit der
   Redis-Datenbanknummer Ihrer Wahl. Redis läuft in einem Container des
   Managers, als SynoCommunity-Paket (der Manager ergänzt Socket, Passwort und
-  eine passende Speichergrenze) oder auf einem anderen Server. Die eigenen
-  Redis-Server von DSM werden erkannt und nie genutzt.
+  eine passende Speichergrenze) oder als eigenes Redis: ein Container aus
+  Ihrem Compose-Projekt oder ein anderer Server, den der Manager nie ändert.
+  Die eigenen Redis-Server von DSM werden erkannt und nie genutzt.
 - **Aktualisiert** Nextcloud Hauptversion für Hauptversion, mit
   Wartungsmodus, Datenbanksicherung, Anpassung der Rechte, Reparaturschritten
   und Dateiprüfung.

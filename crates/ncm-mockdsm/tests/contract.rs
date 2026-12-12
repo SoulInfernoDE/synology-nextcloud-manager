@@ -344,12 +344,56 @@ async fn settings_page_switches_redis_and_undoes_it() {
     let back = c.call("GET", &format!("/api/v1/instances/{id}/profile"), None).await.unwrap().body;
     assert_eq!(back["cache"]["kind"], "apcu_only");
 
+    // SynoCommunity as package source: seen, added once, then kept.
+    assert_eq!(c.call("GET", "/api/v1/redis", None).await.unwrap().body["package_source"], false);
+    for added in [true, false] {
+        let r = c.call("POST", "/api/v1/package-sources/synocommunity", None).await.unwrap();
+        assert_eq!((r.status, r.body["added"].as_bool()), (200, Some(added)), "{r:?}");
+    }
+    assert_eq!(c.call("GET", "/api/v1/redis", None).await.unwrap().body["package_source"], true);
+
     // The password of an external Redis: step-up and plain characters only.
     let pw = c.call("PUT", "/api/v1/redis/password", Some(json!({ "password": "s3cret&x" }))).await.unwrap();
     assert_eq!((pw.status, pw.body["code"].as_str()), (400, Some("redis-password-invalid")));
     let pw = c.call("PUT", "/api/v1/redis/password", Some(json!({ "password": "s3cret-ok" }))).await.unwrap();
     assert_eq!(pw.status, 200, "{pw:?}");
     assert!(!pw.body.to_string().contains("s3cret"));
+}
+
+/// Right after the first sign-in: the page gets its answers while the search
+/// runs, finds what is already there and joins the running search.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_loads_while_the_search_runs() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    // A search that does not end (as if a check hung on the NAS).
+    let running = ncm_api::Job {
+        id: "discover-1-x".into(),
+        kind: "discover".into(),
+        instance: None,
+        state: ncm_api::JobState::Running,
+        created_at: 1,
+        updated_at: 1,
+        user: "admin".into(),
+        steps: Vec::new(),
+        error: None,
+        result: None,
+    };
+    mock.app.jobs.lock().unwrap().insert(running.id.clone(), running);
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!((job.status, job.body["id"].as_str()), (200, Some("discover-1-x")), "joins the running search");
+    assert_eq!(c.call("GET", "/api/v1/info", None).await.unwrap().status, 200);
+    assert_eq!(c.call("GET", "/api/v1/instances", None).await.unwrap().status, 200);
+    // Once it has ended, a new search starts.
+    mock.app.jobs.lock().unwrap().get_mut("discover-1-x").unwrap().state = ncm_api::JobState::Failed;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_ne!(job.body["id"], "discover-1-x");
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+
+    // Adding a package source needs the password.
+    let r = c.call("POST", "/api/v1/package-sources/synocommunity", None).await.unwrap();
+    assert_eq!((r.status, r.body["code"].as_str()), (403, Some("step-up-required")));
 }
 
 #[tokio::test(flavor = "multi_thread")]

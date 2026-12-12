@@ -102,6 +102,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/helper/restart", post(helper_restart))
         .route("/api/v1/redis", get(redis_sources))
         .route("/api/v1/redis/password", axum::routing::put(redis_password))
+        .route("/api/v1/package-sources/synocommunity", post(add_synocommunity))
         .route("/api/v1/diagnostics", get(reports).post(diagnostics))
         .route("/api/v1/diagnostics/{file}", get(report_file))
         .route("/api/v1/drift", get(drift).post(drift_now))
@@ -302,8 +303,14 @@ async fn info(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>)
         tokio::task::spawn_blocking(move || helper_status(&app1)).await.map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
     let (settings, system) = app.store.read(|s| (s.settings.clone(), s.system.clone()));
     let system = if system.memory_mb == 0 && helper.state == HelperState::Ready {
+        // The page waits for this answer: facts that take longer are stored
+        // when they arrive and are there for the next request.
         let app2 = Arc::clone(&app);
-        tokio::task::spawn_blocking(move || crate::engine::facts(&app2)).await.unwrap_or(system)
+        let facts = tokio::task::spawn_blocking(move || crate::engine::facts(&app2));
+        match tokio::time::timeout(std::time::Duration::from_secs(5), facts).await {
+            Ok(Ok(f)) => f,
+            _ => system,
+        }
     } else {
         system
     };
@@ -385,6 +392,17 @@ async fn instances(State(app): State<Arc<App>>) -> R<Vec<ncm_api::InstanceSummar
 }
 
 async fn discover(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<ncm_api::Job> {
+    // Reloading the page while a search runs joins that search.
+    let running = app
+        .jobs
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .values()
+        .find(|j| j.kind == "discover" && matches!(j.state, ncm_api::JobState::Queued | ncm_api::JobState::Running))
+        .cloned();
+    if let Some(job) = running {
+        return Ok(Json(job));
+    }
     start(&app, &caller, Spec::Discover, "discover", "")
 }
 
@@ -809,10 +827,13 @@ async fn helper_restart(State(app): State<Arc<App>>, Extension(caller): Extensio
 
 /// The Redis servers of the NAS, and which ones Nextcloud may use.
 async fn redis_sources(State(app): State<Arc<App>>) -> R<ncm_api::RedisSources> {
-    let v = tokio::task::spawn_blocking(move || app.ask(&ncm_core::protocol::Request::RedisSources))
-        .await
-        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
-        .map_err(|e| Failure::from(crate::engine::helper_error(&e)))?;
+    let v = tokio::task::spawn_blocking(move || {
+        let uses = app.store.read(|s| s.instances.values().filter_map(|r| crate::engine::redis_use(r, r.observed.as_ref()?)).collect());
+        app.ask(&ncm_core::protocol::Request::RedisSources { uses })
+    })
+    .await
+    .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
+    .map_err(|e| Failure::from(crate::engine::helper_error(&e)))?;
     serde_json::from_value(v).map(Json).map_err(|_| fail(StatusCode::BAD_GATEWAY, "helper-protocol"))
 }
 
@@ -834,6 +855,21 @@ async fn redis_password(
         .map_err(|e| Failure::from(crate::engine::helper_error(&e)))?;
     record(&app, &caller, "redis-password", "", "stored");
     Ok(Json(json!({ "stored": true })))
+}
+
+/// Adds SynoCommunity to Package Center's sources (nothing is installed).
+async fn add_synocommunity(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<Value> {
+    require_step_up(&app, &caller)?;
+    let app2 = Arc::clone(&app);
+    let v = tokio::task::spawn_blocking(move || app2.ask(&ncm_core::protocol::Request::AddSynoCommunity))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
+        .map_err(|e| match e.code().as_str() {
+            "package-source-failed" => fail(StatusCode::BAD_GATEWAY, "package-source-failed"),
+            _ => Failure::from(crate::engine::helper_error(&e)),
+        })?;
+    record(&app, &caller, "package-source", "SynoCommunity", "ok");
+    Ok(Json(v))
 }
 
 // ----------------------------------------------------- diagnostics, drift

@@ -173,11 +173,17 @@ export interface RedisCandidate {
   password_set: boolean;
   maxmemory: number | null;
   policy: string | null;
+  /** Names of the installations that use it now. */
+  used_by: string[];
+  /** Compose project of a container. */
+  project: string;
 }
 
 export interface RedisSources {
   candidates: RedisCandidate[];
   package_installed: boolean;
+  /** SynoCommunity is a package source; null when DSM did not answer. */
+  package_source: boolean | null;
 }
 
 export interface InstanceDetail {

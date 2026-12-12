@@ -93,4 +93,13 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     verwalteten Installation schreibt auch `TZ` für die Container und
     startet sie neu.
 
+13. **Erste Anmeldung, eigenes Redis und Paketquelle:** Ist noch keine
+    Installation gespeichert, erscheint die Seite, während die Suche läuft;
+    eine zweite Suche schließt sich der ersten an. Eine Installation, deren
+    Redis aus einem Compose-Projekt des Nutzers stammt, wird als „Eigenes
+    Redis“ mit dem Passwort aus der `config.php` übernommen, ein von 0.2.0
+    gespeicherter Sollwert wird berichtigt, und das Passwort steht in keiner
+    Antwort. SynoCommunity wird aus den Paketquellen entfernt, das wird
+    bemerkt, und sie wird einmal und nicht doppelt hinzugefügt.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

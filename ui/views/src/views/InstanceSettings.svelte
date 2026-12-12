@@ -41,6 +41,12 @@
   const redisOn = $derived(p.cache?.kind !== 'apcu_only');
   const projectManaged = $derived(Boolean(s.detail?.project_managed));
   const pkg = $derived(sources?.candidates.find((c) => c.kind === 'package') ?? null);
+  // The container behind the address this installation uses now.
+  const ownRedis = $derived(
+    sources?.candidates.find(
+      (c) => c.kind === 'container' && c.used_by.includes(s.current?.name ?? ''),
+    ) ?? null,
+  );
   const dbType = $derived(
     String(
       (s.detail?.observed?.system_config as Record<string, unknown> | undefined)?.['dbtype'] ?? '',
@@ -58,12 +64,35 @@
     untrack(loadReport);
   });
 
+  async function loadSources() {
+    try {
+      sources = await s.api.redis();
+    } catch {
+      sources = { candidates: [], package_installed: false, package_source: null };
+    }
+  }
   $effect(() => {
-    s.api
-      .redis()
-      .then((r) => (sources = r))
-      .catch(() => (sources = { candidates: [], package_installed: false }));
+    untrack(loadSources);
   });
+
+  let sourceBusy = $state(false);
+  let sourceError = $state<string | null>(null);
+  async function withSources(work: () => Promise<unknown>) {
+    sourceBusy = true;
+    sourceError = null;
+    try {
+      await work();
+      await loadSources();
+    } catch (e) {
+      sourceError = s.message(e);
+    } finally {
+      sourceBusy = false;
+    }
+  }
+  async function addSource() {
+    if (!(await s.ensureStepUp())) return;
+    await withSources(() => s.api.addSynoCommunity());
+  }
 
   function reset() {
     original = clone(s.detail?.profile);
@@ -255,6 +284,35 @@
               ></span
             ></label
           >
+          {#if sources && !sources.package_installed}
+            <div class="notice stack small" aria-live="polite">
+              <p>
+                {sources.package_source === false
+                  ? t('settings-source-missing')
+                  : sources.package_source
+                    ? t('settings-source-added')
+                    : t('settings-source-unknown')}
+              </p>
+              {#if sourceError}<p class="notice bad" role="alert">{sourceError}</p>{/if}
+              <div class="row">
+                {#if sources.package_source === false}
+                  <button
+                    type="button"
+                    class="btn small primary"
+                    disabled={sourceBusy}
+                    onclick={addSource}
+                    >{sourceBusy ? t('working') : t('settings-source-add')}</button
+                  >
+                {/if}
+                <button
+                  type="button"
+                  class="btn small"
+                  disabled={sourceBusy}
+                  onclick={() => withSources(async () => {})}>{t('settings-source-recheck')}</button
+                >
+              </div>
+            </div>
+          {/if}
         {/if}
         <label class="choice"
           ><input
@@ -263,9 +321,12 @@
             checked={p.cache.kind === 'redis_external'}
             onchange={() => chooseSource('redis_external')}
           /><span
-            ><strong>{t('settings-redis-external')}</strong><span class="muted small"
-              >{t('settings-redis-external-text')}</span
-            ></span
+            ><strong>{t('settings-redis-external')}</strong>{#if ownRedis}<span class="small"
+                >{t('settings-redis-own-container', {
+                  name: ownRedis.name,
+                  project: ownRedis.project || ownRedis.name,
+                })}</span
+              >{/if}<span class="muted small">{t('settings-redis-external-text')}</span></span
           ></label
         >
       </fieldset>
@@ -407,8 +468,15 @@
             {#each sources.candidates as c (c.kind + c.name)}
               <li>
                 <strong>{c.name}</strong>
-                <span class="badge {c.usable ? 'ok' : 'warning'}">{t(`redis-kind-${c.kind}`)}</span>
+                <span class="badge {c.usable ? 'ok' : 'warning'}"
+                  >{c.kind === 'container' && c.used_by.length
+                    ? t('redis-kind-own-container')
+                    : t(`redis-kind-${c.kind}`)}</span
+                >
                 {#if c.version}<span class="muted small">{c.version}</span>{/if}
+                {#if c.used_by.length}<div class="small">
+                    {t('redis-used-by', { names: c.used_by.join(', ') })}
+                  </div>{/if}
                 {#each c.notes as n (n)}<div class="muted small">{t(n)}</div>{/each}
               </li>
             {/each}

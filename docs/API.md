@@ -74,6 +74,11 @@ Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password
 
 - `GET /api/v1/redis` lists the Redis servers of the NAS with `usable` and
   notes (locale keys); DSM's own servers are listed but never usable.
+  `used_by` names the installations that use a server now, `project` the
+  Compose project of a container. `package_source` tells whether
+  SynoCommunity is a package source (`null`: DSM did not answer).
+- `POST /api/v1/package-sources/synocommunity` adds SynoCommunity to Package
+  Center's package sources (step-up; `{"added": false}` if it was there).
 - `PUT /api/v1/redis/password` with `{"password": …}` stores the password
   of an external Redis (step-up; never returned).
 - `POST /api/v1/instances/{id}/plan` with `{"profile": …, "areas": ["php",

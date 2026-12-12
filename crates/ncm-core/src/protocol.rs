@@ -113,6 +113,19 @@ pub enum WebStation {
     ReverseProxy { fqdn: String, port: u16, timeout: u32, hsts: bool },
 }
 
+/// The Redis an installation uses according to its `config.php`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisUse {
+    /// Name of the installation, for the answer.
+    pub name: String,
+    /// Host name, address or socket path.
+    pub host: String,
+    pub port: u16,
+    /// App container of the installation; empty for Web Station.
+    #[serde(default)]
+    pub container: String,
+}
+
 /// A request to the helper.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -238,8 +251,21 @@ pub enum Request {
     Diagnostics,
     /// Remove the helper's DSM task (on uninstall).
     Retire,
-    /// Find the Redis servers on the NAS and tell which one Nextcloud may use.
-    RedisSources,
+    /// Find the Redis servers on the NAS and tell which one Nextcloud may
+    /// use and which installation uses which.
+    RedisSources {
+        #[serde(default)]
+        uses: Vec<RedisUse>,
+    },
+    /// Keep the Redis password of an installation's `config.php` as the
+    /// secret for a Redis of the user's own, unless one is stored. The
+    /// value never leaves the helper.
+    TakeRedisPassword {
+        instance: InstanceRef,
+    },
+    /// Add SynoCommunity to Package Center's package sources. Name and
+    /// address are fixed in the helper; no other source can be added.
+    AddSynoCommunity,
     /// Connect to Redis as the installation's PHP would (as `http`, or in
     /// the app container) and answer `PONG`; the password comes from a
     /// secret through the environment.
@@ -327,6 +353,7 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
         | Request::Logs { instance }
         | Request::Updater { instance }
         | Request::SetFavicon { instance }
+        | Request::TakeRedisPassword { instance }
         | Request::BackupConfig { instance, .. } => check_instance(instance),
         Request::SetUserPassword { instance, user, password } => {
             check_instance(instance)?;
@@ -411,6 +438,11 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
                 secret.as_deref().is_none_or(|n| [crate::config::secret::REDIS, crate::config::secret::REDIS_EXTERNAL].contains(&n));
             if host_ok && secret_ok && *dbindex < 16 { Ok(()) } else { Err(Refused::Name(host.clone())) }
         }
+        Request::RedisSources { uses } => {
+            let ok =
+                |u: &RedisUse| u.name.len() <= 255 && u.host.len() <= 1024 && (u.container.is_empty() || valid_container(&u.container));
+            if uses.len() <= 64 && uses.iter().all(ok) { Ok(()) } else { Err(Refused::Name("redis uses".into())) }
+        }
         Request::PackageRestart { package } => {
             if package == "redis" {
                 Ok(())
@@ -426,7 +458,7 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             }
         }
         Request::ReadBlock { .. }
-        | Request::RedisSources
+        | Request::AddSynoCommunity
         | Request::Ping
         | Request::Facts
         | Request::Discover

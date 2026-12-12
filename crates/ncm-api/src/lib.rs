@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 /// Major version of the API; part of every path (`/api/v1/...`).
 pub const API_VERSION: u32 = 1;
 /// Minor version: grows when fields or endpoints are added.
-pub const API_MINOR: u32 = 0;
+pub const API_MINOR: u32 = 1;
 
 macro_rules! schema {
     ($($item:item)*) => {
@@ -632,6 +632,12 @@ pub struct RedisCandidate {
     /// `maxmemory` in bytes (0 = no limit).
     pub maxmemory: Option<u64>,
     pub policy: Option<String>,
+    /// Names of the installations that use it now.
+    #[serde(default)]
+    pub used_by: Vec<String>,
+    /// Compose project of a container.
+    #[serde(default)]
+    pub project: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -657,6 +663,10 @@ pub struct RedisSources {
     pub candidates: Vec<RedisCandidate>,
     /// The SynoCommunity package is installed.
     pub package_installed: bool,
+    /// SynoCommunity is one of Package Center's package sources; `None`
+    /// when DSM did not answer.
+    #[serde(default)]
+    pub package_source: Option<bool>,
 }
 
 /// Password of an external Redis (`PUT /api/v1/redis/password`).

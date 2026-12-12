@@ -46,7 +46,39 @@ pub fn recommended_profile(record: &InstanceRecord, observed: &Observed, facts: 
     {
         rec.cache.project = target.cache.project.clone();
     }
+    if record.surroundings.redis_foreign {
+        ncm_core::adopt::own_redis(&mut rec, observed);
+    }
     rec
+}
+
+/// The Redis an installation uses according to its `config.php`.
+pub fn redis_use(record: &InstanceRecord, o: &Observed) -> Option<ncm_core::protocol::RedisUse> {
+    let redis = o.system_config.get("redis")?;
+    // The container image writes `tcp://redis`.
+    let host = redis.get("host")?.as_str()?;
+    let host = host.strip_prefix("tcp://").or_else(|| host.strip_prefix("tls://")).unwrap_or(host).to_string();
+    if host.is_empty() {
+        return None;
+    }
+    let port = redis.get("port").and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok())).unwrap_or(6379);
+    Some(ncm_core::protocol::RedisUse {
+        name: record.name.clone(),
+        port: if host.starts_with('/') { 0 } else { u16::try_from(port).unwrap_or(6379) },
+        host,
+        container: record.container.clone(),
+    })
+}
+
+/// Makes the password of the user's own Redis available for plans, so that
+/// nobody has to type what is already in `config.php`.
+fn take_redis_password(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) {
+    let current = o.system_config.get("redis").and_then(|r| r.get("host")).and_then(|h| h.as_str());
+    let same = config::redis::target(p).is_some_and(|t| current == Some(t.host.as_str()));
+    if same && p.cache.kind == ncm_api::CacheKind::RedisExternal && p.cache.external.password {
+        // Without it plans stop at "secret missing" before they change anything.
+        let _ = app.ask(&Request::TakeRedisPassword { instance: record.reference() });
+    }
 }
 
 /// The facts with the rules of every time zone the comparison touches.
@@ -87,7 +119,7 @@ pub fn effective_profile(record: &InstanceRecord, observed: &Observed, facts: &S
 
 /// Observes an installation and recomputes its findings.
 pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> {
-    let record = app.store.read(|s| s.instances.get(id).cloned()).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
+    let mut record = app.store.read(|s| s.instances.get(id).cloned()).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
     if record.kind == InstanceKind::Aio {
         return Ok(Vec::new());
     }
@@ -110,8 +142,18 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
             observed.db_missing.clone_from(&old.db_missing);
         }
     }
-    let profile = effective_profile(&record, &observed, &facts);
+    let mut profile = effective_profile(&record, &observed, &facts);
     let surroundings = surroundings(app, &record, &observed, &profile);
+    // Adopted before the manager could tell its own containers from others:
+    // the target keeps its address and gets the right kind.
+    let corrected = surroundings.redis_foreign && ncm_core::adopt::own_redis(&mut profile, &observed) && record.profile.is_some();
+    if corrected {
+        record.profile = Some(profile.clone());
+    }
+    record.surroundings = surroundings.clone();
+    if record.adopted {
+        take_redis_password(app, &record, &observed, &profile);
+    }
     let zf = zone_facts(&facts, &profile, &observed);
     let mut rated = rules::check(&observed, &profile, &zf);
     limit_fixes(&mut rated, &profile, &surroundings);
@@ -139,6 +181,9 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
             r.observed = Some(observed.clone());
             r.findings.clone_from(&findings);
             r.surroundings = surroundings;
+            if corrected {
+                r.profile = Some(profile.clone());
+            }
             r.checked_at = Some(ncm_core::now());
         }
     });
@@ -159,6 +204,7 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
         php_profile: None,
         project_managed: false,
         redis_package: false,
+        redis_foreign: false,
     };
     if record.kind == InstanceKind::Native {
         let wanted = php::fpm_settings(p);
@@ -207,8 +253,12 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
             }
         }
     }
-    if let Ok(v) = app.ask(&Request::RedisSources) {
-        s.redis_package = v.get("package_installed").and_then(Value::as_bool).unwrap_or(false);
+    let uses: Vec<_> = redis_use(record, o).into_iter().collect();
+    if let Ok(v) = app.ask(&Request::RedisSources { uses })
+        && let Ok(found) = serde_json::from_value::<ncm_api::RedisSources>(v)
+    {
+        s.redis_package = found.package_installed;
+        s.redis_foreign = found.candidates.iter().any(|c| c.kind == ncm_api::RedisCandidateKind::Container && !c.used_by.is_empty());
     }
     for b in [BlockFile::ApacheUserConf, BlockFile::Sysctl, BlockFile::Mariadb10Cnf, BlockFile::RedisPackageConf] {
         if let Ok(v) = app.ask(&Request::ReadBlock { file: b })
@@ -262,7 +312,7 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     }
     let observed = record.observed.clone().ok_or_else(|| ApiError::new("not-checked", "error-not-checked"))?;
     let facts = app.store.read(|s| s.system.clone());
-    let profile =
+    let mut profile =
         request.profile.clone().or_else(|| record.profile.clone()).ok_or_else(|| ApiError::new("no-profile", "error-no-profile"))?;
     if let Some(p) = &request.profile {
         let v = crate::server::full_validation(p, &facts);
@@ -271,6 +321,10 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
         }
     }
     let surroundings = surroundings(app, &record, &observed, &profile);
+    // Never treat a container of the user's own as the manager's.
+    if surroundings.redis_foreign {
+        ncm_core::adopt::own_redis(&mut profile, &observed);
+    }
     let mut rated = rules::check(&observed, &profile, &facts);
     limit_fixes(&mut rated, &profile, &surroundings);
     let native = profile.runtime.kind == ncm_api::RuntimeKind::Native;
@@ -1098,21 +1152,28 @@ pub fn drift_loop(app: Arc<App>) {
 /// structure.
 pub fn adopt(app: &App, id: &str, template: Option<ncm_api::TemplateId>) -> Result<Profile, ApiError> {
     let facts = app.store.read(|s| s.system.clone());
-    app.store.write(|s| {
+    let (profile, record) = app.store.write(|s| {
         let r = s.instances.get_mut(id).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
         if r.kind == InstanceKind::Aio {
             return Err(ApiError::new("aio-read-only", "error-aio-read-only"));
         }
         let observed = r.observed.clone().ok_or_else(|| ApiError::new("not-checked", "error-not-checked"))?;
-        let profile = match template {
+        let mut profile = match template {
             Some(t) => ncm_core::adopt::with_template(&observed, r.kind, &facts, t),
             None => ncm_core::adopt::profile_from(&observed, r.kind, &facts),
         };
+        if r.surroundings.redis_foreign {
+            ncm_core::adopt::own_redis(&mut profile, &observed);
+        }
         r.profile = Some(profile.clone());
         r.adopted = true;
         remember_recommendations(r, &facts);
-        Ok(profile)
-    })
+        Ok((profile, r.clone()))
+    })?;
+    if let Some(observed) = &record.observed {
+        take_redis_password(app, &record, observed, &profile);
+    }
+    Ok(profile)
 }
 
 /// Update information for an installation.

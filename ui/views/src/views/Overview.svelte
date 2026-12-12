@@ -48,13 +48,6 @@
       error = s.message(e);
     }
   }
-  async function discover() {
-    try {
-      job = await s.api.discover();
-    } catch (e) {
-      error = s.message(e);
-    }
-  }
   async function adopt(recommended: boolean) {
     if (!s.selected) return;
     try {
@@ -70,7 +63,15 @@
 </script>
 
 <div class="stack">
-  {#if s.instances.length === 0}
+  {#if s.discovery}
+    <section class="card"><JobProgress job={s.discovery} follow={false} /></section>
+  {/if}
+  {#if s.discoveryError}
+    <p class="notice bad" role="alert">{s.discoveryError}</p>
+  {/if}
+  {#if s.instances.length === 0 && s.discovery}
+    <p class="muted">{t('overview-searching')}</p>
+  {:else if s.instances.length === 0}
     <section class="card hero">
       <h1>{t('overview-empty-title')}</h1>
       <p class="muted">{t('overview-empty-text')}</p>
@@ -78,7 +79,8 @@
         <button class="btn primary" onclick={() => (s.page = 'install')}
           ><Icon name="install" />{t('overview-install')}</button
         >
-        <button class="btn" onclick={discover}><Icon name="refresh" />{t('action-discover')}</button
+        <button class="btn" onclick={() => s.discover()}
+          ><Icon name="refresh" />{t('action-discover')}</button
         >
       </div>
     </section>

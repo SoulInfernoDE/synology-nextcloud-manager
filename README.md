@@ -41,7 +41,8 @@ preview of every change, a backup before it and an undo button after it.
   the local cache switch on their own, with the Redis database number of
   your choice. Redis runs in a container of the manager, as the SynoCommunity
   package (the manager adds a socket, a password and a fitting memory limit)
-  or on another server. DSM's own Redis servers are recognized and never
+  or as your own Redis: a container from your own Compose project or another
+  server, which the manager never changes. DSM's own Redis servers are recognized and never
   used.
 - **Update** Nextcloud one major version at a time with maintenance mode,
   database dump, permission handling, repair steps and a file check.

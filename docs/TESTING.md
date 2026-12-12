@@ -83,4 +83,12 @@ PHP 8.4 and Container Manager. Scenarios:
     back the target from before the save; a zone change on a managed
     installation also writes `TZ` for the containers and restarts them.
 
+13. **First sign-in, own Redis and package source:** with no installation
+    stored, the page shows while the search runs, and a second search joins
+    the first. An installation whose Redis comes from a Compose project of
+    the user is adopted as "Your own Redis" with the password from
+    `config.php`, a target saved by 0.2.0 is corrected, and the password is
+    in no answer. SynoCommunity is removed from the package sources,
+    noticed, added once and not twice.
+
 Test addresses use `example.test`; no real system is involved.

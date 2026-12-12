@@ -5,13 +5,26 @@
   import { useState } from '../state.svelte';
   import Icon from './Icon.svelte';
 
-  let { job: initial, ondone }: { job: Job; ondone?: (job: Job) => void } = $props();
+  let {
+    job: initial,
+    ondone,
+    follow = true,
+  }: {
+    job: Job;
+    ondone?: (job: Job) => void;
+    /** `false`: the caller follows the job and passes every new state. */
+    follow?: boolean;
+  } = $props();
   const s = useState();
   let job = $state<Job>(untrack(() => initial));
   let open = $state<Record<number, boolean>>({});
   let error = $state<string | null>(null);
 
   $effect(() => {
+    if (!follow) {
+      job = initial;
+      return;
+    }
     let stopped = false;
     s.api
       .follow(

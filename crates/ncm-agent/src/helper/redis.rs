@@ -11,7 +11,7 @@ use std::path::Path;
 
 use ncm_api::{RedisCandidate, RedisCandidateKind, RedisSources};
 use ncm_core::config::compose::LABEL;
-use ncm_core::protocol::InstanceRef;
+use ncm_core::protocol::{InstanceRef, RedisUse};
 use serde_json::{Value, json};
 
 use super::exec::Run;
@@ -133,8 +133,129 @@ fn version_of(bin: &str) -> Option<String> {
     out.stdout.split_whitespace().find_map(|w| w.strip_prefix("v=")).map(str::to_string)
 }
 
-/// All Redis servers of the NAS.
-pub fn sources() -> Result<Value, String> {
+/// What `docker inspect` says about a container, as far as it matters here.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct ContainerInfo {
+    name: String,
+    image: String,
+    managed: bool,
+    running: bool,
+    project: String,
+    service: String,
+    /// Folders and files of the NAS the container sees, links resolved.
+    mounts: Vec<String>,
+    /// Ports published on the NAS for Redis' port 6379.
+    ports: Vec<u16>,
+    addresses: Vec<String>,
+}
+
+impl ContainerInfo {
+    fn from_inspect(c: &Value) -> Self {
+        let text = |p: &str| c.pointer(p).and_then(Value::as_str).unwrap_or_default().to_string();
+        let label = |l: &str| c.pointer("/Config/Labels").and_then(|v| v.get(l)).and_then(Value::as_str).unwrap_or_default().to_string();
+        let list = |p: &str| c.pointer(p).and_then(Value::as_array).cloned().unwrap_or_default();
+        Self {
+            name: text("/Name").trim_start_matches('/').to_string(),
+            image: text("/Config/Image"),
+            managed: label(LABEL) == "cache",
+            running: text("/State/Status") == "running",
+            project: label("com.docker.compose.project"),
+            service: label("com.docker.compose.service"),
+            mounts: list("/Mounts").iter().filter_map(|m| m.get("Source").and_then(Value::as_str)).map(real_path).collect(),
+            ports: list("/NetworkSettings/Ports/6379~1tcp")
+                .iter()
+                .filter_map(|p| p.get("HostPort").and_then(Value::as_str).and_then(|p| p.parse().ok()))
+                .collect(),
+            addresses: c
+                .pointer("/NetworkSettings/Networks")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flat_map(|n| n.values())
+                .filter_map(|n| n.get("IPAddress").and_then(Value::as_str))
+                .filter(|a| !a.is_empty())
+                .map(str::to_string)
+                .collect(),
+        }
+    }
+
+    fn is_redis(&self) -> bool {
+        self.image.split(['/', ':', '@']).any(|part| part == "redis" || part.starts_with("redis-"))
+    }
+}
+
+fn containers() -> Vec<ContainerInfo> {
+    let docker = "/usr/local/bin/docker";
+    let ps = Run::new(docker, ["ps", "-a", "--format", "{{.Names}}"]).timeout(30).run();
+    ps.stdout
+        .lines()
+        .map(str::trim)
+        .filter(|n| ncm_core::protocol::valid_container(n))
+        .filter_map(|name| {
+            let out = Run::new(docker, ["inspect", "--type", "container", name]).timeout(30).run();
+            serde_json::from_str::<Value>(&out.stdout).ok()?.get(0).map(ContainerInfo::from_inspect)
+        })
+        .collect()
+}
+
+/// The path with links resolved (shares and `/var/services` are links).
+fn real_path(path: &str) -> String {
+    std::fs::canonicalize(path).map_or_else(|_| path.to_string(), |p| p.to_string_lossy().into_owned())
+}
+
+fn resolved(u: &RedisUse) -> RedisUse {
+    RedisUse { host: if u.host.starts_with('/') { real_path(&u.host) } else { u.host.clone() }, ..u.clone() }
+}
+
+fn is_loopback(host: &str) -> bool {
+    matches!(host, "127.0.0.1" | "localhost" | "::1")
+}
+
+/// Which Redis container an installation reaches at its configured address:
+/// - a socket lies in a folder the container mounts (the closest wins),
+/// - a port of the NAS is published by the container,
+/// - for an installation in a container, the name is the container's or its
+///   service's in the same Compose project.
+fn container_of(u: &RedisUse, app: Option<&ContainerInfo>, redis: &[&ContainerInfo]) -> Option<usize> {
+    if u.host.starts_with('/') {
+        let below = |mount: &str| u.host == mount || u.host.strip_prefix(mount).is_some_and(|rest| rest.starts_with('/'));
+        return redis
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| c.mounts.iter().filter(|m| below(m)).map(String::len).max().map(|len| (len, c.running, i)))
+            .max_by_key(|(len, running, i)| (*len, *running, std::cmp::Reverse(*i)))
+            .map(|(_, _, i)| i);
+    }
+    if u.container.is_empty() {
+        return redis.iter().position(|c| {
+            (is_loopback(&u.host) && c.running && c.ports.contains(&u.port)) || (u.port == 6379 && c.addresses.contains(&u.host))
+        });
+    }
+    redis
+        .iter()
+        .position(|c| c.name == u.host || app.is_some_and(|a| !a.project.is_empty() && a.project == c.project && c.service == u.host))
+}
+
+/// Keeps the password from `config.php` for a Redis of the user's own.
+pub fn take_password(i: &InstanceRef) -> Result<Value, String> {
+    let name = ncm_core::config::secret::REDIS_EXTERNAL;
+    if files::secret(name).is_some() {
+        return Ok(json!({ "stored": true, "new": false }));
+    }
+    let out = observe::occ(i, &["config:system:get".into(), "redis".into(), "password".into()], 60);
+    let value = out.stdout.trim_end_matches(['\r', '\n']);
+    if !out.ok() || value.is_empty() {
+        return Err("redis-password-missing".into());
+    }
+    // Never part of an answer or a log, not even when it cannot be used.
+    if !ncm_core::protocol::valid_secret_value(name, value) {
+        return Err("redis-password-invalid".into());
+    }
+    files::set_secret(name, value).map_err(|e| e.to_string())?;
+    Ok(json!({ "stored": true, "new": true }))
+}
+
+/// All Redis servers of the NAS and which installation uses which.
+pub fn sources(uses: &[RedisUse]) -> Result<Value, String> {
     let mut list: Vec<RedisCandidate> = Vec::new();
     let package_installed = Path::new(PACKAGE_DIR).exists();
     let mut package_seen = false;
@@ -156,6 +277,8 @@ pub fn sources() -> Result<Value, String> {
                 password_set: false,
                 maxmemory: None,
                 policy: None,
+                used_by: Vec::new(),
+                project: String::new(),
             }),
             _ => list.push(RedisCandidate {
                 kind,
@@ -170,6 +293,8 @@ pub fn sources() -> Result<Value, String> {
                 password_set: false,
                 maxmemory: None,
                 policy: None,
+                used_by: Vec::new(),
+                project: String::new(),
             }),
         }
     }
@@ -189,36 +314,51 @@ pub fn sources() -> Result<Value, String> {
             password_set: c.password,
             maxmemory: c.maxmemory,
             policy: c.policy.clone(),
+            used_by: Vec::new(),
+            project: String::new(),
         });
     }
     // Redis containers: the manager's own (by label) and others.
-    let out = Run::new("/usr/local/bin/docker", ["ps", "-a", "--format", "{{json .}}"]).timeout(30).run();
-    for line in out.stdout.lines() {
-        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
-        let image = v.get("Image").and_then(Value::as_str).unwrap_or_default();
-        if !image.split(['/', ':']).any(|part| part == "redis" || part.starts_with("redis-")) {
-            continue;
+    let all = containers();
+    let redis: Vec<&ContainerInfo> = all.iter().filter(|c| c.is_redis()).collect();
+    let mut used: Vec<Vec<&RedisUse>> = vec![Vec::new(); redis.len()];
+    for u in uses {
+        let app = all.iter().find(|c| !u.container.is_empty() && c.name == u.container);
+        if let Some(i) = container_of(&resolved(u), app, &redis) {
+            used[i].push(u);
+        } else if let Some(c) = list.iter_mut().find(|c| c.kind == RedisCandidateKind::Package)
+            && u.container.is_empty()
+            && (!c.socket.is_empty() && c.socket == u.host || is_loopback(&u.host) && u.port == c.port)
+        {
+            c.used_by.push(u.name.clone());
         }
-        let name = v.get("Names").and_then(Value::as_str).unwrap_or_default().to_string();
-        let labels = v.get("Labels").and_then(Value::as_str).unwrap_or_default();
-        let mine = labels.split(',').any(|l| l == format!("{LABEL}=cache"));
-        let running = v.get("State").and_then(Value::as_str) == Some("running");
+    }
+    for (c, used) in redis.iter().zip(used) {
+        let in_use = used.first();
         list.push(RedisCandidate {
-            kind: if mine { RedisCandidateKind::ManagerContainer } else { RedisCandidateKind::Container },
-            name,
-            host: String::new(),
-            port: 0,
-            socket: String::new(),
-            usable: mine,
-            notes: if mine { Vec::new() } else { vec!["redis-note-foreign-container".into()] },
+            kind: if c.managed { RedisCandidateKind::ManagerContainer } else { RedisCandidateKind::Container },
+            name: c.name.clone(),
+            // Where the installation reaches it.
+            host: in_use.filter(|u| !u.host.starts_with('/')).map(|u| u.host.clone()).unwrap_or_default(),
+            port: in_use.filter(|u| !u.host.starts_with('/')).map_or(0, |u| u.port),
+            socket: in_use.filter(|u| u.host.starts_with('/')).map(|u| u.host.clone()).unwrap_or_default(),
+            usable: c.managed || in_use.is_some(),
+            notes: match (c.managed, in_use.is_some()) {
+                (true, _) => Vec::new(),
+                (false, true) => vec!["redis-note-own-container".into()],
+                (false, false) => vec!["redis-note-foreign-container".into()],
+            },
             version: None,
-            running,
-            password_set: mine,
+            running: c.running,
+            password_set: c.managed,
             maxmemory: None,
             policy: None,
+            used_by: used.iter().map(|u| u.name.clone()).collect(),
+            project: c.project.clone(),
         });
     }
-    serde_json::to_value(RedisSources { candidates: list, package_installed }).map_err(|e| e.to_string())
+    serde_json::to_value(RedisSources { candidates: list, package_installed, package_source: super::feeds::synocommunity_added() })
+        .map_err(|e| e.to_string())
 }
 
 /// PHP that connects like Nextcloud and prints `NCM-REDIS:PONG`.
@@ -272,6 +412,42 @@ mod tests {
         );
         assert!(package_notes(&fixed).is_empty());
         assert_eq!(fixed.maxmemory, Some(512 << 20));
+    }
+
+    fn inspect(name: &str, project: &str, service: &str, source: &str, port: &str) -> ContainerInfo {
+        ContainerInfo::from_inspect(&json!({
+            "Name": format!("/{name}"),
+            "Config": { "Image": "redis:latest", "Labels": { "com.docker.compose.project": project, "com.docker.compose.service": service } },
+            "State": { "Status": "running" },
+            "Mounts": [{ "Type": "bind", "Source": source, "Destination": "/run/redis" }],
+            "NetworkSettings": {
+                "Ports": { "6379/tcp": if port.is_empty() { Value::Null } else { json!([{ "HostIp": "0.0.0.0", "HostPort": port }]) } },
+                "Networks": { "default": { "IPAddress": "172.20.0.5" } }
+            }
+        }))
+    }
+
+    #[test]
+    fn finds_the_container_an_installation_uses() {
+        let forge = inspect("forge_redis", "forge", "redis", "/volume9/docker/forge/redis", "");
+        let cloud = inspect("cloud_redis", "cloud-stack", "cache", "/volume9/docker/cloud-stack/sockets/redis", "");
+        let tcp = inspect("other_redis", "other", "redis", "/volume9/docker/other", "6390");
+        assert!(cloud.is_redis() && !cloud.managed && cloud.running);
+        let all = [&forge, &cloud, &tcp];
+        let at = |host: &str, port: u16| RedisUse { name: "cloud".into(), host: host.into(), port, container: String::new() };
+        let sock = "/volume9/docker/cloud-stack/sockets/redis/redis.sock";
+        assert_eq!(container_of(&at(sock, 0), None, &all), Some(1));
+        // The closest folder wins when another container sees the parent.
+        let parent = inspect("backup_redis", "x", "redis", "/volume9/docker", "");
+        assert_eq!(container_of(&at(sock, 0), None, &[&parent, &cloud]), Some(1));
+        // Names only resemble each other.
+        assert_eq!(container_of(&at("/volume9/docker/forge/redis-2/redis.sock", 0), None, &all), None);
+        assert_eq!(container_of(&at("127.0.0.1", 6390), None, &all), Some(2));
+        assert_eq!(container_of(&at("127.0.0.1", 6379), None, &all), None);
+        // In containers the service name counts within the same project.
+        let app = ContainerInfo { name: "other-app-1".into(), project: "other".into(), ..ContainerInfo::default() };
+        let inside = RedisUse { container: "other-app-1".into(), ..at("redis", 6379) };
+        assert_eq!(container_of(&inside, Some(&app), &all), Some(2));
     }
 
     #[test]

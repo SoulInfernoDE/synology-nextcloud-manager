@@ -76,7 +76,13 @@ x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
 
 - `GET /api/v1/redis` listet die Redis-Server des NAS mit `usable` und
   Hinweisen (Schlüssel der Sprachkataloge); DSMs eigene Server erscheinen,
-  sind aber nie nutzbar.
+  sind aber nie nutzbar. `used_by` nennt die Installationen, die einen
+  Server gerade nutzen, `project` das Compose-Projekt eines Containers.
+  `package_source` sagt, ob SynoCommunity als Paketquelle eingetragen ist
+  (`null`: DSM hat nicht geantwortet).
+- `POST /api/v1/package-sources/synocommunity` trägt SynoCommunity im
+  Paket-Zentrum als Paketquelle ein (mit Passwortbestätigung;
+  `{"added": false}`, wenn sie schon da war).
 - `PUT /api/v1/redis/password` mit `{"password": …}` speichert das Passwort
   eines externen Redis (mit Passwortbestätigung; wird nie zurückgegeben).
 - `POST /api/v1/instances/{id}/plan` mit `{"profile": …, "areas": ["php",

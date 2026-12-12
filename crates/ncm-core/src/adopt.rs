@@ -259,6 +259,31 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
     p
 }
 
+/// A Redis container of the user's own project is a Redis the user runs:
+/// the manager uses it as it is, with the password it has. From the socket
+/// path alone it looks like a container of the manager. A container with a
+/// project folder of its own is a target the user chose and stays.
+pub fn own_redis(p: &mut Profile, o: &Observed) -> bool {
+    let redis = o.system_config.get("redis");
+    let host = redis.and_then(|r| r.get("host")).and_then(|h| h.as_str()).unwrap_or_default();
+    if p.runtime.kind != RuntimeKind::Native
+        || p.cache.kind != CacheKind::RedisContainer
+        || !p.cache.project.is_empty()
+        || !host.starts_with('/')
+    {
+        return false;
+    }
+    p.cache.kind = CacheKind::RedisExternal;
+    p.cache.socket = true;
+    p.cache.external = ncm_api::RedisEndpoint {
+        host: String::new(),
+        port: 0,
+        socket: host.to_string(),
+        password: o.secrets.get("redis.password").copied().unwrap_or(false),
+    };
+    true
+}
+
 /// The installation's structure (paths, building blocks, address, names)
 /// with the values of a template: what "recommended" means for it.
 pub fn with_template(o: &Observed, kind: InstanceKind, facts: &SystemFacts, template: TemplateId) -> Profile {
@@ -349,5 +374,21 @@ mod tests {
         // The odd quota is kept as is: adopting changes nothing.
         assert_eq!(p.nextcloud.sharing.default_quota, "200,3 MB");
         assert_eq!(p.nextcloud.trusted_domains.len(), 2);
+
+        // The same socket, but the container belongs to a project of the user.
+        o.secrets.insert("redis.password".into(), true);
+        let mut own = p.clone();
+        assert!(own_redis(&mut own, &o));
+        assert_eq!(own.cache.kind, CacheKind::RedisExternal);
+        assert_eq!(own.cache.external.socket, "/volume1/docker/stack/sockets/redis/redis.sock");
+        assert!(own.cache.external.password);
+        // Same address, and the password is the user's, not the manager's.
+        let (before, after) = (crate::config::redis::target(&p).unwrap(), crate::config::redis::target(&own).unwrap());
+        assert_eq!(before.host, after.host);
+        assert_eq!(after.secret, Some(crate::config::secret::REDIS_EXTERNAL));
+        // A new container the user chose as target is left alone.
+        let mut chosen = p.clone();
+        chosen.cache.project = "/volume1/docker/nextcloud-redis".into();
+        assert!(!own_redis(&mut chosen, &o));
     }
 }

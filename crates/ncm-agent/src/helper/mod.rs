@@ -12,6 +12,7 @@ pub mod discover;
 pub mod exec;
 pub mod facts;
 pub mod fcgi;
+pub mod feeds;
 pub mod files;
 pub mod observe;
 pub mod ops;
@@ -330,7 +331,9 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::SetFavicon { instance } => result(ops::set_favicon(&instance)),
         Request::Diagnostics => result(ops::diagnostics(package)),
         Request::Retire => result(tasks::remove_helper_task().map(|()| json!({}))),
-        Request::RedisSources => result(redis::sources()),
+        Request::RedisSources { uses } => result(redis::sources(&uses)),
+        Request::TakeRedisPassword { instance } => result(redis::take_password(&instance)),
+        Request::AddSynoCommunity => result(feeds::add_synocommunity()),
         Request::RedisCheck { instance, host, port, secret, dbindex } => {
             result(redis::check(&instance, &host, port, secret.as_deref(), dbindex))
         }

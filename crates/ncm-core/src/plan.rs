@@ -37,6 +37,10 @@ pub struct Surroundings {
     /// The SynoCommunity Redis package is installed.
     #[serde(default)]
     pub redis_package: bool,
+    /// The installation's Redis runs in a container of the user's own
+    /// project, which the manager never changes.
+    #[serde(default)]
+    pub redis_foreign: bool,
 }
 
 /// One step of a plan.

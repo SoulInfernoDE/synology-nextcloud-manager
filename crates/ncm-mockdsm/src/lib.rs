@@ -49,6 +49,8 @@ pub struct Nas {
     pub files: BTreeMap<String, String>,
     pub secrets: BTreeMap<String, bool>,
     pub cron: Option<ncm_api::CronTaskInfo>,
+    /// SynoCommunity is one of Package Center's sources.
+    pub synocommunity: bool,
 }
 
 impl Nas {
@@ -109,6 +111,7 @@ impl Nas {
         o.sysctl.insert("vm.overcommit_memory".into(), "0".into());
         o.secrets.insert("dbpassword".into(), true);
         Self {
+            synocommunity: false,
             facts: SystemFacts {
                 dsm_version: "7.3.2-86009".into(),
                 model: "DS920+".into(),
@@ -264,8 +267,9 @@ impl Nas {
                 ok(json!({ "created": true }))
             }
             Request::Diagnostics => ok(json!({ "file": "diagnostic-report-1.tar.gz", "size": 10, "verified": true, "log": "" })),
-            Request::RedisSources => ok(json!({
+            Request::RedisSources { .. } => ok(json!({
                 "package_installed": true,
+                "package_source": self.synocommunity,
                 "candidates": [
                     { "kind": "dsm_internal", "name": "synocached", "host": "", "port": 0, "socket": "/run/synocached.sock", "usable": false,
                       "notes": ["redis-note-dsm-internal"], "version": null, "running": true, "password_set": false, "maxmemory": null, "policy": null },
@@ -274,6 +278,10 @@ impl Nas {
                       "version": "8.12.0", "running": true, "password_set": false, "maxmemory": 67108864, "policy": "noeviction" }
                 ]
             })),
+            Request::AddSynoCommunity => {
+                let added = !std::mem::replace(&mut self.synocommunity, true);
+                ok(json!({ "added": added }))
+            }
             Request::RedisCheck { .. } => ok(json!({ "pong": true })),
             _ => ok(json!({})),
         }

@@ -69,6 +69,12 @@ sind Standardwerte von DSM; `cloud.example.com` steht für Ihre Adresse.
 - DSM betreibt ein eigenes Redis für die Weboberfläche (`synocached`, Socket
   `/run/synocached.sock`); der Virtual Machine Manager bringt ein weiteres
   mit. Beide gehören DSM und dürfen nie Daten von Nextcloud aufnehmen.
+- Ein Socket-Pfad verrät nicht, wem das Redis gehört: Vergleichen Sie ihn
+  mit den Ordnern, die die Container einbinden. Das Container-Image von
+  Nextcloud schreibt den Host als `tcp://redis`.
+- `SYNO.Core.Package.Feed` (`list`, `add`, `delete`) erwartet `list` als
+  JSON in einer Zeichenkette. Dieselbe Adresse mit und ohne Schrägstrich am
+  Ende gilt dort als zwei Quellen; vergleichen Sie deshalb die Hostnamen.
 - Das SynoCommunity-Paket `redis` lauscht auf `127.0.0.1:6379` ohne Passwort
   und ohne Socket, mit höchstens 64 MB und der Richtlinie `noeviction`: Ist
   es voll, schlagen Schreibvorgänge von Nextcloud fehl. Seine Konfiguration

@@ -91,7 +91,19 @@ Die eigenen Redis-Server von DSM (`synocached` für die Weboberfläche und der
 des Virtual Machine Manager) werden an Prozess und Socket erkannt und nie
 angeboten; der Helfer lehnt ihre Sockets in jeder Anfrage ab.
 
+## Änderungen in 0.2.1
+
+| Anfrage an den Helfer | Was sie tut | Was verboten bleibt |
+|---|---|---|
+| `AddSynoCommunity` | trägt genau eine Paketquelle ein, deren Name und Adresse im Helfer feststehen; braucht die Passwortbestätigung und steht im Protokoll; installiert nichts | jede andere Quelle |
+| `TakeRedisPassword` | liest `redis.password` aus der `config.php` einer Installation und behält es als `redis_external_password`, nur wenn noch keines gespeichert ist; der Wert verlässt den Helfer nie | den Wert ausgeben oder protokollieren, ein gespeichertes Passwort ersetzen |
+| `RedisSources` | bekommt zusätzlich die Redis-Adressen aus der `config.php` und vergleicht sie mit Ordnern, Ports und Namen der Container | einen Container ändern, der nicht dem Manager gehört |
+
 ## Bekannte Grenzen
+
+- Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes
+  Passwort. Zwei Installationen mit zwei solchen Servern und verschiedenen
+  Passwörtern werden noch nicht unterstützt.
 
 - Bei der ersten Installation wird das Datenbankpasswort für einige Sekunden
   auf der Kommandozeile an `occ maintenance:install` übergeben.

@@ -124,6 +124,7 @@ never-checked = Noch nie geprüft
 ## Übersicht
 
 overview-title = Ihre { -nc }
+overview-searching = Installationen auf Ihrem NAS werden gesucht. Sie erscheinen hier, sobald sie gefunden sind.
 overview-empty-title = Noch keine { -nc } gefunden
 overview-empty-text = Der Manager sucht in Web Station, im Freigabeordner „web“ und im Container Manager. Sie können auch eine neue Installation einrichten.
 overview-install = { -nc } einrichten
@@ -416,6 +417,7 @@ error-not-admin = Nur Administratoren dürfen den Manager nutzen.
 error-agent-unreachable = Der Dienst des Managers läuft nicht. Starten Sie das Paket im Paket-Zentrum.
 error-method-not-allowed = Diese Aktion ist hier nicht möglich.
 error-network = Das NAS war nicht erreichbar.
+error-timeout = Das NAS braucht zu lange für eine Antwort. Bitte versuchen Sie es erneut.
 
 ## Prüfung von Werten
 
@@ -699,9 +701,16 @@ settings-redis-container = Redis-Container (empfohlen)
 settings-redis-container-text = Der Manager betreibt Redis im Container Manager. Es ist nur über einen Socket auf dem NAS erreichbar und hat ein eigenes Passwort.
 settings-redis-package = Redis-Paket von SynoCommunity
 settings-redis-package-text = Nutzt das Redis-Paket, das Sie von SynoCommunity installiert haben. Der Manager ergänzt dessen Einstellungen um einen Socket, ein Passwort und eine passende Speichergrenze.
-settings-redis-package-missing = Nicht installiert. Fügen Sie im Paket-Zentrum die Paketquelle von SynoCommunity hinzu und installieren Sie „redis“, um es zu nutzen.
-settings-redis-external = Anderer Redis-Server
-settings-redis-external-text = Ein Redis, das woanders läuft, zum Beispiel auf einem anderen Server. Sie geben Adresse und Passwort an.
+settings-redis-package-missing = Nicht installiert.
+settings-source-missing = SynoCommunity ist im Paket-Zentrum noch nicht als Paketquelle eingetragen. Das ist ein Gemeinschaftsprojekt, dessen Pakete nicht von Synology stammen. Das Hinzufügen der Quelle installiert noch nichts.
+settings-source-added = SynoCommunity ist bereits als Paketquelle eingetragen. Öffnen Sie das Paket-Zentrum, installieren Sie unter „Community“ das Paket „redis“ und prüfen Sie hier erneut.
+settings-source-unknown = { -dsm } hat nicht mitgeteilt, ob SynoCommunity als Paketquelle eingetragen ist. Sehen Sie im Paket-Zentrum unter Einstellungen > Paketquellen nach, installieren Sie „redis“ von SynoCommunity und prüfen Sie hier erneut.
+settings-source-add = SynoCommunity hinzufügen
+settings-source-recheck = Erneut prüfen
+error-package-source-failed = { -dsm } hat die Paketquelle nicht hinzugefügt. Sie können sie im Paket-Zentrum unter Einstellungen > Paketquellen selbst eintragen: https://packages.synocommunity.com/
+audit-package-source = Paketquelle hinzugefügt
+settings-redis-external = Eigenes Redis
+settings-redis-external-text = Ein Redis, das Sie selbst betreiben: ein eigener Container auf diesem NAS oder ein anderer Server. Der Manager nutzt es, wie es ist, und ändert seine Einstellungen nicht.
 settings-redis-project = Ordner für den Redis-Container
 settings-redis-project-hint = Die Datenbank dieser Installation gehört zu einem anderen Projekt, deshalb bekommt Redis ein eigenes Projekt in diesem Ordner.
 settings-redis-package-notes = Die eigenen Einstellungen des Pakets passen noch nicht zu { -nc }:
@@ -732,14 +741,18 @@ settings-redis-no-database = Redis kann die Daten von { -nc } nicht aufnehmen: D
 settings-redis-found = Redis-Server auf diesem NAS
 redis-kind-manager_container = Container des Managers
 redis-kind-container = Anderer Container
+redis-kind-own-container = Ihr Container
 redis-kind-package = SynoCommunity-Paket
 redis-kind-dsm_internal = Teil von { -dsm }
 redis-kind-virtual_machine_manager = Teil des Virtual Machine Manager
 redis-kind-other = Anderes Redis
 redis-note-dsm-internal = { -dsm } nutzt dieses Redis für die eigene Weboberfläche. { -dsm } leert und startet es nach Bedarf neu, und ein voller Cache dort stört { -dsm } selbst. Nie für { -nc } verwenden.
 redis-note-vmm = Der Virtual Machine Manager nutzt dieses Redis für eigene Daten. Nie für { -nc } verwenden.
-redis-note-other = Außerhalb von Manager und Container Manager gestartet. Nutzen Sie es als „Anderer Redis-Server“, wenn Sie wissen, was es ist.
-redis-note-foreign-container = Ein Container eines anderen Projekts. Nutzen Sie es bei Bedarf als „Anderer Redis-Server“ mit seiner Adresse.
+redis-note-other = Außerhalb des Managers und des Container Managers gestartet. Nutzen Sie es als „Eigenes Redis“, wenn Sie wissen, was es ist.
+redis-note-foreign-container = Ein Container eines anderen Projekts; keine Installation nutzt ihn. Sie können ihn mit seiner Adresse als „Eigenes Redis“ verwenden.
+redis-note-own-container = Ein Container aus Ihrem eigenen Projekt. Der Manager nutzt ihn, ändert aber weder den Container noch seine Einstellungen.
+redis-used-by = Genutzt von: { $names }
+settings-redis-own-container = In Benutzung: Container { $name } aus Ihrem Compose-Projekt { $project }.
 redis-note-no-password = Es hat kein Passwort: Jede App auf dem NAS könnte den Cache lesen und ändern.
 redis-note-noeviction = Ist der Speicher voll, nimmt es nichts mehr an, und { -nc } bricht dann mit Fehlern ab.
 redis-note-small = Die Speichergrenze ist sehr klein (das Paket nimmt höchstens 64 MB).

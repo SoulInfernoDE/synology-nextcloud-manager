@@ -4,10 +4,15 @@
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 /// Most output kept per stream.
 const CAP: usize = 256 * 1024;
+
+/// How long to wait for the rest of the output once the program has ended.
+/// A service it started may keep the output open for as long as it runs.
+const DRAIN: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Default)]
 pub struct Output {
@@ -83,6 +88,8 @@ impl<'a> Run<'a> {
             .env_clear()
             .env("PATH", "/usr/syno/sbin:/usr/syno/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
             .env("LANG", "C.UTF-8")
+            // A group of its own: the time limit ends its children too.
+            .process_group(0)
             .stdin(if self.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -106,16 +113,15 @@ impl<'a> Run<'a> {
                 let _ = input.write_all(&data);
             });
         }
-        let mut out = child.stdout.take();
-        let mut err = child.stderr.take();
-        let out_t = std::thread::spawn(move || read_capped(out.as_mut()));
-        let err_t = std::thread::spawn(move || read_capped(err.as_mut()));
+        let out = Reader::start(child.stdout.take());
+        let err = Reader::start(child.stderr.take());
         let start = Instant::now();
         let mut timed_out = false;
         let status = loop {
             match child.try_wait() {
                 Ok(Some(s)) => break s.code(),
                 Ok(None) if start.elapsed() > self.timeout => {
+                    let _ = rustix::process::kill_process_group(rustix::process::Pid::from_child(&child), rustix::process::Signal::KILL);
                     let _ = child.kill();
                     timed_out = true;
                     break child.wait().ok().and_then(|s| s.code());
@@ -124,25 +130,42 @@ impl<'a> Run<'a> {
                 Err(_) => break None,
             }
         };
-        Output { status, stdout: out_t.join().unwrap_or_default(), stderr: err_t.join().unwrap_or_default(), timed_out }
+        let until = Instant::now() + DRAIN;
+        Output { status, stdout: out.text(until), stderr: err.text(until), timed_out }
     }
 }
 
-fn read_capped(stream: Option<&mut impl Read>) -> String {
-    let Some(stream) = stream else { return String::new() };
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 8192];
-    loop {
-        match stream.read(&mut chunk) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                if buf.len() < CAP {
-                    buf.extend_from_slice(&chunk[..n.min(CAP - buf.len())]);
+/// Collects one output stream in the background.
+struct Reader {
+    buf: Arc<Mutex<Vec<u8>>>,
+    ended: mpsc::Receiver<()>,
+}
+
+impl Reader {
+    fn start(stream: Option<impl Read + Send + 'static>) -> Self {
+        let buf = Arc::new(Mutex::new(Vec::new()));
+        let (done, ended) = mpsc::channel();
+        if let Some(mut stream) = stream {
+            let buf = Arc::clone(&buf);
+            std::thread::spawn(move || {
+                let mut chunk = [0u8; 8192];
+                // Reads on after the cap, so the program never blocks.
+                while let Ok(n @ 1..) = stream.read(&mut chunk) {
+                    let mut b = buf.lock().unwrap_or_else(PoisonError::into_inner);
+                    let room = CAP.saturating_sub(b.len());
+                    b.extend_from_slice(&chunk[..n.min(room)]);
                 }
-            }
+                let _ = done.send(());
+            });
         }
+        Self { buf, ended }
     }
-    String::from_utf8_lossy(&buf).into_owned()
+
+    /// The output up to its end, or what arrived by `until`.
+    fn text(&self, until: Instant) -> String {
+        let _ = self.ended.recv_timeout(until.saturating_duration_since(Instant::now()));
+        String::from_utf8_lossy(&self.buf.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
+    }
 }
 
 /// The JSON object a Synology tool prints after its log lines.
@@ -169,6 +192,25 @@ mod tests {
         let out = Run::new("/bin/sleep", ["5"]).timeout(1).run();
         assert!(out.timed_out);
         assert!(!out.ok());
+    }
+
+    #[test]
+    fn time_limit_ends_children_too() {
+        // The shell's child keeps the output open after the shell is gone.
+        let start = Instant::now();
+        let out = Run::new("/bin/sh", ["-c", "echo started; sleep 20; echo late"]).timeout(1).run();
+        assert!(out.timed_out);
+        assert_eq!(out.stdout.trim(), "started");
+        assert!(start.elapsed() < Duration::from_secs(8), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn a_service_left_running_does_not_hold_the_answer() {
+        let start = Instant::now();
+        let out = Run::new("/bin/sh", ["-c", "sleep 20 & echo ok"]).timeout(15).run();
+        assert!(out.ok());
+        assert_eq!(out.stdout.trim(), "ok");
+        assert!(start.elapsed() < Duration::from_secs(8), "{:?}", start.elapsed());
     }
 
     #[test]

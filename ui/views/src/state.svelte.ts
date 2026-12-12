@@ -26,6 +26,18 @@ export type Theme = 'auto' | 'light' | 'dark';
 
 const KEY = Symbol('ncm-state');
 
+/** How long the first answers may take before the page offers a retry. */
+const LOAD_LIMIT = 30_000;
+
+/** Rejects with `timeout` when `work` takes too long. */
+function within<R>(work: Promise<R>, ms: number): Promise<R> {
+  let timer: ReturnType<typeof setTimeout>;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('timeout')), ms);
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
 export class ManagerState {
   api: Api;
   info = $state<T.Info | null>(null);
@@ -36,6 +48,9 @@ export class ManagerState {
   error = $state<string | null>(null);
   toast = $state<string | null>(null);
   loading = $state(true);
+  /** The running search for installations. */
+  discovery = $state<T.Job | null>(null);
+  discoveryError = $state<string | null>(null);
   theme = $state<Theme>((localStorage.getItem('ncm-theme') as Theme) ?? 'auto');
   /** Open step-up request: resolve(true) when confirmed. */
   stepUpRequest = $state<((ok: boolean) => void) | null>(null);
@@ -57,24 +72,50 @@ export class ManagerState {
 
   async load(languageHint?: string | null) {
     this.loading = true;
+    this.error = null;
     try {
-      this.info = await this.api.info();
+      this.info = await within(this.api.info(), LOAD_LIMIT);
       i18n.lang = pickLanguage(
         localStorage.getItem('ncm-lang'),
         languageHint,
         this.info.session.language,
         navigator.language,
       );
-      await this.refresh();
-      if (this.instances.length === 0 && this.info.helper.state === 'ready') {
-        const job = await this.api.discover();
-        await this.api.follow(job.id, () => {});
-        await this.refresh();
-      }
+      await within(this.refresh(), LOAD_LIMIT);
     } catch (e) {
       this.error = this.message(e);
     } finally {
       this.loading = false;
+    }
+    // The search checks every installation and can take minutes: it runs
+    // next to the page and never keeps it from showing.
+    if (!this.error && this.instances.length === 0 && this.info?.helper.state === 'ready')
+      void this.discover();
+  }
+
+  /** Searches for installations; they appear as soon as they are found. */
+  async discover() {
+    if (this.discovery) return;
+    this.discoveryError = null;
+    let finished = 0;
+    try {
+      const job = await this.api.discover();
+      this.discovery = job;
+      const end = await this.api.follow(job.id, (j) => {
+        this.discovery = j;
+        const done = j.steps.filter((x) => x.state === 'done' || x.state === 'failed').length;
+        if (done !== finished) {
+          finished = done;
+          this.refresh().catch(() => {});
+        }
+      });
+      if (end.state === 'failed')
+        this.discoveryError = end.error ? t(end.error.message, end.error.args) : t('error-generic');
+      await this.refresh();
+    } catch (e) {
+      this.discoveryError = this.message(e);
+    } finally {
+      this.discovery = null;
     }
   }
 

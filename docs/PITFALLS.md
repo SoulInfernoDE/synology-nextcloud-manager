@@ -61,6 +61,12 @@ paths are DSM defaults; `cloud.example.com` stands for your address.
 - DSM runs its own Redis for the web interface (`synocached`, socket
   `/run/synocached.sock`); Virtual Machine Manager brings another one. Both
   belong to DSM and must never hold Nextcloud's data.
+- A socket path does not tell whose Redis it is: compare it with the folders
+  the containers mount. Nextcloud's container image writes the host as
+  `tcp://redis`.
+- `SYNO.Core.Package.Feed` (`list`, `add`, `delete`) wants `list` as JSON
+  inside a string. It takes the same address with and without the final
+  slash for two sources, so compare host names.
 - The SynoCommunity package `redis` listens on `127.0.0.1:6379` without a
   password and without a socket, with at most 64 MB and the policy
   `noeviction`: when it is full, Nextcloud's writes fail. Its configuration

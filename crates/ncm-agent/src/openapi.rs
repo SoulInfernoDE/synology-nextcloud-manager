@@ -131,6 +131,7 @@ const ROUTES: &[Route] = &[
     ("post", "/api/v1/helper/restart", "Ask the running helper task to end (after saving a new script)", None, "object", false),
     ("get", "/api/v1/redis", "Redis servers on the NAS and which ones Nextcloud may use", None, "RedisSources", false),
     ("put", "/api/v1/redis/password", "Store the password of an external Redis", Some("RedisPassword"), "object", true),
+    ("post", "/api/v1/package-sources/synocommunity", "Add SynoCommunity to Package Center's package sources", None, "object", true),
     ("get", "/api/v1/diagnostics", "Diagnostic reports", None, "DiagnosticReport[]", false),
     ("post", "/api/v1/diagnostics", "Make an anonymized diagnostic report (job)", None, "Job", false),
     ("get", "/api/v1/diagnostics/{file}", "Download a report (application/gzip)", None, "binary", false),

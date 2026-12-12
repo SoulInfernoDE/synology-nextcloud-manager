@@ -91,7 +91,19 @@ DSM's own Redis servers (`synocached` for the web interface and the one of
 Virtual Machine Manager) are recognized by their process and socket and are
 never offered; the helper refuses their sockets in every request.
 
+## Changes in 0.2.1
+
+| Helper request | What it does | What stays refused |
+|---|---|---|
+| `AddSynoCommunity` | adds one package source whose name and address are fixed in the helper; needs the password confirmation and is in the audit log; installs nothing | every other source |
+| `TakeRedisPassword` | reads `redis.password` from an installation's `config.php` and keeps it as `redis_external_password`, only if none is stored; the value never leaves the helper | returning or logging the value, replacing a stored password |
+| `RedisSources` | also gets the Redis addresses from `config.php` and compares them with the folders, ports and names of the containers | changing a container that does not belong to the manager |
+
 ## Known limits
+
+- There is one stored password for a Redis of the user's own. Two
+  installations that use two such servers with different passwords are not
+  supported yet.
 
 - During the first installation the database password is passed to
   `occ maintenance:install` on the command line for a few seconds.

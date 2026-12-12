@@ -76,6 +76,7 @@ export class DemoTransport implements Transport {
   readonly kind = 'demo' as const;
   private findings = [...FINDINGS];
   private adoptedDocker = false;
+  private synocommunity = false;
   private jobs = new Map<string, { job: T.Job; started: number }>();
   private stepUpUntil = 0;
   private settings: T.Settings = {
@@ -205,7 +206,7 @@ export class DemoTransport implements Transport {
     return {
       version: '0.1.0',
       api_version: 1,
-      api_minor: 0,
+      api_minor: 1,
       helper: { state: 'ready', version: '0.1.0', last_seen: now() },
       session: {
         user: 'admin',
@@ -295,6 +296,34 @@ export class DemoTransport implements Transport {
       return ok(
         this.startJob('discover', ['step-facts', 'step-discover', 'step-check', 'step-check']),
       );
+    if (path === '/api/v1/redis')
+      return ok({
+        candidates: [
+          {
+            kind: 'container',
+            name: 'forge-redis',
+            host: '',
+            port: 0,
+            socket: '',
+            usable: false,
+            notes: ['redis-note-foreign-container'],
+            version: null,
+            running: true,
+            password_set: false,
+            maxmemory: null,
+            policy: null,
+            used_by: [],
+            project: 'forge',
+          },
+        ],
+        package_installed: false,
+        package_source: this.synocommunity,
+      } satisfies T.RedisSources);
+    if (path === '/api/v1/package-sources/synocommunity') {
+      const added = !this.synocommunity;
+      this.synocommunity = true;
+      return ok({ added });
+    }
     if (path === '/api/v1/templates')
       return ok(
         (['recommended', 'lean', 'many_users'] as T.TemplateId[]).map((t) => ({
