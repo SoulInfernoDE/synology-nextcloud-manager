@@ -4,6 +4,13 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## Unreleased
+
+- The desktop and Android apps and the Rust client use aws-lc-rs instead of
+  the deprecated ring provider for TLS. Servers that know it get a
+  post-quantum key exchange (X25519MLKEM768); DSM keeps using X25519. The
+  DSM package is not affected.
+
 ## 0.2.0
 
 - New settings page for every installation, adopted ones included: PHP

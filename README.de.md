@@ -136,7 +136,8 @@ Geplant: der Umzug einer Installation auf eine andere Datenbankart
 ## Bauen
 
 Voraussetzungen: Rust (siehe `rust-toolchain.toml`), Node.js (siehe `.nvmrc`)
-und `rust-lld` für die statischen musl-Builds.
+und `rust-lld` für die statischen musl-Builds. Der Client und die Apps brauchen
+zusätzlich einen C-Compiler (für aws-lc, die TLS-Bibliothek).
 
 ```bash
 npm ci

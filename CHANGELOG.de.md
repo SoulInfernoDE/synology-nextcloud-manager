@@ -4,6 +4,13 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## Unveröffentlicht
+
+- Die Apps für Desktop und Android und der Rust-Client nutzen für TLS
+  aws-lc-rs statt des veralteten ring-Anbieters. Server, die ihn kennen,
+  bekommen einen Post-Quanten-Schlüsselaustausch (X25519MLKEM768); DSM nutzt
+  weiter X25519. Das DSM-Paket ist nicht betroffen.
+
 ## 0.2.0
 
 - Neue Einstellungsseite für jede Installation, auch übernommene:

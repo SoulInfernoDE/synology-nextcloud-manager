@@ -124,7 +124,8 @@ Planned: moving an installation to another database type
 ## Building
 
 Requirements: Rust (see `rust-toolchain.toml`), Node.js (see `.nvmrc`) and
-`rust-lld` for the static musl builds.
+`rust-lld` for the static musl builds. The client and the apps also need a C
+compiler (aws-lc, the TLS library).
 
 ```bash
 npm ci

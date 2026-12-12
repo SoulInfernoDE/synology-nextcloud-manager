@@ -95,9 +95,9 @@ impl ServerCertVerifier for PinningVerifier {
 
 /// An HTTP client with the pinning verifier and a short time limit.
 pub(crate) fn http_client(pinned: Option<String>) -> Result<(reqwest::Client, VerdictSlot), Box<dyn std::error::Error>> {
-    // The ring provider builds everywhere without a C toolchain (Android, Windows).
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    // aws-lc-rs: rustls' own default, with post-quantum key exchange
+    // (X25519MLKEM768) preferred; DSM falls back to X25519.
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let system = Arc::new(rustls_platform_verifier::Verifier::new(provider.clone())?);
     let verdict: VerdictSlot = Arc::new(Mutex::new(None));
     let verifier = PinningVerifier { system, provider: provider.clone(), pinned, verdict: verdict.clone() };
@@ -121,5 +121,18 @@ mod tests {
         let f = super::fingerprint(b"certificate");
         assert_eq!(f.len(), 64);
         assert!(f.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+    }
+
+    #[test]
+    fn post_quantum_first_with_classic_fallback() {
+        let groups: Vec<_> = rustls::crypto::aws_lc_rs::default_provider().kx_groups.iter().map(|g| g.name()).collect();
+        assert_eq!(groups.first(), Some(&rustls::NamedGroup::X25519MLKEM768), "{groups:?}");
+        // DSM's nginx knows only classic groups.
+        assert!(groups.contains(&rustls::NamedGroup::X25519) && groups.contains(&rustls::NamedGroup::secp256r1));
+    }
+
+    #[test]
+    fn the_http_client_builds_with_the_pinning_verifier() {
+        super::http_client(Some("00".repeat(32))).unwrap();
     }
 }
