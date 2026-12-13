@@ -214,6 +214,19 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
             p.database.max_allowed_packet = crate::units::format_size(v);
         }
         p.database.binlog = var("log_bin").is_some_and(|v| v == "ON");
+        if let Some(days) = var("binlog_expire_logs_seconds")
+            .and_then(|v| v.parse::<u64>().ok())
+            .map(|s| s / 86400)
+            .or_else(|| var("expire_logs_days").and_then(|v| v.parse::<f64>().ok()).map(|d| d as u64))
+        {
+            p.database.binlog_expire_days = u32::try_from(days).unwrap_or(u32::MAX);
+        }
+        if let Some(v) = var("tmp_table_size").and_then(|v| v.parse::<u64>().ok()) {
+            p.database.tmp_table_size = crate::units::format_size(v);
+        }
+        if let Some(v) = var("innodb_log_file_size").and_then(|v| v.parse::<u64>().ok()) {
+            p.database.log_file_size = crate::units::format_size(v);
+        }
         p.database.slow_log = var("slow_query_log").is_some_and(|v| v == "ON");
         if let Some(v) = var("character_set_server") {
             p.database.character_set = v;

@@ -25,7 +25,9 @@ preview of every change, a backup before it and an undo button after it.
   - **with Web Station** (recommended): Apache or nginx with PHP-FPM, MariaDB
     and Redis in Container Manager, connected through local sockets only, or
   - **fully in Container Manager** with the official image.
-- **Adopt** an existing installation, as it is or with the recommended values.
+- **Adopt** an existing installation as it is, or **go through the
+  differences** from the recommendation one by one: "keep" is the default,
+  and only changes for stability and data safety are suggested.
 - **Overview with a traffic light** and finding cards in the groups
   Performance, Database, Security, Logs, After DSM updates and Expert.
 - **Fix** with a plan: you see a diff of every file and setting, the manager
@@ -36,10 +38,13 @@ preview of every change, a backup before it and an undo button after it.
   shows what is not applied yet, and checks compare with your target, so a
   choice of your own is a note, not a warning. PHP limits, time zone (DSM's
   zone group, Berlin and Amsterdam count as the same), phone region,
-  maintenance window, log, folders, trusted domains and background jobs.
+  maintenance window, log, folders, trusted domains, background jobs and
+  MariaDB (buffer pool, connections, isolation, logs; a database of your own
+  is never changed, the page gives the lines for its configuration).
 - **Redis as you like it:** file locking, shared cache, sign-in sessions and
   the local cache switch on their own, with the Redis database number of
-  your choice. Redis runs in a container of the manager, as the SynoCommunity
+  your choice and "noeviction" with room to spare, so no file lock is ever
+  thrown out. Redis runs in a container of the manager, as the SynoCommunity
   package (the manager adds a socket, a password and a fitting memory limit)
   or as your own Redis: a container from your own Compose project or another
   server, which the manager never changes. DSM's own Redis servers are recognized and never

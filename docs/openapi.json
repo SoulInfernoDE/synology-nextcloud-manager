@@ -182,12 +182,12 @@
             "type": "boolean"
           },
           "maxmemory": {
-            "default": "512mb",
+            "default": "1gb",
             "description": "Memory for the cache, e.g. `512mb`; `0` = no limit.",
             "type": "string"
           },
           "maxmemory_policy": {
-            "default": "volatile-lru",
+            "default": "noeviction",
             "description": "What Redis does when the memory is full.",
             "type": "string"
           },
@@ -830,6 +830,15 @@
           "trusted_sha256"
         ],
         "type": "object"
+      },
+      "Importance": {
+        "description": "How much a setting that differs from the recommendation matters.",
+        "enum": [
+          "advised",
+          "useful",
+          "optional"
+        ],
+        "type": "string"
       },
       "Info": {
         "description": "Answer of `GET /api/v1/info`.",
@@ -2071,8 +2080,8 @@
               "kind": "redis_container",
               "local_in_redis": false,
               "locking": true,
-              "maxmemory": "512mb",
-              "maxmemory_policy": "volatile-lru",
+              "maxmemory": "1gb",
+              "maxmemory_policy": "noeviction",
               "project": "",
               "session_db": 10,
               "socket": true,
@@ -2666,6 +2675,14 @@
               "null"
             ]
           },
+          "current_higher": {
+            "description": "The current value is larger than the recommendation (more memory,\nmore connections): nothing to do while the NAS has the room.",
+            "type": "boolean"
+          },
+          "importance": {
+            "$ref": "#/components/schemas/Importance",
+            "description": "How much a difference from the recommendation matters."
+          },
           "key": {
             "description": "Path in the profile, e.g. `php.memory_limit`.",
             "type": "string"
@@ -2731,13 +2748,22 @@
           "php",
           "nextcloud",
           "background_jobs",
-          "redis"
+          "redis",
+          "database"
         ],
         "type": "string"
       },
       "SettingsReport": {
         "description": "Targets, current values and recommendations (`GET …/settings`).",
         "properties": {
+          "database_managed": {
+            "description": "The manager may write the database's settings (its own container or\nSynology's MariaDB 10 package).",
+            "type": "boolean"
+          },
+          "database_snippet": {
+            "description": "The target's MariaDB settings as `[mysqld]` lines, for a database the\nuser runs: to put into its own configuration.",
+            "type": "string"
+          },
           "not_applied": {
             "description": "Settings whose target is not applied yet.",
             "format": "int32",

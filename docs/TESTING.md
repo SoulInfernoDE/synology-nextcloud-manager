@@ -92,4 +92,11 @@ PHP 8.4 and Container Manager. Scenarios:
     in no answer. SynoCommunity is removed from the package sources,
     noticed, added once and not twice.
 
+14. **Review, database and Redis memory:** a found installation is gone
+    through with "keep" as default and only advised changes selected; a
+    larger PHP memory than recommended is "nothing to do". The database part
+    applies to the manager's container (config, restart) and offers only the
+    lines for a database of another project (no step, not counted as not
+    applied). Redis reports 80 %/95 % and an evicting policy.
+
 Test addresses use `example.test`; no real system is involved.

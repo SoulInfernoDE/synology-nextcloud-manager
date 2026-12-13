@@ -373,18 +373,44 @@ fn performance(c: &mut Ctx<'_>) {
             );
         }
     }
-    if let Some(r) = &c.o.redis
-        && (r.maxmemory == Some(0) || r.policy.as_deref() == Some("noeviction"))
-    {
-        c.add(
+    if let Some(r) = &c.o.redis {
+        redis_memory(c, r);
+    }
+}
+
+/// Redis keeps file locks and sessions besides the cache. With
+/// `noeviction` a full Redis refuses new keys instead of dropping a lock:
+/// it needs room, and a warning before it is full.
+fn redis_memory(c: &mut Ctx<'_>, r: &ncm_api::RedisInfo) {
+    let g = Group::Performance;
+    let pct = |u: u64, m: u64| u * 100 / m.max(1);
+    match (r.used_memory, r.maxmemory) {
+        (_, Some(0)) => c.add("perf.redis_unlimited", g, Severity::Info, Some("0".into()), Some(c.p.cache.maxmemory.clone()), None, &[]),
+        (Some(u), Some(m)) if pct(u, m) >= 80 => c.add(
             "perf.redis_memory",
             g,
-            Severity::Info,
-            r.policy.clone(),
-            Some(c.p.cache.maxmemory_policy.clone()),
+            if pct(u, m) >= 95 { Severity::Critical } else { Severity::Warning },
+            Some(format!("{} %", pct(u, m))),
+            Some(c.p.cache.maxmemory.clone()),
             Some(Fix::RedisConfig),
-            &[],
-        );
+            &[("percent", pct(u, m).to_string())],
+        ),
+        (Some(_), Some(_)) => c.ok("perf.redis_memory", g),
+        _ => {}
+    }
+    let keeps_state = c.p.cache.locking || crate::config::redis::sessions(c.p);
+    match r.policy.as_deref() {
+        Some("noeviction") | None => {}
+        Some(p) if keeps_state => c.add(
+            "perf.redis_eviction",
+            g,
+            Severity::Warning,
+            Some(p.to_string()),
+            Some("noeviction".into()),
+            Some(Fix::RedisConfig),
+            &[("policy", p.to_string())],
+        ),
+        Some(_) => {}
     }
 }
 
@@ -935,6 +961,31 @@ mod tests {
         let r = check(&o, &p, &facts());
         assert!(ids(&r, Severity::Critical).is_empty(), "{:?}", ids(&r, Severity::Critical));
         assert!(ids(&r, Severity::Warning).is_empty(), "{:?}", ids(&r, Severity::Warning));
+    }
+
+    #[test]
+    fn redis_warns_before_it_is_full_and_against_eviction() {
+        let p = Profile::default();
+        let mut o = fresh();
+        let mb = |n: u64| n << 20;
+        let at = |used: u64, policy: &str| ncm_api::RedisInfo {
+            used_memory: Some(used),
+            maxmemory: Some(mb(100)),
+            policy: Some(policy.into()),
+            ..ncm_api::RedisInfo::default()
+        };
+        o.redis = Some(at(mb(50), "noeviction"));
+        let r = check(&o, &p, &facts());
+        assert!(ids(&r, Severity::Ok).contains(&"perf.redis_memory".to_string()));
+        assert!(!r.iter().any(|x| x.finding.id == "perf.redis_eviction"));
+        o.redis = Some(at(mb(85), "noeviction"));
+        assert!(ids(&check(&o, &p, &facts()), Severity::Warning).contains(&"perf.redis_memory".to_string()));
+        o.redis = Some(at(mb(97), "noeviction"));
+        assert!(ids(&check(&o, &p, &facts()), Severity::Critical).contains(&"perf.redis_memory".to_string()));
+        // An evicting policy may drop file locks.
+        o.redis = Some(at(mb(10), "volatile-lru"));
+        assert!(ids(&check(&o, &p, &facts()), Severity::Warning).contains(&"perf.redis_eviction".to_string()));
+        assert_eq!(p.cache.maxmemory_policy, "noeviction");
     }
 
     #[test]

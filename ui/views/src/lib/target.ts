@@ -1,0 +1,81 @@
+// Helpers for the target state: values by their path in the profile, the
+// recommendation of one setting, and the label of each setting.
+
+import type { Profile } from '../api/types';
+import { t } from '../i18n.svelte';
+
+export const clone = (p: Profile | null | undefined): Profile =>
+  JSON.parse(JSON.stringify(p ?? {}));
+
+/** The value at a path such as `php.memory_limit`. */
+export const at = (obj: any, path: string): any =>
+  path.split('.').reduce<any>((n, k) => n?.[k], obj);
+
+export function put(obj: any, path: string, value: unknown) {
+  const parts = path.split('.');
+  let node = obj;
+  for (const k of parts.slice(0, -1)) node = node[k];
+  node[parts[parts.length - 1]] = JSON.parse(JSON.stringify(value ?? null));
+}
+
+/** Takes the recommendation of one setting into the target `p`. */
+export function useRecommendation(p: Profile, rec: Profile, key: string) {
+  if (key === 'cache.kind') {
+    for (const k of ['cache.kind', 'cache.project', 'cache.external']) put(p, k, at(rec, k));
+    if (p.cache.kind !== 'apcu_only' && !p.php.extensions.includes('redis'))
+      p.php.extensions = [...p.php.extensions, 'redis'];
+  } else {
+    put(p, key, at(rec, key));
+  }
+}
+
+/** A stored value as people read it. */
+export function shown(v: string | null | undefined): string {
+  if (v === null || v === undefined) return t('unknown');
+  if (v === 'true') return t('yes');
+  if (v === 'false') return t('no');
+  if (v === 'none') return t('settings-redis-none');
+  if (v === '') return t('settings-empty');
+  return v.replace(/\n/g, ', ');
+}
+
+const LABELS: Record<string, string> = {
+  'php.memory_limit': 'settings-php-memory',
+  'php.upload_max_filesize': 'settings-php-upload',
+  'php.post_max_size': 'settings-php-post',
+  'php.max_execution_time': 'settings-php-time',
+  'php.opcache_memory_mb': 'settings-php-opcache',
+  'php.opcache_interned_strings_mb': 'settings-php-interned',
+  'php.timezone': 'settings-php-timezone',
+  'php.cli_memory_limit': 'settings-php-cli-memory',
+  'nextcloud.default_phone_region': 'settings-nc-region',
+  'nextcloud.maintenance_window_start': 'settings-nc-window',
+  'nextcloud.loglevel': 'settings-nc-loglevel',
+  'nextcloud.log_rotate_size': 'settings-nc-rotate',
+  'nextcloud.log_timezone': 'settings-nc-log-timezone',
+  'paths.temp': 'settings-nc-temp',
+  'nextcloud.cache_path': 'settings-nc-cache-path',
+  'nextcloud.overwrite_cli_url': 'settings-nc-url',
+  'nextcloud.trusted_domains': 'settings-nc-domains',
+  'nextcloud.background_mode': 'settings-jobs-title',
+  'cron.interval_minutes': 'settings-jobs-interval',
+  'cache.kind': 'settings-redis-source',
+  'cache.locking': 'settings-redis-locking',
+  'cache.distributed': 'settings-redis-distributed',
+  'cache.local_in_redis': 'settings-redis-local',
+  'php.sessions_in_redis': 'settings-redis-sessions',
+  'cache.maxmemory': 'settings-redis-maxmemory',
+  'cache.maxmemory_policy': 'settings-redis-policy',
+  'cache.dbindex': 'settings-redis-dbindex',
+  'database.buffer_pool_size': 'settings-db-buffer-pool',
+  'database.max_connections': 'settings-db-connections',
+  'database.max_allowed_packet': 'settings-db-packet',
+  'database.transaction_isolation': 'settings-db-isolation',
+  'database.tmp_table_size': 'settings-db-tmp-table',
+  'database.binlog': 'settings-db-binlog',
+  'database.binlog_expire_days': 'settings-db-binlog-days',
+  'database.slow_log': 'settings-db-slow-log',
+};
+
+/** The name of a setting as the settings page shows it. */
+export const label = (key: string): string => (LABELS[key] ? t(LABELS[key]) : key);

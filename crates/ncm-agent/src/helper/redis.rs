@@ -80,9 +80,6 @@ pub fn package_notes(c: &ConfValues) -> Vec<String> {
     if !c.password {
         notes.push("redis-note-no-password".into());
     }
-    if c.policy.as_deref().unwrap_or("noeviction") == "noeviction" {
-        notes.push("redis-note-noeviction".into());
-    }
     if c.maxmemory.is_some_and(|m| m > 0 && m < 128 << 20) {
         notes.push("redis-note-small".into());
     }
@@ -403,7 +400,7 @@ mod tests {
     fn package_defaults_get_notes() {
         let c = parse_conf("bind 127.0.0.1 -::1\nport 6379\nmaxmemory 64mb\n# requirepass foobared\n");
         let notes = package_notes(&c);
-        for n in ["redis-note-no-password", "redis-note-noeviction", "redis-note-small", "redis-note-no-socket"] {
+        for n in ["redis-note-no-password", "redis-note-small", "redis-note-no-socket"] {
             assert!(notes.contains(&n.to_string()), "{n}");
         }
         // The manager's block at the end wins.

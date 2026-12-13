@@ -27,8 +27,10 @@ einer Schaltfläche zum Rückgängigmachen danach.
     MariaDB und Redis in Container Manager, nur über lokale Sockets verbunden,
     oder
   - **ganz in Container Manager** mit dem offiziellen Image.
-- **Übernimmt** eine bestehende Installation, so wie sie ist oder mit den
-  empfohlenen Werten.
+- **Übernimmt** eine bestehende Installation, so wie sie ist, oder **geht
+  die Abweichungen** von der Empfehlung einzeln durch: Voreingestellt ist
+  „So lassen“, vorgeschlagen werden nur Änderungen für Stabilität und
+  Datensicherheit.
 - **Übersicht mit Ampel** und Befundkarten in den Gruppen Leistung, Datenbank,
   Sicherheit, Protokolle, Nach DSM-Updates und Experte.
 - **Behebt** Befunde mit einem Plan: Sie sehen für jede Datei und jede Einstellung
@@ -41,10 +43,13 @@ einer Schaltfläche zum Rückgängigmachen danach.
   vergleichen mit Ihrem Soll, sodass eine eigene Wahl ein Hinweis statt
   einer Warnung ist. PHP-Grenzen, Zeitzone (Zonengruppe von DSM, Berlin und
   Amsterdam gelten als gleich), Telefonregion, Wartungsfenster, Protokoll,
-  Ordner, vertrauenswürdige Domains und Hintergrundjobs.
+  Ordner, vertrauenswürdige Domains, Hintergrundjobs und MariaDB (Puffer,
+  Verbindungen, Isolation, Protokolle; eine eigene Datenbank ändert der
+  Manager nie, die Seite liefert die Zeilen für ihre Konfiguration).
 - **Redis nach Wunsch:** Dateisperren, gemeinsamer Cache, Anmeldesitzungen
   und der lokale Cache lassen sich einzeln schalten, mit der
-  Redis-Datenbanknummer Ihrer Wahl. Redis läuft in einem Container des
+  Redis-Datenbanknummer Ihrer Wahl und „noeviction“ mit Reserve, damit nie
+  eine Dateisperre verworfen wird. Redis läuft in einem Container des
   Managers, als SynoCommunity-Paket (der Manager ergänzt Socket, Passwort und
   eine passende Speichergrenze) oder als eigenes Redis: ein Container aus
   Ihrem Compose-Projekt oder ein anderer Server, den der Manager nie ändert.

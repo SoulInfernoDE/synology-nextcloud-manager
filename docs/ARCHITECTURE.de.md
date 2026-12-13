@@ -104,7 +104,18 @@ alle drei sowie, ob das Soll angewendet ist, ob es die eigene Wahl des
 Nutzers ist und ob sich die Empfehlung seit dem Speichern geändert hat.
 
 - Die Übernahme einer Installation legt ihr erstes Soll an: „so wie sie
-  ist“ (Soll = aktuelle Werte) oder „mit Empfehlungen“.
+  ist“ (Soll = aktuelle Werte) oder „Abweichungen durchgehen“: Die
+  Installation wird so übernommen, wie sie ist, dann wird jede Einstellung,
+  die von der Empfehlung abweicht, mit ihrer Bedeutung angeboten (`advised`
+  für Stabilität und Datensicherheit, `useful` für Geschwindigkeit und Platz,
+  `optional` für Geschmack). Voreingestellt ist „So lassen“, nur `advised`
+  ist vorausgewählt, und ein aktueller Wert über der Empfehlung zählt als
+  `optional` (`current_higher`).
+- Eine Datenbank, die der Nutzer selbst betreibt (ein MariaDB-Container
+  eines anderen Projekts), hat Soll und Prüfungen wie jede andere
+  Einstellung, aber Pläne ändern sie nie; der Einstellungsbericht enthält
+  `database_managed` und das Soll als `[mysqld]`-Zeilen für die eigene
+  Konfiguration, und solche Sollwerte zählen nicht als „nicht angewendet“.
 - Speichern des Solls ändert nichts am NAS; Einstellungen, deren Soll nicht
   angewendet ist, zählt die Übersicht, und sie werden über den üblichen Plan
   angewendet.
@@ -126,7 +137,7 @@ Nutzers ist und ob sich die Empfehlung seit dem Speichern geändert hat.
 
 Die Einstellungsseite bearbeitet eine Kopie des Profils der Installation und
 schickt sie mit den geänderten Bereichen (`php`, `nextcloud`,
-`background_jobs`, `redis`). Der Plan für diese Bereiche ändert nur, was die
+`background_jobs`, `redis`, `database`). Der Plan für diese Bereiche ändert nur, was die
 Seite zeigt: die PHP-Werte im aktuellen Web-Station-Profil (Erweiterungen,
 `open_basedir` und Worker bleiben), die gezeigten Nextcloud-Schlüssel, die
 Art der Hintergrundjobs mit ihrer DSM-Aufgabe sowie Quelle und Aufgaben von

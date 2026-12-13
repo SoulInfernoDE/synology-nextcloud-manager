@@ -103,4 +103,13 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Antwort. SynoCommunity wird aus den Paketquellen entfernt, das wird
     bemerkt, und sie wird einmal und nicht doppelt hinzugefügt.
 
+14. **Durchgang, Datenbank und Redis-Speicher:** Eine gefundene Installation
+    wird mit „So lassen“ als Voreinstellung durchgegangen, nur empfohlene
+    Änderungen sind ausgewählt; mehr PHP-Speicher als empfohlen ist „kein
+    Handlungsbedarf“. Der Datenbankbereich wird auf den Container des
+    Managers angewendet (Konfiguration, Neustart) und bietet für die
+    Datenbank eines anderen Projekts nur die Zeilen an (kein Schritt, zählt
+    nicht als nicht angewendet). Redis meldet 80 %/95 % und eine
+    verdrängende Richtlinie.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

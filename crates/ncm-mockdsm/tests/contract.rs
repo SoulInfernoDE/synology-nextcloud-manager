@@ -294,7 +294,7 @@ async fn settings_page_switches_redis_and_undoes_it() {
     p["cache"]["kind"] = json!("redis_package");
     p["cache"]["distributed"] = json!(true);
     p["cache"]["locking"] = json!(true);
-    p["cache"]["maxmemory_policy"] = json!("volatile-lru");
+    p["cache"]["maxmemory_policy"] = json!("noeviction");
     p["php"]["sessions_in_redis"] = json!(true);
     p["php"]["extensions"].as_array_mut().unwrap().push(json!("redis"));
     let v = c.call("POST", "/api/v1/validate", Some(p.clone())).await.unwrap();

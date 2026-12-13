@@ -60,7 +60,7 @@ pub fn build(id: TemplateId, facts: &SystemFacts) -> Profile {
             p.database.log_buffer_size = "16M".into();
             p.database.max_connections = 100;
             p.database.tmp_table_size = "32M".into();
-            p.cache.maxmemory = if ram < 2 * GB { "64mb".into() } else { "128mb".into() };
+            p.cache.maxmemory = if ram < 2 * GB { "128mb".into() } else { "256mb".into() };
         }
         TemplateId::ManyUsers => {
             p.php.memory_limit = "2G".into();
@@ -73,13 +73,13 @@ pub fn build(id: TemplateId, facts: &SystemFacts) -> Profile {
             p.php.fpm = fpm(ram, 45, 80, 16, 200);
             p.database.buffer_pool_size = format_size(buffer_pool(ram, 8).min(4 * GB));
             p.database.max_connections = 500;
-            p.cache.maxmemory = "1gb".into();
+            p.cache.maxmemory = "2gb".into();
             p.cache.tcp_backlog = 65535;
         }
         TemplateId::Recommended | TemplateId::Custom => {
             p.php.fpm = fpm(ram, 40, 80, 8, 120);
             p.database.buffer_pool_size = format_size(buffer_pool(ram, 16).clamp(256 * MB, 2 * GB));
-            p.cache.maxmemory = if ram < 8 * GB { "256mb".into() } else { "512mb".into() };
+            p.cache.maxmemory = if ram < 8 * GB { "512mb".into() } else { "1gb".into() };
             if ram >= 8 * GB {
                 p.cache.tcp_backlog = 65535;
             }
@@ -152,7 +152,7 @@ mod tests {
         let p = build(TemplateId::Lean, &facts(1024));
         assert!(p.php.fpm.max_children <= 20);
         assert!(p.php.fpm.max_children >= 4);
-        assert_eq!(p.cache.maxmemory, "64mb");
+        assert_eq!(p.cache.maxmemory, "128mb");
         assert_eq!(suggested(&facts(2048)), TemplateId::Lean);
         assert_eq!(suggested(&facts(8192)), TemplateId::Recommended);
     }

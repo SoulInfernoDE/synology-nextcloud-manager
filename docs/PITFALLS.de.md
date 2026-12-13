@@ -75,6 +75,10 @@ sind Standardwerte von DSM; `cloud.example.com` steht für Ihre Adresse.
 - `SYNO.Core.Package.Feed` (`list`, `add`, `delete`) erwartet `list` als
   JSON in einer Zeichenkette. Dieselbe Adresse mit und ohne Schrägstrich am
   Ende gilt dort als zwei Quellen; vergleichen Sie deshalb die Hostnamen.
+- Nextcloud gibt Dateisperren und Sitzungen wie Cache-Einträgen eine
+  Ablaufzeit. Mit `volatile-*` oder `allkeys-*` kann ein volles Redis eine
+  Sperre verwerfen; `noeviction` lehnt stattdessen Schreibvorgänge ab. Geben
+  Sie Redis Reserve und behalten Sie es im Blick.
 - Das SynoCommunity-Paket `redis` lauscht auf `127.0.0.1:6379` ohne Passwort
   und ohne Socket, mit höchstens 64 MB und der Richtlinie `noeviction`: Ist
   es voll, schlagen Schreibvorgänge von Nextcloud fehl. Seine Konfiguration

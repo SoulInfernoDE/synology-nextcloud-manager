@@ -133,7 +133,9 @@ export interface Observed {
 // The profile is edited as a whole; its shape is defined by the agent.
 export type Profile = Record<string, any>;
 
-export type SettingsArea = 'php' | 'nextcloud' | 'background_jobs' | 'redis';
+export type SettingsArea = 'php' | 'nextcloud' | 'background_jobs' | 'redis' | 'database';
+
+export type Importance = 'advised' | 'useful' | 'optional';
 
 export interface SettingState {
   key: string;
@@ -144,12 +146,20 @@ export interface SettingState {
   applied: boolean;
   own_choice: boolean;
   recommendation_changed: boolean;
+  /** How much a difference from the recommendation matters. */
+  importance: Importance;
+  /** The current value is larger than the recommendation. */
+  current_higher: boolean;
 }
 
 export interface SettingsReport {
   settings: SettingState[];
   not_applied: number;
   recommended: Profile;
+  /** The manager may write the database's settings. */
+  database_managed: boolean;
+  /** The target as `[mysqld]` lines for a database the user runs. */
+  database_snippet: string;
 }
 
 export type RedisCandidateKind =

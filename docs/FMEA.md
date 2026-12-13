@@ -35,6 +35,7 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | F11 | A Redis switch stops halfway | Nextcloud cannot reach its cache, pages fail | New Redis not ready, PHP without the redis extension | The new Redis is started and checked before config.php changes; the PHP profile gets the extension; maintenance mode during the switch; the job resumes from the failed step; undo | 8 | 2 | 2 | 32 |
 | F12 | The SynoCommunity package gets a password | Other apps using that Redis lose access | Manager's block in the package's config | The settings page says so before the change; undo removes the block and restarts the package | 5 | 2 | 3 | 30 |
 | F13 | DSM's own Redis used for Nextcloud | DSM's web interface slows down or loses its cache | User picks the wrong server | `synocached` and Virtual Machine Manager's Redis are recognized and never offered; the helper refuses their sockets | 7 | 1 | 1 | 7 |
+| F15 | Redis full or evicting | With an evicting policy a file lock can be thrown out and two writes collide; with "noeviction" writes fail when full | Locks and sessions carry an expiry time like the cache | "noeviction" by default, memory sized by RAM, warning at 80 %, problem at 95 %, evicting policies reported while locks or sessions are in Redis | 7 | 2 | 2 | 28 |
 | F8 | Recommendations too large for the NAS | Memory pressure, swapping | Template ignores RAM | Templates are sized by installed RAM; validation caps workers and caches | 6 | 3 | 3 | 54 |
 
 ## Updates and drift

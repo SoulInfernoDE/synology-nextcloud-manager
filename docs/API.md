@@ -82,8 +82,13 @@ Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password
 - `PUT /api/v1/redis/password` with `{"password": …}` stores the password
   of an external Redis (step-up; never returned).
 - `POST /api/v1/instances/{id}/plan` with `{"profile": …, "areas": ["php",
-  "nextcloud", "background_jobs", "redis"]}` plans only those areas; the
-  profile is stored when the plan is applied and restored by undo.
+  "nextcloud", "background_jobs", "redis", "database"]}` plans only those
+  areas; the profile is stored when the plan is applied and restored by
+  undo.
+- `GET /api/v1/instances/{id}/settings` gives every setting with `current`,
+  `target`, `recommended`, `importance` (`advised`, `useful`, `optional`)
+  and `current_higher`, plus `database_managed` and `database_snippet`
+  (the target as `[mysqld]` lines for a database of the user's own).
 
 ## Rust client
 

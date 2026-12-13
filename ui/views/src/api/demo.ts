@@ -196,7 +196,7 @@ export class DemoTransport implements Transport {
         kind: 'redis_container',
         image: 'redis:8',
         maxmemory: '512mb',
-        maxmemory_policy: 'volatile-lru',
+        maxmemory_policy: 'noeviction',
       },
       nextcloud: { default_phone_region: 'DE', loglevel: 2, maintenance_window_start: 1 },
     };
@@ -428,6 +428,52 @@ export class DemoTransport implements Transport {
       }
       if (action === 'profile')
         return ok(method === 'PUT' ? { ok: true, issues: [] } : this.profile());
+      if (action === 'settings') {
+        const st = (
+          key: string,
+          area: T.SettingsArea,
+          current: string,
+          recommended: string,
+          importance: T.Importance,
+          current_higher = false,
+        ): T.SettingState => ({
+          key,
+          area,
+          current,
+          target: current,
+          recommended,
+          applied: true,
+          own_choice: current !== recommended,
+          recommendation_changed: false,
+          importance,
+          current_higher,
+        });
+        const settings = [
+          st('php.memory_limit', 'php', '20G', '1G', 'optional', true),
+          st('php.opcache_memory_mb', 'php', '128', '256', 'useful'),
+          st('nextcloud.loglevel', 'nextcloud', '0', '2', 'optional'),
+          st('nextcloud.background_mode', 'background_jobs', 'cron', 'cron', 'advised'),
+          st('cache.locking', 'redis', 'true', 'true', 'advised'),
+          st('cache.maxmemory_policy', 'redis', 'volatile-lru', 'noeviction', 'advised'),
+          st(
+            'database.transaction_isolation',
+            'database',
+            'REPEATABLE-READ',
+            'READ-COMMITTED',
+            'advised',
+          ),
+          st('database.buffer_pool_size', 'database', '128M', '1G', 'useful'),
+          st('database.slow_log', 'database', 'true', 'false', 'optional'),
+        ];
+        return ok({
+          settings,
+          not_applied: 0,
+          recommended: this.profile(),
+          database_managed: false,
+          database_snippet:
+            '[mysqld]\ntransaction_isolation = READ-COMMITTED\ninnodb_buffer_pool_size = 1G\nmax_connections = 200\n',
+        } satisfies T.SettingsReport);
+      }
       if (action === 'plan') {
         const wanted = (body as { findings?: string[] })?.findings ?? [];
         const all = wanted.length === 0;

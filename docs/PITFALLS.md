@@ -67,6 +67,9 @@ paths are DSM defaults; `cloud.example.com` stands for your address.
 - `SYNO.Core.Package.Feed` (`list`, `add`, `delete`) wants `list` as JSON
   inside a string. It takes the same address with and without the final
   slash for two sources, so compare host names.
+- Nextcloud gives file locks and sessions an expiry time like cache
+  entries. With `volatile-*` or `allkeys-*` a full Redis may throw out a
+  lock; `noeviction` refuses writes instead. Give Redis room and watch it.
 - The SynoCommunity package `redis` listens on `127.0.0.1:6379` without a
   password and without a socket, with at most 64 MB and the policy
   `noeviction`: when it is full, Nextcloud's writes fail. Its configuration

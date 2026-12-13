@@ -50,6 +50,14 @@ pub fn server_cnf(p: &Profile, socket_path: Option<&str>) -> String {
     out
 }
 
+/// The `[mysqld]` lines of the target for a database the user runs: the
+/// values only, without socket and time zone, which depend on the setup.
+pub fn user_snippet(p: &Profile) -> String {
+    let cnf = server_cnf(p, None);
+    let mysqld = cnf.split("\n[client]").next().unwrap_or_default();
+    mysqld.lines().filter(|l| !l.starts_with('#') && !l.starts_with("default_time_zone")).map(|l| format!("{l}\n")).collect()
+}
+
 /// Variables `SHOW GLOBAL VARIABLES` reports and the profile sets, with the
 /// wanted value in the server's own spelling.
 pub fn wanted_variables(p: &Profile) -> Vec<(&'static str, String)> {

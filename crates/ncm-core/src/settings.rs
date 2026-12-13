@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use ncm_api::{Observed, Profile, RuntimeKind, SettingState, SettingsArea, SystemFacts};
+use ncm_api::{DatabaseKind, Importance, Observed, Profile, RuntimeKind, SettingState, SettingsArea, SystemFacts};
 
 use crate::config::{nextcloud, redis};
 use crate::units::parse_size;
@@ -285,6 +285,22 @@ const DEFS: &[Def] = &[
         current: |o, _| Some(fpm(o, "session.save_handler").is_some_and(|h| h == "redis").to_string()),
     },
     Def {
+        key: "cache.maxmemory",
+        area: SettingsArea::Redis,
+        native_only: false,
+        cmp: Cmp::Size,
+        target: |p, _| (redis::in_use(p) && redis::manager_sets_memory(p)).then(|| p.cache.maxmemory.clone()),
+        current: |o, _| o.redis.as_ref().and_then(|r| r.maxmemory).map(|m| if m == 0 { "0".into() } else { format!("{}mb", m >> 20) }),
+    },
+    Def {
+        key: "cache.maxmemory_policy",
+        area: SettingsArea::Redis,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| (redis::in_use(p) && redis::manager_sets_memory(p)).then(|| p.cache.maxmemory_policy.clone()),
+        current: |o, _| o.redis.as_ref().and_then(|r| r.policy.clone()),
+    },
+    Def {
         key: "cache.dbindex",
         area: SettingsArea::Redis,
         native_only: false,
@@ -294,7 +310,131 @@ const DEFS: &[Def] = &[
             o.system_config.get("redis").and_then(|r| r.get("dbindex")).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))
         },
     },
+    // Database (MariaDB)
+    Def {
+        key: "database.buffer_pool_size",
+        area: SettingsArea::Database,
+        native_only: false,
+        cmp: Cmp::Size,
+        target: |p, _| mariadb(p).then(|| p.database.buffer_pool_size.clone()),
+        current: |o, _| var(o, "innodb_buffer_pool_size").map(|v| size(&v)),
+    },
+    Def {
+        key: "database.max_connections",
+        area: SettingsArea::Database,
+        native_only: false,
+        cmp: Cmp::Number,
+        target: |p, _| mariadb(p).then(|| p.database.max_connections.to_string()),
+        current: |o, _| var(o, "max_connections"),
+    },
+    Def {
+        key: "database.max_allowed_packet",
+        area: SettingsArea::Database,
+        native_only: false,
+        cmp: Cmp::Size,
+        target: |p, _| mariadb(p).then(|| p.database.max_allowed_packet.clone()),
+        current: |o, _| var(o, "max_allowed_packet").map(|v| size(&v)),
+    },
+    Def {
+        key: "database.transaction_isolation",
+        area: SettingsArea::Database,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| mariadb(p).then(|| p.database.transaction_isolation.clone()),
+        current: |o, _| var(o, "transaction_isolation").or_else(|| var(o, "tx_isolation")),
+    },
+    Def {
+        key: "database.tmp_table_size",
+        area: SettingsArea::Database,
+        native_only: false,
+        cmp: Cmp::Size,
+        target: |p, _| mariadb(p).then(|| p.database.tmp_table_size.clone()),
+        current: |o, _| var(o, "tmp_table_size").map(|v| size(&v)),
+    },
+    Def {
+        key: "database.binlog",
+        area: SettingsArea::Database,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| mariadb(p).then(|| p.database.binlog.to_string()),
+        current: |o, _| var(o, "log_bin").map(|v| (v == "ON").to_string()),
+    },
+    Def {
+        key: "database.binlog_expire_days",
+        area: SettingsArea::Database,
+        native_only: false,
+        cmp: Cmp::Number,
+        target: |p, _| (mariadb(p) && p.database.binlog).then(|| p.database.binlog_expire_days.to_string()),
+        current: |o, _| {
+            var(o, "binlog_expire_logs_seconds")
+                .and_then(|v| v.parse::<u64>().ok())
+                .map(|s| (s / 86400).to_string())
+                .or_else(|| var(o, "expire_logs_days").and_then(|v| v.parse::<f64>().ok()).map(|d| (d as u64).to_string()))
+        },
+    },
+    Def {
+        key: "database.slow_log",
+        area: SettingsArea::Database,
+        native_only: false,
+        cmp: Cmp::Text,
+        target: |p, _| mariadb(p).then(|| p.database.slow_log.to_string()),
+        current: |o, _| var(o, "slow_query_log").map(|v| (v == "ON").to_string()),
+    },
 ];
+
+fn mariadb(p: &Profile) -> bool {
+    matches!(p.database.kind, DatabaseKind::MariadbContainer | DatabaseKind::Mariadb10Package)
+}
+
+fn var(o: &Observed, key: &str) -> Option<String> {
+    o.database.as_ref().and_then(|d| d.variables.get(key).cloned())
+}
+
+/// Bytes as the profile writes sizes (`256M`).
+fn size(bytes: &str) -> String {
+    bytes.parse::<u64>().map_or_else(|_| bytes.to_string(), crate::units::format_size)
+}
+
+/// How much a difference from the recommendation matters on a working
+/// installation. Settings that keep data safe or the system stable are
+/// worth changing; speed is worth a look; the rest is taste.
+pub fn importance(key: &str) -> Importance {
+    match key {
+        "database.transaction_isolation"
+        | "cache.locking"
+        | "cache.maxmemory_policy"
+        | "nextcloud.background_mode"
+        | "php.timezone"
+        | "php.cli_memory_limit" => Importance::Advised,
+        "nextcloud.default_phone_region"
+        | "nextcloud.maintenance_window_start"
+        | "nextcloud.loglevel"
+        | "nextcloud.log_rotate_size"
+        | "nextcloud.log_timezone"
+        | "paths.temp"
+        | "nextcloud.cache_path"
+        | "nextcloud.overwrite_cli_url"
+        | "nextcloud.trusted_domains"
+        | "cron.interval_minutes"
+        | "cache.dbindex"
+        | "database.binlog"
+        | "database.binlog_expire_days"
+        | "database.slow_log" => Importance::Optional,
+        _ => Importance::Useful,
+    }
+}
+
+/// Whether `current` is a larger size or number than `recommended`.
+fn larger(cmp: Cmp, current: &str, recommended: &str) -> bool {
+    let num = |v: &str| match cmp {
+        // PHP's -1 and Redis' 0 mean "no limit".
+        Cmp::Size if v == "-1" || v == "0" => Some(f64::INFINITY),
+        Cmp::Size => parse_size(v).map(|b| b as f64),
+        Cmp::Number => v.parse::<f64>().ok(),
+        _ => None,
+    };
+    num(current).zip(num(recommended)).is_some_and(|(c, r)| c > r)
+}
 
 fn equal(cmp: Cmp, a: &str, b: &str, facts: &SystemFacts) -> bool {
     match cmp {
@@ -332,11 +472,15 @@ pub fn states(
         let rec = (d.target)(recommended, facts).unwrap_or_default();
         let current = (d.current)(o, facts);
         let applied = current.as_deref().is_some_and(|c| equal(d.cmp, c, &want, facts));
+        let current_higher = current.as_deref().is_some_and(|c| larger(d.cmp, c, &rec));
         out.push(SettingState {
             key: d.key.into(),
             area: d.area,
             own_choice: !equal(d.cmp, &want, &rec, facts),
             recommendation_changed: seen.get(d.key).is_some_and(|s| !equal(d.cmp, s, &rec, facts)),
+            // More than recommended is no reason to change a working system.
+            importance: if current_higher { Importance::Optional } else { importance(d.key) },
+            current_higher,
             current,
             target: want,
             recommended: rec,
@@ -365,6 +509,13 @@ pub const FINDING_SETTINGS: &[(&str, &[&str])] = &[
     ("perf.memcache_redis", &["cache.locking", "cache.distributed"]),
     ("perf.memcache_local", &["cache.local_in_redis"]),
     ("perf.redis_sessions", &["php.sessions_in_redis"]),
+    ("perf.redis_memory", &["cache.maxmemory"]),
+    ("perf.redis_unlimited", &["cache.maxmemory"]),
+    ("perf.redis_eviction", &["cache.maxmemory_policy"]),
+    ("db.transaction_isolation", &["database.transaction_isolation"]),
+    ("db.buffer_pool", &["database.buffer_pool_size"]),
+    ("db.binlog_forever", &["database.binlog_expire_days"]),
+    ("db.slow_log_noise", &["database.slow_log"]),
     ("logs.loglevel", &["nextcloud.loglevel"]),
     ("upd.background_mode", &["nextcloud.background_mode"]),
 ];
@@ -482,5 +633,27 @@ mod tests {
         let s = states(&observed(), &target, &Profile::default(), &facts(), &seen);
         assert!(state(&s, "php.memory_limit").recommendation_changed);
         assert!(!state(&s, "php.upload_max_filesize").recommendation_changed);
+    }
+
+    #[test]
+    fn a_larger_value_on_a_working_system_is_no_reason_to_change() {
+        let mut o = observed();
+        o.php_fpm.insert("memory_limit".into(), "20G".into());
+        o.database = Some(ncm_api::DatabaseInfo {
+            variables: [("transaction_isolation".to_string(), "REPEATABLE-READ".to_string())].into_iter().collect(),
+            ..ncm_api::DatabaseInfo::default()
+        });
+        let mut target = Profile::default();
+        target.database.kind = DatabaseKind::MariadbContainer;
+        target.php.memory_limit = "20G".into();
+        target.database.transaction_isolation = "REPEATABLE-READ".into();
+        let s = states(&o, &target, &Profile::default(), &facts(), &BTreeMap::new());
+        let mem = state(&s, "php.memory_limit");
+        assert!(mem.applied && mem.own_choice && mem.current_higher, "{mem:?}");
+        assert_eq!(mem.importance, Importance::Optional);
+        let iso = state(&s, "database.transaction_isolation");
+        assert!(iso.own_choice && !iso.current_higher);
+        assert_eq!(iso.importance, Importance::Advised);
+        assert_eq!(state(&s, "nextcloud.loglevel").importance, Importance::Optional);
     }
 }

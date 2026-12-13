@@ -58,6 +58,12 @@ pub fn container_project(p: &Profile) -> String {
     if p.cache.project.is_empty() { p.paths.project.clone() } else { p.cache.project.clone() }
 }
 
+/// Redis whose memory settings the manager writes: its own container or the
+/// SynoCommunity package. A Redis of the user's own keeps its settings.
+pub fn manager_sets_memory(p: &Profile) -> bool {
+    matches!(p.cache.kind, CacheKind::RedisContainer | CacheKind::RedisPackage)
+}
+
 /// Whether Redis has any role at all.
 pub fn in_use(p: &Profile) -> bool {
     p.cache.kind != CacheKind::ApcuOnly && (p.cache.local_in_redis || p.cache.distributed || p.cache.locking || sessions(p))
@@ -131,7 +137,7 @@ mod tests {
         assert!(c.contains("port 0"));
         assert!(c.contains("unixsocket /run/redis/redis.sock"));
         assert!(c.contains("requirepass @@NCM_SECRET:redis_password@@"));
-        assert!(c.contains("maxmemory-policy volatile-lru"));
+        assert!(c.contains("maxmemory-policy noeviction"));
     }
 
     #[test]
@@ -173,6 +179,6 @@ mod tests {
         let b = package_block(&Profile::default());
         assert!(b.contains("unixsocket /var/packages/redis/var/redis.sock"));
         assert!(b.contains("requirepass @@NCM_SECRET:redis_password@@"));
-        assert!(b.contains("maxmemory-policy volatile-lru"));
+        assert!(b.contains("maxmemory-policy noeviction"));
     }
 }

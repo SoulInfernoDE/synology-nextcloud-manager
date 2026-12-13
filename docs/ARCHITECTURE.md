@@ -97,7 +97,17 @@ whether the target is applied, whether it is the user's own choice and
 whether the recommendation changed since the target was saved.
 
 - Adopting an installation makes its first target: "as it is" (target =
-  current values) or "with recommendations".
+  current values), or "go through the differences": the installation is
+  adopted as it is, then every setting that differs from the recommendation
+  is offered with its importance (`advised` for stability and data safety,
+  `useful` for speed and room, `optional` for taste). "Keep" is the default,
+  only `advised` starts out selected, and a current value larger than the
+  recommendation counts as `optional` (`current_higher`).
+- A database the user runs (a MariaDB container of another project) has a
+  target and checks like any other setting, but plans never change it; the
+  settings report carries `database_managed` and the target as `[mysqld]`
+  lines for the user's own configuration, and such targets are not counted
+  as "not applied".
 - Saving a target changes nothing on the NAS; settings whose target is not
   applied are counted on the overview and applied through the usual plan.
 - Checks compare with the target. When the installation has the user's
@@ -116,7 +126,7 @@ whether the recommendation changed since the target was saved.
 
 The settings page edits a copy of the installation's profile and sends it
 with the areas that changed (`php`, `nextcloud`, `background_jobs`,
-`redis`). The plan for these areas changes only what the page shows: the
+`redis`, `database`). The plan for these areas changes only what the page shows: the
 PHP values inside the current Web Station profile (extensions,
 `open_basedir` and workers stay), the shown Nextcloud keys, the background
 job mode with its DSM task, and the Redis source and roles. A Redis switch

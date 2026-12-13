@@ -7,6 +7,8 @@
     ValidationIssue,
   } from '../api/types';
   import PlanDialog from '../components/PlanDialog.svelte';
+  import ReviewDialog from '../components/ReviewDialog.svelte';
+  import { at, clone, shown, useRecommendation as applyRecommendation } from '../lib/target';
   import { t } from '../i18n.svelte';
   import { useState } from '../state.svelte';
   import { untrack } from 'svelte';
@@ -17,7 +19,6 @@
   // backup, password and undo.
 
   const s = useState();
-  const clone = (p: Profile | null | undefined): Profile => JSON.parse(JSON.stringify(p ?? {}));
   let original = $state<Profile>(clone(s.detail?.profile));
   let p = $state<Profile>(clone(s.detail?.profile));
   let sources = $state<RedisSources | null>(null);
@@ -33,6 +34,7 @@
     ].filter(Boolean),
   );
   let plan = $state<{ profile: Profile; areas: SettingsArea[] } | null>(null);
+  let reviewOpen = $state(false);
   let domains = $state(
     ((s.detail?.profile?.nextcloud?.trusted_domains as string[]) ?? []).join('\n'),
   );
@@ -146,7 +148,13 @@
       const r = await loadReport();
       if (!r) return;
       if (andApply && r.not_applied > 0) {
-        const areas = [...new Set(r.settings.filter((x) => !x.applied).map((x) => x.area))];
+        const areas = [
+          ...new Set(
+            r.settings
+              .filter((x) => !x.applied && (r.database_managed || x.area !== 'database'))
+              .map((x) => x.area),
+          ),
+        ];
         plan = { profile: clone(s.detail?.profile), areas };
       } else {
         message = r.not_applied
@@ -168,41 +176,18 @@
     return report;
   }
 
-  const at = (obj: any, path: string) => path.split('.').reduce<any>((n, k) => n?.[k], obj);
-  function put(obj: any, path: string, value: unknown) {
-    const parts = path.split('.');
-    let node = obj;
-    for (const k of parts.slice(0, -1)) node = node[k];
-    node[parts[parts.length - 1]] = JSON.parse(JSON.stringify(value ?? null));
-  }
-
   // Back to the manager's recommendation, for one setting or a group.
   function useRecommendation(key: string) {
     const rec = report?.recommended;
     if (!rec) return;
-    if (key === 'cache.kind') {
-      for (const k of ['cache.kind', 'cache.project', 'cache.external']) put(p, k, at(rec, k));
-      if (p.cache.kind !== 'apcu_only' && !p.php.extensions.includes('redis'))
-        p.php.extensions = [...p.php.extensions, 'redis'];
-    } else if (key === 'nextcloud.trusted_domains') {
+    applyRecommendation(p, rec, key);
+    if (key === 'nextcloud.trusted_domains')
       domains = ((at(rec, key) as string[]) ?? []).join('\n');
-    } else {
-      put(p, key, at(rec, key));
-    }
   }
   function useRecommendations(area: SettingsArea) {
     for (const x of report?.settings ?? [])
       if (x.area === area && x.own_choice) useRecommendation(x.key);
   }
-
-  const shown = (v: string | null | undefined) => {
-    if (v === null || v === undefined) return t('unknown');
-    if (v === 'true') return t('yes');
-    if (v === 'false') return t('no');
-    if (v === 'none') return t('settings-redis-none');
-    if (v === '') return t('settings-empty');
-    return v.replace(/\n/g, ', ');
-  };
 
   async function closed() {
     plan = null;
@@ -212,18 +197,34 @@
   }
 
   const policies = [
+    'noeviction',
     'volatile-lru',
     'allkeys-lru',
     'volatile-lfu',
     'allkeys-lfu',
     'volatile-ttl',
-    'noeviction',
   ];
   const databases = Array.from({ length: 16 }, (_, i) => i);
+  const isolations = ['READ-COMMITTED', 'REPEATABLE-READ', 'READ-UNCOMMITTED', 'SERIALIZABLE'];
+  let copied = $state(false);
+  async function copySnippet() {
+    try {
+      await navigator.clipboard.writeText(report?.database_snippet ?? '');
+      copied = true;
+      setTimeout(() => (copied = false), 2000);
+    } catch {
+      copied = false;
+    }
+  }
 </script>
 
 <div class="stack">
-  <h1>{t('settings-page-title')}</h1>
+  <div class="row spread">
+    <h1>{t('settings-page-title')}</h1>
+    {#if report?.settings.some((x) => x.own_choice)}
+      <button class="btn" onclick={() => (reviewOpen = true)}>{t('action-review')}</button>
+    {/if}
+  </div>
   <p class="muted">{t('settings-page-text')}</p>
 
   {#if !s.current?.adopted || !s.detail?.profile}
@@ -686,12 +687,97 @@
       {/if}
     </section>
 
-    <!-- Database: read only -->
+    <!-- Database -->
     <section class="card stack" aria-labelledby="db-h">
-      <h2 id="db-h">{t('settings-db-title')}</h2>
+      <div class="row spread">
+        <h2 id="db-h">{t('settings-db-title')}</h2>
+        {#if report?.settings.some((x) => x.area === 'database' && x.own_choice)}
+          <button class="btn ghost small" onclick={() => useRecommendations('database')}
+            >{t('settings-use-recommendations')}</button
+          >
+        {/if}
+      </div>
       <p>
         {t('settings-db-type')}: <strong>{dbType || t('unknown')}</strong>
       </p>
+      {#if report?.settings.some((x) => x.area === 'database')}
+        {#if !report.database_managed}
+          <p class="notice small">{t('settings-db-own')}</p>
+        {/if}
+        <div class="grid-2">
+          <label class="field"
+            >{t('settings-db-buffer-pool')}<input
+              type="text"
+              bind:value={p.database.buffer_pool_size}
+            /><span class="hint">{t('settings-db-buffer-pool-hint')}</span>{@render meta(
+              'database.buffer_pool_size',
+            )}</label
+          >
+          <label class="field"
+            >{t('settings-db-connections')}<input
+              type="number"
+              min="10"
+              bind:value={p.database.max_connections}
+            />{@render meta('database.max_connections')}</label
+          >
+          <label class="field"
+            >{t('settings-db-packet')}<input
+              type="text"
+              bind:value={p.database.max_allowed_packet}
+            />{@render meta('database.max_allowed_packet')}</label
+          >
+          <label class="field"
+            >{t('settings-db-tmp-table')}<input
+              type="text"
+              bind:value={p.database.tmp_table_size}
+            />{@render meta('database.tmp_table_size')}</label
+          >
+          <label class="field"
+            >{t('settings-db-isolation')}<select bind:value={p.database.transaction_isolation}>
+              {#each isolations as x (x)}<option value={x}>{x}</option>{/each}
+            </select><span class="hint">{t('settings-db-isolation-hint')}</span>{@render meta(
+              'database.transaction_isolation',
+            )}</label
+          >
+        </div>
+        <label class="check"
+          ><input type="checkbox" bind:checked={p.database.binlog} />
+          <span
+            ><strong>{t('settings-db-binlog')}</strong>
+            <span class="muted small">{t('settings-db-binlog-text')}</span>{@render meta(
+              'database.binlog',
+            )}</span
+          ></label
+        >
+        {#if p.database.binlog}
+          <label class="field"
+            >{t('settings-db-binlog-days')}<input
+              type="number"
+              min="1"
+              bind:value={p.database.binlog_expire_days}
+            />{@render meta('database.binlog_expire_days')}</label
+          >
+        {/if}
+        <label class="check"
+          ><input type="checkbox" bind:checked={p.database.slow_log} />
+          <span
+            ><strong>{t('settings-db-slow-log')}</strong>
+            <span class="muted small">{t('settings-db-slow-log-text')}</span>{@render meta(
+              'database.slow_log',
+            )}</span
+          ></label
+        >
+        {#if !report.database_managed && report.database_snippet}
+          <details>
+            <summary>{t('settings-db-snippet')}</summary>
+            <p class="muted small">{t('settings-db-snippet-text')}</p>
+            <pre class="snippet">{report.database_snippet}</pre>
+            <button type="button" class="btn small" onclick={copySnippet}
+              >{copied ? t('settings-db-copied') : t('settings-db-copy')}</button
+            >
+          </details>
+        {/if}
+      {/if}
       <p class="muted small">{t('settings-db-note')}</p>
     </section>
 
@@ -718,6 +804,13 @@
     </div>
   {/if}
 </div>
+
+{#if reviewOpen}<ReviewDialog
+    onclose={async () => {
+      reviewOpen = false;
+      await closed();
+    }}
+  />{/if}
 
 {#snippet meta(key: string)}
   {@const x = byKey[key]}
@@ -812,5 +905,12 @@
   summary {
     cursor: pointer;
     font-weight: 650;
+  }
+  .snippet {
+    white-space: pre-wrap;
+    font-size: 0.85em;
+    background: var(--ncm-surface-2);
+    padding: 8px;
+    border-radius: 6px;
   }
 </style>

@@ -580,6 +580,8 @@ pub enum SettingsArea {
     BackgroundJobs,
     /// Redis: source and roles (cache, locking, sessions).
     Redis,
+    /// MariaDB server values (buffer pool, connections, isolation, logs).
+    Database,
 }
 
 /// One setting of the settings page: what the installation has, what the
@@ -601,6 +603,26 @@ pub struct SettingState {
     pub own_choice: bool,
     /// The recommendation changed since the target was saved.
     pub recommendation_changed: bool,
+    /// How much a difference from the recommendation matters.
+    #[serde(default)]
+    pub importance: Importance,
+    /// The current value is larger than the recommendation (more memory,
+    /// more connections): nothing to do while the NAS has the room.
+    #[serde(default)]
+    pub current_higher: bool,
+}
+
+/// How much a setting that differs from the recommendation matters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Importance {
+    /// Stability or data safety: changing it is advised.
+    Advised,
+    /// Speed or room: worth a look.
+    #[default]
+    Useful,
+    /// Taste or convenience: only if wanted.
+    Optional,
 }
 
 /// Targets, current values and recommendations (`GET …/settings`).
@@ -611,6 +633,14 @@ pub struct SettingsReport {
     pub not_applied: u32,
     /// The recommended profile (for "back to the recommendation").
     pub recommended: Profile,
+    /// The manager may write the database's settings (its own container or
+    /// Synology's MariaDB 10 package).
+    #[serde(default)]
+    pub database_managed: bool,
+    /// The target's MariaDB settings as `[mysqld]` lines, for a database the
+    /// user runs: to put into its own configuration.
+    #[serde(default)]
+    pub database_snippet: String,
 }
 
 /// A Redis the manager found on the NAS.

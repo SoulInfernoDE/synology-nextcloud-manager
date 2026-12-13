@@ -3,6 +3,7 @@
   import Icon from '../components/Icon.svelte';
   import JobProgress from '../components/JobProgress.svelte';
   import PlanDialog from '../components/PlanDialog.svelte';
+  import ReviewDialog from '../components/ReviewDialog.svelte';
   import { ago, t } from '../i18n.svelte';
   import { useState, type Page } from '../state.svelte';
 
@@ -11,7 +12,11 @@
   let report = $state<SettingsReport | null>(null);
   let applyOpen = $state(false);
   const pendingAreas = $derived([
-    ...new Set((report?.settings ?? []).filter((x) => !x.applied).map((x) => x.area)),
+    ...new Set(
+      (report?.settings ?? [])
+        .filter((x) => !x.applied && (report?.database_managed || x.area !== 'database'))
+        .map((x) => x.area),
+    ),
   ] as SettingsArea[]);
 
   // The settings whose target is not applied yet (adopted installations).
@@ -26,6 +31,7 @@
         .catch(() => (report = null));
   });
   let planOpen = $state(false);
+  let reviewOpen = $state(false);
   let error = $state<string | null>(null);
   const groups: Group[] = ['performance', 'database', 'security', 'logs', 'after_update'];
 
@@ -118,8 +124,8 @@
           <strong>{t('overview-not-adopted')}</strong>
           <p class="small">{t('overview-not-adopted-text')}</p>
           <div class="row">
-            <button class="btn primary" onclick={() => adopt(true)}
-              >{t('action-adopt-recommended')}</button
+            <button class="btn primary" onclick={() => (reviewOpen = true)}
+              >{t('action-review')}</button
             >
             <button class="btn" onclick={() => adopt(false)}>{t('action-adopt')}</button>
           </div>
@@ -194,6 +200,12 @@
     }}
   />
 {/if}
+{#if reviewOpen}<ReviewDialog
+    onclose={async () => {
+      reviewOpen = false;
+      await s.refresh();
+    }}
+  />{/if}
 {#if planOpen}<PlanDialog
     findings={fixable.map((f) => f.id)}
     onclose={() => (planOpen = false)}

@@ -86,8 +86,14 @@ x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
 - `PUT /api/v1/redis/password` mit `{"password": …}` speichert das Passwort
   eines externen Redis (mit Passwortbestätigung; wird nie zurückgegeben).
 - `POST /api/v1/instances/{id}/plan` mit `{"profile": …, "areas": ["php",
-  "nextcloud", "background_jobs", "redis"]}` plant nur diese Bereiche; das
-  Profil wird beim Anwenden gespeichert und bei Rückgängig zurückgesetzt.
+  "nextcloud", "background_jobs", "redis", "database"]}` plant nur diese
+  Bereiche; das Profil wird beim Anwenden gespeichert und bei Rückgängig
+  zurückgesetzt.
+- `GET /api/v1/instances/{id}/settings` liefert jede Einstellung mit
+  `current`, `target`, `recommended`, `importance` (`advised`, `useful`,
+  `optional`) und `current_higher`, dazu `database_managed` und
+  `database_snippet` (das Soll als `[mysqld]`-Zeilen für eine eigene
+  Datenbank des Nutzers).
 
 ## Rust-Client
 

@@ -481,8 +481,10 @@ impl Default for CacheSettings {
             kind: CacheKind::RedisContainer,
             image: "redis:8".into(),
             socket: true,
-            maxmemory: "512mb".into(),
-            maxmemory_policy: "volatile-lru".into(),
+            maxmemory: "1gb".into(),
+            // Nextcloud gives file locks and sessions an expiry time too: an
+            // evicting policy could drop a lock. A full Redis must say no.
+            maxmemory_policy: "noeviction".into(),
             tcp_backlog: 511,
             session_db: 10,
             local_in_redis: false,

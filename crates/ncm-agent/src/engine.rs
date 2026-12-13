@@ -98,8 +98,19 @@ pub fn settings_report(app: &App, id: &str) -> Result<ncm_api::SettingsReport, A
     let recommended = recommended_profile(&record, &observed, &facts);
     let zf = zone_facts(&facts, &target, &observed);
     let settings = ncm_core::settings::states(&observed, &target, &recommended, &zf, &record.recommended_seen);
-    let not_applied = u32::try_from(settings.iter().filter(|s| !s.applied).count()).unwrap_or(0);
-    Ok(ncm_api::SettingsReport { settings, not_applied, recommended })
+    let database_managed = match target.database.kind {
+        ncm_api::DatabaseKind::MariadbContainer => record.surroundings.project_managed,
+        ncm_api::DatabaseKind::Mariadb10Package => true,
+        _ => false,
+    };
+    // A database the user runs is set by the user: its targets are shown,
+    // but the manager offers nothing to apply for it.
+    let not_applied =
+        u32::try_from(settings.iter().filter(|s| !s.applied && (database_managed || s.area != ncm_api::SettingsArea::Database)).count())
+            .unwrap_or(0);
+    let database_snippet =
+        if settings.iter().any(|s| s.area == ncm_api::SettingsArea::Database) { mariadb::user_snippet(&target) } else { String::new() };
+    Ok(ncm_api::SettingsReport { settings, not_applied, recommended, database_managed, database_snippet })
 }
 
 /// Remembers the recommendations at the time a target is saved.
@@ -345,6 +356,7 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
                 SettingsArea::BackgroundJobs => list.extend([Fix::SettingsNextcloud, Fix::CronTask]),
                 SettingsArea::Redis if native => list.extend([Fix::RedisSwitch, Fix::SettingsPhp, Fix::PhpCli]),
                 SettingsArea::Redis => list.push(Fix::RedisSwitch),
+                SettingsArea::Database => list.push(Fix::DbConfig),
             }
         }
         list

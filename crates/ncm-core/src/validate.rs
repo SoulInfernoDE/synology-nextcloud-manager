@@ -181,8 +181,9 @@ pub fn validate(p: &Profile, facts: &SystemFacts) -> Validation {
         Some(_) => {}
         None => i.error("cache.maxmemory", "valid-size", &[]),
     }
-    if p.cache.maxmemory_policy == "noeviction" && p.cache.kind != CacheKind::ApcuOnly {
-        i.warn("cache.maxmemory_policy", "valid-redis-noeviction", &[]);
+    let keeps_state = p.cache.locking || (p.php.sessions_in_redis && p.runtime.kind == RuntimeKind::Native);
+    if p.cache.maxmemory_policy != "noeviction" && p.cache.kind != CacheKind::ApcuOnly && keeps_state {
+        i.warn("cache.maxmemory_policy", "valid-redis-eviction", &[]);
     }
     if !["noeviction", "allkeys-lru", "volatile-lru", "allkeys-lfu", "volatile-lfu", "allkeys-random", "volatile-random", "volatile-ttl"]
         .contains(&p.cache.maxmemory_policy.as_str())
