@@ -19,6 +19,7 @@ node tools/check-i18n.mjs       # catalogs complete and every key used exists
 | Regeln, Pläne, Generatoren | `crates/ncm-core/src/**` | Unit-Tests für jeden Befund, jeden Planschritt und jede erzeugte Datei (Apache, nginx, PHP, compose, cron, sysctl, occ) |
 | Property-Tests | `crates/ncm-core/tests/fuzz.rs` | Parser stürzen nie ab (kein Panic); das Unkenntlichmachen verbirgt Mailadressen, Adressen und Hostnamen auch nach dem Kürzen; verwaltete Blöcke sind idempotent; der Helfer lehnt Pfade außerhalb der Volumes ab, ebenso occ-Befehle außerhalb der Liste und Cron-Aufgaben, die etwas anderes als `cron.php` starten; erzeugte nginx-Regeln behalten die Sperrregeln |
 | Agent | `crates/ncm-agent/src/**` | Authentifizierung, Signaturen, Zwischenspeicher gegen Wiederholungen, Ratenbegrenzung, Passwortbestätigung, Aufträge, Zustandsdateien, aktuelles OpenAPI-Dokument |
+| Diagnosebericht | `crates/ncm-agent/src/helper/ops.rs` | Der Anonymisierer des Berichtsskripts auf DSM-ähnlichen Dateien: verkürzte Namen und Domains ohne Endung in Beschreibungen werden ersetzt, die Prüfung bleibt sauber |
 | API-Vertrag | `crates/ncm-mockdsm/tests/contract.rs` | Der echte Agent gegen ein nachgebildetes NAS (Helfer und DSM-Passwortprüfung simuliert); jede Antwort wird gegen `docs/openapi.json` geprüft |
 | API-Fuzzing | `contract.rs::api_fuzzing` | 600 zufällige Anfragen (Methoden, Pfade, Inhalte, Header) gegen das Gateway; kein 5xx, jeder Fehler ist ein `ApiError` |
 

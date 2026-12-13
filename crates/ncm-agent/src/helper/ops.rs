@@ -477,3 +477,67 @@ pub fn set_favicon(i: &InstanceRef) -> Result<Value, String> {
     }
     Ok(json!({ "log": log }))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    /// The sanitizer embedded in the report script.
+    fn sanitizer() -> String {
+        const SCRIPT: &str = include_str!("../../share/diagnostic-report.sh");
+        let start = SCRIPT.find("<<'PYEOF'\n").expect("sanitizer start") + "<<'PYEOF'\n".len();
+        let end = SCRIPT[start..].find("\nPYEOF\n").expect("sanitizer end") + start;
+        SCRIPT[start..end].to_string()
+    }
+
+    fn run(files: &[(&str, &str)]) -> (bool, String, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let (raw, clean, canary) = (dir.path().join("raw"), dir.path().join("clean"), dir.path().join("canary"));
+        for d in [&raw, &clean, &canary] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        for (name, text) in files {
+            let p = raw.join(name);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+        let script = dir.path().join("sanitize.py");
+        std::fs::write(&script, sanitizer()).unwrap();
+        let out = Command::new("python3").arg("-I").arg(&script).arg(&raw).arg(&clean).arg(&canary).output().expect("python3");
+        let mut all = String::new();
+        for e in walk(&clean) {
+            all.push_str(&std::fs::read_to_string(e).unwrap_or_default());
+        }
+        (out.status.success(), all, String::from_utf8_lossy(&out.stderr).into_owned())
+    }
+
+    fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(dir).unwrap().filter_map(Result::ok) {
+            if e.path().is_dir() { out.extend(walk(&e.path())) } else { out.push(e.path()) }
+        }
+        out
+    }
+
+    /// Descriptions of reverse proxy rules and certificates are free text:
+    /// a shortened name or a domain without its ending must not stop the
+    /// report, and must not stay in it either.
+    #[test]
+    fn shortened_names_in_descriptions_are_replaced() {
+        let proxy = r#"{"entries":[
+ {"description":"Brandtes Talk","frontend":{"fqdn":"cloud.brandtest.de"}},
+ {"description":"cloud.mxyz","frontend":{"fqdn":"cloud.mxyz.de"}},
+ {"description":"BRANDTE-office","frontend":{"fqdn":"office.brandtest.de"}}]}"#;
+        let cert = r#"{"abc":{"desc":"Cloud.Mxyz","services":[{"display_name":"Brandtes Talk","subscriber":"ReverseProxy"}]}}"#;
+        let nginx = "server {\n    listen 443 ssl;\n    server_name cloud.brandtest.de ;\n    # brandtes\n}\n";
+        let (ok, text, log) =
+            run(&[("dsm/ReverseProxy.json", proxy), ("dsm/certificate-INFO.json", cert), ("nginx/server.ReverseProxy.conf", nginx)]);
+        assert!(ok, "{log}");
+        let low = text.to_lowercase();
+        for raw in ["brandte", "mxyz"] {
+            assert!(!low.contains(raw), "{raw} left in {text}");
+        }
+        assert!(text.contains("brand1 Talk") && text.contains("cloud.domain"), "{text}");
+        assert!(log.contains("verification hits: 0"), "{log}");
+    }
+}

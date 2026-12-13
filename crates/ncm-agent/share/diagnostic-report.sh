@@ -780,7 +780,7 @@ def sanitize_path(rel):
             p = re.sub('(?i)' + re.escape(b), P.brand.setdefault(b, 'brand%d' % (len(P.brand) + 1)), p)
         p = EMAIL.sub(lambda m: pseudo_email(m.group(0)), p)
         p = TOKEN.sub(lambda m: 'REDACTED-TOKEN' if looks_random(m.group(0)) else m.group(0), p)
-        out.append(p)
+        out.append(replace_fragments(p))
     return '/'.join(out)
 
 def read(path):
@@ -821,6 +821,33 @@ for d in struct_domains:        # only names from configuration fields, not from
         if len(b) >= 5 and b not in GENERIC_LABELS:
             brands.add(b)
 
+# truncated forms of known names: a description such as "cloud.example" or a
+# shortened brand, or a log line cut inside a host name. The rewrite replaces
+# exactly what the verification looks for, with the pseudonym of the name.
+_frag = set()
+FRAG_REPL = {}
+for b in sorted(brands):
+    for L in range(7, len(b)):
+        _frag.add(re.escape(b[:L].lower()) + r'(?![a-z])')
+        FRAG_REPL.setdefault(b[:L].lower(), P.brand.setdefault(b, 'brand%d' % (len(P.brand) + 1)))
+for d in sorted(struct_domains):
+    if allowed(d) or d in USER_SUFFIX:
+        continue
+    for L in range(max(10, len(d) // 2), len(d)):
+        _frag.add(r'(?<![\w.\-])' + re.escape(d[:L].lower()) + r'(?![\w\-])')
+        FRAG_REPL[d[:L].lower()] = pseudo_domain(d)
+TRUNC = re.compile('|'.join(sorted(_frag, key=len, reverse=True))) if _frag else None
+TRUNC_I = re.compile('(?i)(?:' + TRUNC.pattern + ')') if TRUNC else None
+stats['fragment'] = 0
+
+def replace_fragments(text):
+    if not TRUNC_I:
+        return text
+    def frag(m):
+        stats['fragment'] += 1
+        return FRAG_REPL.get(m.group(0).lower(), '<REDACTED-NAME>')
+    return TRUNC_I.sub(frag, text)
+
 # partial leaks: every 8-character window of a secret that looks random
 def mixed(w):
     classes = sum(bool(re.search(rx, w)) for rx in (r'[a-z]', r'[A-Z]', r'\d', r'[^A-Za-z0-9]'))
@@ -853,7 +880,7 @@ for p in files:
     dst = os.path.join(CLEAN, sanitize_path(rel))
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     with open(dst, 'w') as f:
-        f.write(scrub_lines(sanitize(read(p))))
+        f.write(scrub_lines(replace_fragments(sanitize(read(p)))))
 
 # ---- verification (pass 3) --------------------------------------------------
 def bounded(ndl, cat):
@@ -866,21 +893,19 @@ def bounded(ndl, cat):
         return r'(?<![\w.+\-])' + e + r'(?![\w\-])'
     return r'(?<![\w.\-])' + e + r'(?![\w\-])'
 
-# truncated forms of known names (e.g. a log line cut inside a host name)
-_frag = set()
-for d in struct_domains:
-    if allowed(d) or d in USER_SUFFIX:
-        continue
-    for L in range(max(10, len(d) // 2), len(d)):
-        _frag.add(r'(?<![\w.\-])' + re.escape(d[:L].lower()) + r'(?![\w\-])')
-for b in brands:
-    for L in range(7, len(b)):
-        _frag.add(re.escape(b[:L].lower()) + r'(?![a-z])')
-TRUNC = re.compile('|'.join(sorted(_frag, key=len, reverse=True))) if _frag else None
 
 checks = [('domain', d) for d in domains] + [('email', e) for e in emails] + \
          [('ip', i) for i in ips] + [('hostname', h) for h in hostnames] + [('brand', b) for b in brands]
 full = [s for s in secrets if len(s) >= 6]
+def where(text, pos):
+    """Line and, if it is a plain word, the field of a hit; never the value."""
+    start = text.rfind('\n', 0, pos) + 1
+    head = text[start:pos]
+    keys = re.findall(r'["\']?([A-Za-z_][A-Za-z_]{1,29})["\']?\s*(?:=>|[:=])', head) or re.findall(r'^\s*([A-Za-z_][A-Za-z_]{1,29})\b', head)
+    key = keys[-1] if keys else ''
+    shown = key and not (TRUNC and TRUNC.search(key.lower())) and not any(c[1].lower() in key.lower() for c in checks)
+    return '%d%s' % (text[:pos].count('\n') + 1, ', field ' + key if shown else '')
+
 hits = []
 for root, _, names in os.walk(CLEAN):
     for n in names:
@@ -891,7 +916,7 @@ for root, _, names in os.walk(CLEAN):
         for cat, ndl in checks:
             m = re.search(bounded(ndl.lower(), cat), low)
             if m:
-                hits.append('%s:%d (%s)' % (rel, low[:m.start()].count('\n') + 1, cat))
+                hits.append('%s:%s (%s)' % (rel, where(low, m.start()), cat))
             elif re.search(bounded(ndl.lower(), cat), rel.lower()):
                 hits.append('%s:path (%s)' % (rel, cat))
         for sec in full:
@@ -903,7 +928,7 @@ for root, _, names in os.walk(CLEAN):
                 hits.append('%s:%d (secret-part)' % (rel, ln))
         m = TRUNC.search(low) if TRUNC else None
         if m:
-            hits.append('%s:%d (truncated-name)' % (rel, low[:m.start()].count('\n') + 1))
+            hits.append('%s:%s (truncated-name)' % (rel, where(low, m.start())))
 
 summary = ['nc-snapshot anonymization summary',
            'files: %d' % len(files)] + ['%s replaced: %d' % (k, v) for k, v in sorted(stats.items())] + [
