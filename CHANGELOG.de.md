@@ -4,6 +4,14 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.2.2
+
+- Behoben: Der Diagnosebericht brach mit „truncated-name“ ab, wenn die
+  Beschreibung einer Reverse-Proxy-Regel oder eines Zertifikats einen
+  verkürzten Namen enthielt (etwa eine Domain ohne Endung oder einen
+  abgekürzten Markennamen). Die Anonymisierung ersetzt jetzt auch solche
+  Formen, und eine abgebrochene Prüfung nennt das Feld (nie den Wert).
+
 ## 0.2.1
 
 - Die Apps für Desktop und Android und der Rust-Client nutzen für TLS

@@ -4,6 +4,14 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.2.2
+
+- Fixed: the diagnostic report stopped with "truncated-name" when a
+  description of a reverse proxy rule or certificate held a shortened name
+  (for example a domain without its ending, or a brand cut short). The
+  anonymizer now replaces such forms too, and a stopped check names the
+  field (never the value).
+
 ## 0.2.1
 
 - The desktop and Android apps and the Rust client use aws-lc-rs instead of
