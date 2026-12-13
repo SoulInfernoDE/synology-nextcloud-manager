@@ -4,6 +4,28 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.3.0
+
+- Found installations: "Go through the differences" shows every setting that
+  differs from the recommendation, grouped as "change advised" (stability,
+  data safety), "can be worth it" (speed, room) and "only if wanted". "Keep"
+  is the default; only advised changes start out selected, and a value
+  larger than recommended is called no reason to change. "Adopt as it is"
+  stays. The same review is on the settings page.
+- Settings page: a database part for MariaDB (buffer pool, connections,
+  largest packet, temporary tables, transaction isolation, binary log and
+  its days, slow query log) with now, target and recommendation. The
+  manager applies it to its own container and to Synology's MariaDB 10
+  package. A database of your own is never changed: its target is compared
+  and the page gives the lines for your own configuration.
+- Redis: "noeviction" is the default instead of "volatile-lru", because
+  Nextcloud gives file locks and sessions an expiry time and an evicting
+  policy may drop a lock. Redis gets more memory by default (128 MB to
+  2 GB by RAM and template), the overview warns at 80 % and calls 95 %
+  critical, and an evicting policy is reported while locks or sessions are
+  in Redis. Targets saved before keep their policy and show "recommendation
+  changed".
+
 ## 0.2.2
 
 - Fixed: the diagnostic report stopped with "truncated-name" when a

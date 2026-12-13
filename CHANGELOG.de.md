@@ -4,6 +4,31 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.3.0
+
+- Gefundene Installationen: „Abweichungen durchgehen“ zeigt jede Einstellung,
+  die von der Empfehlung abweicht, geordnet nach „Ändern empfohlen“
+  (Stabilität, Datensicherheit), „Kann sinnvoll sein“ (Geschwindigkeit,
+  Platz) und „Nur bei Bedarf“. Voreingestellt ist „So lassen“; nur
+  empfohlene Änderungen sind vorausgewählt, und ein Wert, der größer als
+  empfohlen ist, gilt nicht als Grund zur Änderung. „So übernehmen, wie sie
+  ist“ bleibt. Derselbe Durchgang steht auf der Einstellungsseite.
+- Einstellungsseite: ein Datenbankbereich für MariaDB (Puffer, Verbindungen,
+  größtes Paket, temporäre Tabellen, Transaktionsisolation, Binärlog und
+  seine Tage, Protokoll langsamer Abfragen) mit Ist, Soll und Empfehlung.
+  Der Manager wendet ihn auf seinen eigenen Container und Synologys Paket
+  MariaDB 10 an. Eine eigene Datenbank ändert er nie: Ihr Soll wird
+  verglichen, und die Seite liefert die Zeilen für Ihre eigene
+  Konfiguration.
+- Redis: „noeviction“ statt „volatile-lru“ als Standard, weil Nextcloud
+  Dateisperren und Sitzungen eine Ablaufzeit gibt und eine verdrängende
+  Richtlinie eine Sperre verwerfen kann. Redis bekommt standardmäßig mehr
+  Speicher (128 MB bis 2 GB je nach Arbeitsspeicher und Vorlage), die
+  Übersicht warnt ab 80 % und meldet ab 95 % ein Problem, und eine
+  verdrängende Richtlinie wird gemeldet, solange Sperren oder Sitzungen in
+  Redis liegen. Früher gespeicherte Sollwerte behalten ihre Richtlinie und
+  zeigen „Empfehlung geändert“.
+
 ## 0.2.2
 
 - Behoben: Der Diagnosebericht brach mit „truncated-name“ ab, wenn die
