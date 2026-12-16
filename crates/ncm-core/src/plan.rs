@@ -483,7 +483,8 @@ fn php_profile(b: &mut Builder<'_>) {
         b.warnings.push("plan-php-backend-missing".into());
         return;
     };
-    let new = php::web_station_profile(b.p, b.facts, b.s.php_profile_uuid.as_deref(), backend);
+    let mut new = php::web_station_profile(b.p, b.facts, b.s.php_profile_uuid.as_deref(), backend);
+    php::keep_session_path(&mut new, b.s.php_profile.as_ref());
     let before = b.s.php_profile.as_ref().map(|v| pretty_profile(&comparable(v))).unwrap_or_default();
     let after = pretty_profile(&comparable(&new));
     if before == after {
@@ -537,6 +538,7 @@ fn php_values(b: &mut Builder<'_>) {
             }
         }
     }
+    php::keep_session_path(&mut new, Some(&current));
     // The observation masks the session password; compare without it.
     let before = without_session_secret(&pretty_profile(&comparable(&current)));
     let after = without_session_secret(&pretty_profile(&comparable(&new)));

@@ -304,6 +304,8 @@ fn session_query_ok(path: &str) -> bool {
         seen.push(k);
         let ok = match k {
             "persistent" => v == "0" || v == "1",
+            // Spreads sessions over several servers; kept as the user wrote it.
+            "weight" => (1..=3).contains(&v.len()) && v.chars().all(|c| c.is_ascii_digit()),
             "database" => v.len() <= 2 && v.chars().all(|c| c.is_ascii_digit()),
             "timeout" | "read_timeout" => v.len() <= 8 && v.chars().all(|c| c.is_ascii_digit() || c == '.'),
             "auth" => {
@@ -1250,6 +1252,7 @@ mod tests {
             "unix:///var/packages/redis/var/redis.sock?persistent=1&database=10&auth=@@NCM_SECRET:redis_password@@",
             "tcp://cache.example.com:6380?persistent=1&database=10&auth=@@NCM_SECRET:redis_external_password@@",
             "tcp://127.0.0.1:6379?persistent=1&database=2",
+            "unix:///volume1/docker/nc/sockets/redis/redis.sock?auth=@@NCM_SECRET:redis_external_password@@&persistent=1&weight=1&database=10",
         ] {
             assert!(php_setting("session.save_path", ok).is_ok(), "{ok}");
         }

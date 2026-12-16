@@ -80,7 +80,7 @@ sind deshalb um genau diese Punkte gewachsen, nicht mehr:
 
 | Bereich | Was jetzt erlaubt ist | Was abgelehnt bleibt |
 |---|---|---|
-| PHP `session.save_path` | `unix://` mit einem Socket unterhalb eines Volumes oder dem Socket des SynoCommunity-Pakets; `tcp://` mit geprüftem Hostnamen oder geprüfter Adresse; nur die Parameter `persistent`, `database`, `timeout`, `read_timeout` und `auth`, jeweils einmal; `auth` nur als Platzhalter der beiden Redis-Geheimnisse des Managers oder aus einfachen Zeichen | andere Parameter (`prefix`, …), andere Geheimnisse, DSMs `/run/synocached.sock`, Pfade mit `..` oder `@`-Ordnern |
+| PHP `session.save_path` | `unix://` mit einem Socket unterhalb eines Volumes oder dem Socket des SynoCommunity-Pakets; `tcp://` mit geprüftem Hostnamen oder geprüfter Adresse; nur die Parameter `persistent`, `database`, `timeout`, `read_timeout`, `weight` und `auth`, jeweils einmal; `auth` nur als Platzhalter der beiden Redis-Geheimnisse des Managers oder aus einfachen Zeichen | andere Parameter (`prefix`, …), andere Geheimnisse, DSMs `/run/synocached.sock`, Pfade mit `..` oder `@`-Ordnern |
 | `redis.conf` des SynoCommunity-Pakets | ein markierter Block am Ende mit `unixsocket` (nur der eigene Socket des Pakets), `unixsocketperm`, `requirepass`, `maxmemory`, `maxmemory-policy` | alles andere (`loadmodule`, `dir`, `dbfilename`, `rename-command`, `bind`, …) |
 | Ordner dieser Datei | nur der eigene Ordner des Pakets; die Datei wird geschrieben, ohne einem Link an ihrer Stelle zu folgen (der Ordner gehört dem Paketbenutzer `sc-redis`) | jeder andere Ordner unter `@appdata` |
 | `occ` | `background:ajax`, `background:webcron`, `config:system:delete` | wie bisher |

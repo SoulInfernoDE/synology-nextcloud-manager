@@ -172,6 +172,15 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     // Adopted before the manager could tell its own containers from others:
     // the target keeps its address and gets the right kind.
     let mut corrected = surroundings.redis_foreign && ncm_core::adopt::own_redis(&mut profile, &observed) && record.profile.is_some();
+    // A target saved before 0.4.1 does not know the database socket that
+    // `dbhost` names; it is structure, not a value the user chose.
+    if record.profile.is_some()
+        && profile.database.host.is_empty()
+        && let Some(dbhost) = observed.system_config.get("dbhost").and_then(|v| v.as_str()).filter(|h| h.contains(":/"))
+    {
+        profile.database.host = dbhost.to_string();
+        corrected = true;
+    }
     // A target saved before 0.4.0 does not know what it keeps: the values a
     // plan would write differently stay as found, and so do the parts the
     // manager did not set up itself. Nothing changes on the NAS.

@@ -379,6 +379,8 @@ pub fn with_template(o: &Observed, kind: InstanceKind, facts: &SystemFacts, temp
     p.cache.project = current.cache.project.clone();
     p.database.kind = current.database.kind;
     p.database.socket = current.database.socket;
+    // The socket the installation names is structure, not a value.
+    p.database.host = current.database.host.clone();
     p.database.name = current.database.name.clone();
     p.database.user = current.database.user.clone();
     p.php.sessions_in_redis = current.cache.kind != CacheKind::ApcuOnly && p.php.sessions_in_redis;

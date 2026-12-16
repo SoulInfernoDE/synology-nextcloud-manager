@@ -198,6 +198,40 @@ fn common_settings(p: &Profile) -> BTreeMap<String, String> {
     m
 }
 
+/// A Redis `session.save_path` as it works: the address and the parameters
+/// as a set; order does not matter, and `weight=1` (phpredis' default, only
+/// used to spread sessions over several servers) is the same as none.
+fn session_path_meaning(v: &str) -> (String, BTreeMap<String, String>) {
+    let v = v.trim().trim_matches('"');
+    let (base, query) = v.split_once('?').unwrap_or((v, ""));
+    let params = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .filter(|(k, v)| !(*k == "weight" && *v == "1"))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    (base.to_string(), params)
+}
+
+/// Whether two `session.save_path` values mean the same.
+pub fn same_session_path(a: &str, b: &str) -> bool {
+    session_path_meaning(a) == session_path_meaning(b)
+}
+
+/// In a Web Station profile about to be written, the current
+/// `session.save_path` stays as it is written when it means the same.
+pub fn keep_session_path(new: &mut serde_json::Value, current: Option<&serde_json::Value>) {
+    let key = "session.save_path";
+    let Some(cur) = current.and_then(|c| c.get("php_settings")).and_then(|s| s.get(key)).and_then(serde_json::Value::as_str) else {
+        return;
+    };
+    let Some(settings) = new.get_mut("php_settings").and_then(serde_json::Value::as_object_mut) else { return };
+    if settings.get(key).and_then(serde_json::Value::as_str).is_some_and(|n| same_session_path(n, cur)) {
+        let kept = quoted([(key.to_string(), cur.trim_matches('"').to_string())].into_iter().collect());
+        settings.insert(key.into(), serde_json::Value::String(kept[key].clone()));
+    }
+}
+
 /// `session.save_path` for Redis: socket or host, the session database and
 /// the password placeholder (filled in by the helper).
 pub fn redis_session_path(p: &Profile) -> String {
@@ -354,6 +388,19 @@ mod tests {
 
     fn facts() -> SystemFacts {
         SystemFacts { memory_mb: 8192, interfaces: vec!["ovs_eth0".into()], ..SystemFacts::default() }
+    }
+
+    #[test]
+    fn session_paths_mean_the_same_in_any_order() {
+        let mine = "unix:///v/sockets/redis/redis.sock?auth=@@NCM_SECRET:redis_external_password@@&persistent=1&weight=1&database=10";
+        let manager = "\"unix:///v/sockets/redis/redis.sock?persistent=1&database=10&auth=@@NCM_SECRET:redis_external_password@@\"";
+        assert!(same_session_path(mine, manager));
+        assert!(!same_session_path(mine, &manager.replace("database=10", "database=11")));
+        assert!(!same_session_path(&mine.replace("weight=1", "weight=2"), manager));
+        let mut new = serde_json::json!({ "php_settings": { "session.save_path": manager } });
+        let current = serde_json::json!({ "php_settings": { "session.save_path": mine } });
+        keep_session_path(&mut new, Some(&current));
+        assert_eq!(new["php_settings"]["session.save_path"], format!("\"{mine}\""));
     }
 
     #[test]

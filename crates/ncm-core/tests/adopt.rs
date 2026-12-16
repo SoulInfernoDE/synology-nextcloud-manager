@@ -325,6 +325,34 @@ fn adopting_the_managers_own_project_changes_nothing() {
     assert!(p.kept.leave_containers && p.kept.leave_sysctl && p.kept.leave_web_conf);
 }
 
+/// The session line written in another order, with `weight=1`, and a
+/// database socket named after MariaDB: adopting keeps both as they are,
+/// and the recommendation names the same socket.
+#[test]
+fn the_users_own_spelling_stays() {
+    let mut o = prod();
+    let sock = "/volume1/docker/stack/sockets/mariadb/mariadb.sock";
+    o.system_config.insert("dbhost".into(), json!(format!("localhost:{sock}")));
+    o.php_fpm.insert("mysqli.default_socket".into(), sock.into());
+    o.php_fpm.insert("pdo_mysql.default_socket".into(), sock.into());
+    o.php_fpm.insert(
+        "session.save_path".into(),
+        "unix:///volume1/docker/stack/sockets/redis/redis.sock?auth=@@NCM_SECRET:redis_external_password@@&persistent=1&weight=1&database=10".into(),
+    );
+    o.open_basedir =
+        Some(o.open_basedir.clone().unwrap().replace("/volume1/docker/stack/sockets:", "/volume1/docker/stack/sockets/mariadb:"));
+    let mut p = adopt::profile_from(&o, InstanceKind::Native, &facts());
+    adopt::own_redis(&mut p, &o);
+    let steps = plan_all(&o, &p);
+    assert!(steps.is_empty(), "an adopted installation would change:\n{}", steps.join("\n"));
+    // Nothing about the socket is kept: the target already names it.
+    assert!(!p.kept.php_ini.contains_key("mysqli.default_socket"), "{:?}", p.kept.php_ini);
+    let rec = adopt::with_template(&o, InstanceKind::Native, &facts(), ncm_core::templates::suggested(&facts()));
+    assert_eq!(php::fpm_settings(&rec)["mysqli.default_socket"], sock);
+    assert!(php::open_basedir(&rec, &facts()).contains("/volume1/docker/stack/sockets/mariadb"));
+    assert!(!php::open_basedir(&rec, &facts()).contains("/mysqld"));
+}
+
 #[test]
 fn a_recommendation_taken_changes_only_that() {
     let o = prod();

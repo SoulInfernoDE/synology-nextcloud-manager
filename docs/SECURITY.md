@@ -80,7 +80,7 @@ exactly these points, nothing more:
 
 | Area | What is allowed now | What stays refused |
 |---|---|---|
-| PHP `session.save_path` | `unix://` with a socket below a volume or the SynoCommunity package's socket; `tcp://` with a checked host name or address; only the parameters `persistent`, `database`, `timeout`, `read_timeout` and `auth`, each once; `auth` only as the placeholder of the manager's two Redis secrets or plain characters | other parameters (`prefix`, …), other secrets, DSM's `/run/synocached.sock`, paths with `..` or `@` folders |
+| PHP `session.save_path` | `unix://` with a socket below a volume or the SynoCommunity package's socket; `tcp://` with a checked host name or address; only the parameters `persistent`, `database`, `timeout`, `read_timeout`, `weight` and `auth`, each once; `auth` only as the placeholder of the manager's two Redis secrets or plain characters | other parameters (`prefix`, …), other secrets, DSM's `/run/synocached.sock`, paths with `..` or `@` folders |
 | SynoCommunity package's `redis.conf` | one marked block at the end with `unixsocket` (only the package's own socket), `unixsocketperm`, `requirepass`, `maxmemory`, `maxmemory-policy` | everything else (`loadmodule`, `dir`, `dbfilename`, `rename-command`, `bind`, …) |
 | Folder of that file | the package's own folder only, the file written without following a link in its place (the folder belongs to the package user `sc-redis`) | any other folder below `@appdata` |
 | `occ` | `background:ajax`, `background:webcron`, `config:system:delete` | as before |
