@@ -97,7 +97,7 @@ pub fn settings_report(app: &App, id: &str) -> Result<ncm_api::SettingsReport, A
     let facts = app.store.read(|s| s.system.clone());
     let recommended = recommended_profile(&record, &observed, &facts);
     let zf = zone_facts(&facts, &target, &observed);
-    let settings = ncm_core::settings::states(&observed, &target, &recommended, &zf, &record.recommended_seen);
+    let settings = ncm_core::settings::states(&observed, &target, &recommended, &zf, &record.recommended_seen, &record.kept_choices);
     let database_managed = match target.database.kind {
         ncm_api::DatabaseKind::MariadbContainer => record.surroundings.project_managed,
         ncm_api::DatabaseKind::Mariadb10Package => true,
@@ -114,6 +114,20 @@ pub fn settings_report(app: &App, id: &str) -> Result<ncm_api::SettingsReport, A
 }
 
 /// Remembers the recommendations at the time a target is saved.
+/// The user keeps the current value of a setting: it is no longer offered
+/// as an improvement while the recommendation stays the same.
+pub fn keep_setting(app: &App, id: &str, key: &str) -> Result<(), ApiError> {
+    let report = settings_report(app, id)?;
+    let state = report.settings.iter().find(|s| s.key == key).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
+    let recommended = state.recommended.clone();
+    app.store.write(|s| {
+        if let Some(r) = s.instances.get_mut(id) {
+            r.kept_choices.insert(key.to_string(), recommended);
+        }
+    });
+    Ok(())
+}
+
 pub fn remember_recommendations(record: &mut InstanceRecord, facts: &SystemFacts) {
     if let (Some(target), Some(observed)) = (record.profile.clone(), record.observed.clone()) {
         let recommended = recommended_profile(record, &observed, facts);
@@ -157,7 +171,20 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     let surroundings = surroundings(app, &record, &observed, &profile);
     // Adopted before the manager could tell its own containers from others:
     // the target keeps its address and gets the right kind.
-    let corrected = surroundings.redis_foreign && ncm_core::adopt::own_redis(&mut profile, &observed) && record.profile.is_some();
+    let mut corrected = surroundings.redis_foreign && ncm_core::adopt::own_redis(&mut profile, &observed) && record.profile.is_some();
+    // A target saved before 0.4.0 does not know what it keeps: the values a
+    // plan would write differently stay as found, and so do the parts the
+    // manager did not set up itself. Nothing changes on the NAS.
+    if record.adopted && record.profile.is_some() && !record.kept_known {
+        let mut kept = ncm_core::adopt::kept_as_found(&profile, &observed, &facts);
+        let cli = ncm_core::plan::file_key(&ncm_core::protocol::ManagedFile::PhpCliIni { php: profile.runtime.php_version.clone() });
+        kept.leave_php_cli = !surroundings.files.get(&cli).is_some_and(|c| c.contains("Manager for Nextcloud"));
+        kept.leave_web_conf = !(observed.apache_user_conf_managed || observed.nginx_user_conf_managed);
+        kept.leave_sysctl = !observed.sysctl_managed;
+        kept.leave_containers = !surroundings.project_managed;
+        profile.kept = kept;
+        corrected = true;
+    }
     if corrected {
         record.profile = Some(profile.clone());
     }
@@ -169,11 +196,17 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     let mut rated = rules::check(&observed, &profile, &zf);
     limit_fixes(&mut rated, &profile, &surroundings);
     let mut findings = rules::findings(&rated);
+    // A check about a setting is fixed by taking that setting's recommendation.
+    for f in &mut findings {
+        if let Some((_, keys)) = ncm_core::settings::FINDING_SETTINGS.iter().find(|(id, _)| *id == f.id) {
+            f.settings = keys.iter().map(|k| (*k).to_string()).collect();
+        }
+    }
     // Checks follow the user's target: a target the user chose on purpose
     // and that is applied is a note, unless the target is unsafe.
     if record.profile.is_some() {
         let recommended = recommended_profile(&record, &observed, &facts);
-        let states = ncm_core::settings::states(&observed, &profile, &recommended, &zf, &record.recommended_seen);
+        let states = ncm_core::settings::states(&observed, &profile, &recommended, &zf, &record.recommended_seen, &record.kept_choices);
         let unsafe_keys: Vec<String> = ncm_core::validate::validate(&profile, &facts)
             .issues
             .into_iter()
@@ -194,6 +227,9 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
             r.surroundings = surroundings;
             if corrected {
                 r.profile = Some(profile.clone());
+            }
+            if r.adopted {
+                r.kept_known = true;
             }
             r.checked_at = Some(ncm_core::now());
         }
@@ -357,6 +393,10 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
                 SettingsArea::Redis if native => list.extend([Fix::RedisSwitch, Fix::SettingsPhp, Fix::PhpCli]),
                 SettingsArea::Redis => list.push(Fix::RedisSwitch),
                 SettingsArea::Database => list.push(Fix::DbConfig),
+                SettingsArea::System => {
+                    list.extend([Fix::PhpCli, Fix::Sysctl, Fix::WebService, Fix::DbConfig, Fix::RedisConfig]);
+                    list.push(if profile.runtime.web_server == WebServer::Nginx { Fix::NginxConf } else { Fix::ApacheConf });
+                }
             }
         }
         list
@@ -421,7 +461,7 @@ pub fn stored_plan(app: &App, id: &str) -> Option<StoredPlan> {
 /// Runs a job's steps.
 pub fn run_job(run: &Run) -> Outcome {
     match run.spec.clone() {
-        Spec::Discover => discover(run),
+        Spec::Discover { roots } => discover(run, &roots),
         Spec::Check { instance, deep } => {
             run.set_steps(vec![step(if deep { "step-check-deep" } else { "step-check" })]);
             run.start_step(0);
@@ -470,14 +510,14 @@ pub fn run_job(run: &Run) -> Outcome {
     }
 }
 
-fn discover(run: &Run) -> Outcome {
+fn discover(run: &Run, roots: &[String]) -> Outcome {
     let app = &run.app;
     run.set_steps(vec![step("step-facts"), step("step-discover")]);
     run.start_step(0);
     let facts = facts(app);
     run.end_step(0, StepState::Done, &format!("DSM {} · {} MB", facts.dsm_version, facts.memory_mb));
     run.start_step(1);
-    let found = match app.ask(&Request::Discover) {
+    let found = match app.ask(&Request::Discover { roots: roots.to_vec() }) {
         Ok(v) => serde_json::from_value::<Vec<crate::helper::discover::Found>>(v).unwrap_or_default(),
         Err(e) => {
             run.end_step(1, StepState::Failed, &e.log());
@@ -503,6 +543,8 @@ fn discover(run: &Run) -> Outcome {
                 checked_at: None,
                 profile_history: Default::default(),
                 recommended_seen: Default::default(),
+                kept_choices: Default::default(),
+                kept_known: false,
                 target_before_save: None,
             });
             if !f.instance.php.is_empty() {
@@ -961,6 +1003,9 @@ fn install(run: &Run, r: &InstallRequest) -> Outcome {
                 checked_at: None,
                 profile_history: Default::default(),
                 recommended_seen: Default::default(),
+                kept_choices: Default::default(),
+                // A new installation has nothing to keep.
+                kept_known: true,
                 target_before_save: None,
             },
         );
@@ -1177,8 +1222,26 @@ pub fn adopt(app: &App, id: &str, template: Option<ncm_api::TemplateId>) -> Resu
         if r.surroundings.redis_foreign {
             ncm_core::adopt::own_redis(&mut profile, &observed);
         }
+        // The folders of the manager's own project are read from its compose
+        // file, so a later rewrite keeps the data where it is.
+        let compose = ncm_core::plan::file_key(&ncm_core::protocol::ManagedFile::Compose { project: profile.paths.project.clone() });
+        if let Some(c) = r.surroundings.files.get(&compose) {
+            for (dest, field) in [(":/var/lib/mysql", &mut profile.paths.database), (":/backups", &mut profile.paths.backups)] {
+                if let Some(src) =
+                    c.lines().find_map(|l| l.trim().trim_start_matches('-').trim().trim_matches('"').strip_suffix(dest).map(str::to_string))
+                {
+                    *field = src;
+                }
+            }
+        }
+        // The manager's own command line file is no part to leave alone.
+        let cli = ncm_core::plan::file_key(&ncm_core::protocol::ManagedFile::PhpCliIni { php: profile.runtime.php_version.clone() });
+        if r.surroundings.files.get(&cli).is_some_and(|c| c.contains("Manager for Nextcloud")) {
+            profile.kept.leave_php_cli = false;
+        }
         r.profile = Some(profile.clone());
         r.adopted = true;
+        r.kept_known = true;
         remember_recommendations(r, &facts);
         Ok((profile, r.clone()))
     })?;

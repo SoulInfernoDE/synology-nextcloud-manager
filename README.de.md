@@ -27,10 +27,12 @@ einer Schaltfläche zum Rückgängigmachen danach.
     MariaDB und Redis in Container Manager, nur über lokale Sockets verbunden,
     oder
   - **ganz in Container Manager** mit dem offiziellen Image.
-- **Übernimmt** eine bestehende Installation, so wie sie ist, oder **geht
-  die Abweichungen** von der Empfehlung einzeln durch: Voreingestellt ist
-  „So lassen“, vorgeschlagen werden nur Änderungen für Stabilität und
-  Datensicherheit.
+- **Übernimmt** eine bestehende Installation, ohne etwas zu ändern: Auch
+  Werte und Bausteine, die die Einstellungsseite nicht zeigt, bleiben, wie
+  sie sind. **Verbesserungen** stehen danach nach Bedeutung geordnet bereit,
+  jede wird einzeln mit einer Vorschau genau dieser Änderung angewendet oder
+  so gelassen. Wird noch nichts gefunden, führt ein Assistent weiter:
+  erneut suchen, den Ordner angeben oder Nextcloud neu einrichten.
 - **Übersicht mit Ampel** und Befundkarten in den Gruppen Leistung, Datenbank,
   Sicherheit, Protokolle, Nach DSM-Updates und Experte.
 - **Behebt** Befunde mit einem Plan: Sie sehen für jede Datei und jede Einstellung

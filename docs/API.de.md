@@ -89,6 +89,16 @@ x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
   "nextcloud", "background_jobs", "redis", "database"]}` plant nur diese
   Bereiche; das Profil wird beim Anwenden gespeichert und bei Rückgängig
   zurückgesetzt.
+- `POST /api/v1/instances/{id}/keep` mit `{"key": …}` lässt den aktuellen
+  Wert einer Einstellung stehen; sie wird erst wieder als Verbesserung
+  angeboten, wenn sich die Empfehlung ändert (`kept` im
+  Einstellungsbericht).
+- `POST /api/v1/instances/discover` nimmt optional `{"path": …}` an, einen
+  Ordner auf einem Volume, in dem zusätzlich gesucht wird.
+- Befunde tragen `settings`: die Einstellungen, um die es geht; behoben
+  werden sie, indem deren Empfehlung übernommen wird (Bereich `system`
+  umfasst PHP der Kommandozeile, den Webserver-Block, Kernelwerte, HSTS und
+  die Einstellungen von Datenbank und Redis).
 - `GET /api/v1/instances/{id}/settings` liefert jede Einstellung mit
   `current`, `target`, `recommended`, `importance` (`advised`, `useful`,
   `optional`) und `current_higher`, dazu `database_managed` und

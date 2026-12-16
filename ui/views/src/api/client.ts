@@ -47,7 +47,10 @@ export class Api {
   templates = () => this.call<T.TemplateInfo[]>('GET', '/api/v1/templates');
   validate = (p: T.Profile) => this.call<T.Validation>('POST', '/api/v1/validate', p);
   instances = () => this.call<T.InstanceSummary[]>('GET', '/api/v1/instances');
-  discover = () => this.call<T.Job>('POST', '/api/v1/instances/discover');
+  discover = (path?: string) =>
+    this.call<T.Job>('POST', '/api/v1/instances/discover', path ? { path } : undefined);
+  keep = (id: string, key: string) =>
+    this.call<unknown>('POST', `/api/v1/instances/${id}/keep`, { key });
   instance = (id: string) => this.call<T.InstanceDetail>('GET', `/api/v1/instances/${id}`);
   check = (id: string, deep = false) =>
     this.call<T.Job>('POST', `/api/v1/instances/${id}/check${deep ? '?deep=true' : ''}`);

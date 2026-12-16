@@ -252,7 +252,7 @@ pub fn dispatch(request: Request, package: &str) -> Response {
             json!({ "version": env!("CARGO_PKG_VERSION"), "protocol": protocol::VERSION, "task": tasks::helper_task_exists() }),
         ),
         Request::Facts => result(serde_json::to_value(facts::facts()).map_err(|e| e.to_string())),
-        Request::Discover => result(serde_json::to_value(discover::discover()).map_err(|e| e.to_string())),
+        Request::Discover { roots } => result(serde_json::to_value(discover::discover(&roots)).map_err(|e| e.to_string())),
         Request::Observe { instance, deep } => {
             result(observe::observe(&instance, deep).and_then(|o| serde_json::to_value(o).map_err(|e| e.to_string())))
         }

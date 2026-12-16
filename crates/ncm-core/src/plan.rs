@@ -126,6 +126,10 @@ pub fn build(
     if fixes.contains(&Fix::NextcloudConfig) && p.runtime.kind == RuntimeKind::Native {
         fixes.push(Fix::PhpCli);
     }
+    // The whole PHP profile includes the settings of the page.
+    if fixes.contains(&Fix::PhpProfile) {
+        fixes.retain(|f| *f != Fix::SettingsPhp);
+    }
     fixes.sort();
     fixes.dedup();
     let mut b = Builder { p, o, facts, instance, s, plan_id, steps: Vec::new(), warnings: Vec::new() };
@@ -146,16 +150,27 @@ pub fn build(
     for fix in fixes {
         match fix {
             Fix::PhpProfile if native => php_profile(&mut b),
-            Fix::PhpCli if native => {
-                let ini = php::cli_ini(p);
+            Fix::PhpCli if native && !p.kept.leave_php_cli => {
+                // Extensions another ini already loads are not loaded twice
+                // ("Module already loaded" on every run).
+                let key = file_key(&ManagedFile::PhpCliIni { php: p.runtime.php_version.clone() });
+                let own = s.files.get(&key).cloned().unwrap_or_default();
+                let ini: String = php::cli_ini(p)
+                    .lines()
+                    .filter(|l| {
+                        let ext = l.strip_prefix("extension = ").and_then(|e| e.strip_suffix(".so"));
+                        ext.is_none_or(|e| own.contains(l) || !o.php_extensions_cli.iter().any(|x| x == e))
+                    })
+                    .map(|l| format!("{l}\n"))
+                    .collect();
                 let target = format!("{}/{}", php::cli_ini_dir(&p.runtime.php_version), php::CLI_INI_NAME);
                 b.write_file("change-php-cli", ManagedFile::PhpCliIni { php: p.runtime.php_version.clone() }, &target, ini);
             }
-            Fix::ApacheConf if native => {
+            Fix::ApacheConf if native && !p.kept.leave_web_conf => {
                 b.write_block("change-apache-conf", BlockFile::ApacheUserConf, apache::USER_CONF, apache::user_conf_block(p));
             }
-            Fix::NginxConf if native => nginx_conf(&mut b),
-            Fix::Sysctl => {
+            Fix::NginxConf if native && !p.kept.leave_web_conf => nginx_conf(&mut b),
+            Fix::Sysctl if !p.kept.leave_sysctl => {
                 let before = b.steps.len();
                 b.write_block("change-sysctl", BlockFile::Sysctl, sysctl::FILE, sysctl::block(&p.kernel.values));
                 if b.steps.len() > before || o.sysctl.iter().any(|(k, v)| p.kernel.values.get(k).is_some_and(|w| w != v)) {
@@ -163,6 +178,7 @@ pub fn build(
                 }
             }
             Fix::NextcloudConfig => nc_config(&mut b),
+            Fix::CronTask if p.kept.leave_cron => {}
             Fix::CronTask if nextcloud::background_mode(p) != "cron" => {
                 if let Some(t) = &o.cron_task
                     && config::cron::is_manager_task(&t.name)
@@ -217,7 +233,7 @@ pub fn build(
             }
             Fix::DbConfig => db_config(&mut b),
             Fix::RedisConfig => redis_config(&mut b),
-            Fix::WebService => {
+            Fix::WebService if p.web.hsts && o.portal.as_ref().is_some_and(|x| !x.hsts) => {
                 if let Some(portal) = &s.portal_id {
                     b.push(
                         "change-portal-hsts",
@@ -268,6 +284,9 @@ fn redis_source(b: &mut Builder<'_>) {
             // Nextcloud already uses this Redis: only changed files, then a restart.
             let current = b.o.system_config.get("redis").and_then(|r| r.get("host")).and_then(|h| h.as_str());
             let same = config::redis::target(p).is_some_and(|t| current == Some(t.host.as_str()));
+            if same && b.p.kept.leave_containers {
+                return;
+            }
             if same {
                 let before = b.steps.len();
                 let file = |p: &Profile| if own { compose::redis_project_services(p) } else { compose::native_services(p) };
@@ -367,6 +386,11 @@ fn redis_source(b: &mut Builder<'_>) {
                 b.warnings.push("plan-redis-package-missing".into());
                 return;
             }
+            // Nextcloud already uses the package as it is set up.
+            let current = b.o.system_config.get("redis").and_then(|r| r.get("host")).and_then(|h| h.as_str());
+            if p.kept.leave_containers && current == Some(redis::PACKAGE_SOCKET) {
+                return;
+            }
             b.push(
                 "change-secret-redis",
                 "secret:redis_password",
@@ -440,8 +464,20 @@ fn php_profile(b: &mut Builder<'_>) {
         return;
     };
     let new = php::web_station_profile(b.p, b.facts, b.s.php_profile_uuid.as_deref(), backend);
-    let before = b.s.php_profile.as_ref().map(pretty_profile).unwrap_or_default();
-    let after = pretty_profile(&new);
+    // Web Station stores some values with quotes, PHP reports them without.
+    let unquoted = |v: &serde_json::Value| {
+        let mut v = v.clone();
+        if let Some(m) = v.get_mut("php_settings").and_then(serde_json::Value::as_object_mut) {
+            for x in m.values_mut() {
+                if let Some(s) = x.as_str() {
+                    *x = serde_json::Value::String(s.trim_matches('"').to_string());
+                }
+            }
+        }
+        v
+    };
+    let before = b.s.php_profile.as_ref().map(|v| pretty_profile(&unquoted(v))).unwrap_or_default();
+    let after = pretty_profile(&unquoted(&new));
     if before == after {
         return;
     }
@@ -466,7 +502,9 @@ fn php_values(b: &mut Builder<'_>) {
         return;
     };
     let mut new = php::web_station_profile(b.p, b.facts, b.s.php_profile_uuid.as_deref(), backend);
-    for key in ["open_basedir", "extensions", "fpm_settings", "profile_name"] {
+    // Extensions and workers are not part of these settings; open_basedir
+    // follows the target (which an adoption keeps as found).
+    for key in ["extensions", "fpm_settings", "profile_name"] {
         if let Some(v) = current.get(key)
             && !(v.is_string() && v.as_str() == Some(""))
         {
@@ -480,12 +518,13 @@ fn php_values(b: &mut Builder<'_>) {
     {
         list.push(serde_json::json!("redis"));
     }
-    // Settings the page does not show keep their current values.
+    // Values the target does not set keep their current values; all others
+    // follow the target, which keeps what an adoption found.
     if let (Some(serde_json::Value::Object(cur)), Some(serde_json::Value::Object(wanted))) =
         (current.get("php_settings"), new.get_mut("php_settings"))
     {
         for (k, v) in cur {
-            if !php::SETTINGS_PAGE_KEYS.contains(&k.as_str()) {
+            if !wanted.contains_key(k) && !b.p.kept.php_ini.get(k).is_some_and(String::is_empty) {
                 wanted.insert(k.clone(), v.clone());
             }
         }
@@ -630,6 +669,7 @@ fn nc_config(b: &mut Builder<'_>) {
         b.occ("change-nc-cron", vec![format!("background:{mode}")]);
     }
     if b.p.runtime.kind == RuntimeKind::Native
+        && !b.p.kept.unset("htaccess.RewriteBase")
         && b.o.system_config.get("htaccess.RewriteBase").and_then(|v| v.as_str()) != Some("/")
         && b.p.runtime.web_server == WebServer::Apache
     {
@@ -638,6 +678,9 @@ fn nc_config(b: &mut Builder<'_>) {
 }
 
 fn db_config(b: &mut Builder<'_>) {
+    if b.p.kept.leave_containers {
+        return;
+    }
     match b.p.database.kind {
         DatabaseKind::MariadbContainer if !b.s.project_managed => b.warnings.push("plan-db-not-managed".into()),
         DatabaseKind::MariadbContainer => {
@@ -681,6 +724,9 @@ fn db_config(b: &mut Builder<'_>) {
 }
 
 fn redis_config(b: &mut Builder<'_>) {
+    if b.p.kept.leave_containers {
+        return;
+    }
     if b.p.cache.kind != CacheKind::RedisContainer || (!b.s.project_managed && b.p.cache.project.is_empty()) {
         b.warnings.push("plan-redis-not-managed".into());
         return;

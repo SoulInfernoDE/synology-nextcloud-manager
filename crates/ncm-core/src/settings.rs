@@ -21,15 +21,21 @@ enum Cmp {
     Number,
     Zone,
     List,
+    /// Colon-separated paths, order does not matter.
+    Paths,
 }
 
 struct Def {
     key: &'static str,
     area: SettingsArea,
     native_only: bool,
+    /// The Nextcloud value it sets, which an adoption may keep unset.
+    unset: Option<&'static str>,
     cmp: Cmp,
     target: fn(&Profile, &SystemFacts) -> Option<String>,
-    current: fn(&Observed, &SystemFacts) -> Option<String>,
+    /// What the installation has; the target is given for values that
+    /// depend on it (what an adoption would keep).
+    current: fn(&Observed, &Profile, &SystemFacts) -> Option<String>,
 }
 
 fn sys(o: &Observed, key: &str) -> Option<String> {
@@ -82,127 +88,143 @@ const DEFS: &[Def] = &[
         key: "php.memory_limit",
         area: SettingsArea::Php,
         native_only: true,
+        unset: Some("php:memory_limit"),
         cmp: Cmp::Size,
         target: |p, _| Some(p.php.memory_limit.clone()),
-        current: |o, _| fpm(o, "memory_limit"),
+        current: |o, _, _| fpm(o, "memory_limit"),
     },
     Def {
         key: "php.upload_max_filesize",
         area: SettingsArea::Php,
         native_only: true,
+        unset: Some("php:upload_max_filesize"),
         cmp: Cmp::Size,
         target: |p, _| Some(p.php.upload_max_filesize.clone()),
-        current: |o, _| fpm(o, "upload_max_filesize"),
+        current: |o, _, _| fpm(o, "upload_max_filesize"),
     },
     Def {
         key: "php.post_max_size",
         area: SettingsArea::Php,
         native_only: true,
+        unset: Some("php:post_max_size"),
         cmp: Cmp::Size,
         target: |p, _| Some(p.php.post_max_size.clone()),
-        current: |o, _| fpm(o, "post_max_size"),
+        current: |o, _, _| fpm(o, "post_max_size"),
     },
     Def {
         key: "php.max_execution_time",
         area: SettingsArea::Php,
         native_only: true,
+        unset: Some("php:max_execution_time"),
         cmp: Cmp::Number,
         target: |p, _| Some(p.php.max_execution_time.to_string()),
-        current: |o, _| fpm(o, "max_execution_time"),
+        current: |o, _, _| fpm(o, "max_execution_time"),
     },
     Def {
         key: "php.opcache_memory_mb",
         area: SettingsArea::Php,
         native_only: true,
+        unset: Some("php:opcache.memory_consumption"),
         cmp: Cmp::Number,
         target: |p, _| Some(p.php.opcache_memory_mb.to_string()),
-        current: |o, _| fpm(o, "opcache.memory_consumption"),
+        current: |o, _, _| fpm(o, "opcache.memory_consumption"),
     },
     Def {
         key: "php.opcache_interned_strings_mb",
         area: SettingsArea::Php,
         native_only: true,
+        unset: Some("php:opcache.interned_strings_buffer"),
         cmp: Cmp::Number,
         target: |p, _| Some(p.php.opcache_interned_strings_mb.to_string()),
-        current: |o, _| fpm(o, "opcache.interned_strings_buffer"),
+        current: |o, _, _| fpm(o, "opcache.interned_strings_buffer"),
     },
     Def {
         key: "php.timezone",
         area: SettingsArea::Php,
         native_only: true,
+        unset: Some("php:date.timezone"),
         cmp: Cmp::Zone,
         target: zone,
-        current: |o, _| fpm(o, "date.timezone"),
+        current: |o, _, _| fpm(o, "date.timezone"),
     },
     Def {
         key: "php.cli_memory_limit",
         area: SettingsArea::Php,
         native_only: true,
+        unset: None,
         cmp: Cmp::Size,
         target: |p, _| Some(p.php.cli_memory_limit.clone()),
-        current: |o, _| o.php_cli.get("memory_limit").cloned(),
+        current: |o, _, _| o.php_cli.get("memory_limit").cloned(),
     },
     // Nextcloud
     Def {
         key: "nextcloud.default_phone_region",
         area: SettingsArea::Nextcloud,
         native_only: false,
+        unset: Some("default_phone_region"),
         cmp: Cmp::Text,
         target: |p, _| Some(p.nextcloud.default_phone_region.clone()),
-        current: |o, _| Some(sys(o, "default_phone_region").unwrap_or_default()),
+        current: |o, _, _| Some(sys(o, "default_phone_region").unwrap_or_default()),
     },
     Def {
         key: "nextcloud.maintenance_window_start",
         area: SettingsArea::Nextcloud,
         native_only: false,
+        unset: Some("maintenance_window_start"),
         cmp: Cmp::Number,
         target: |p, _| Some(p.nextcloud.maintenance_window_start.to_string()),
-        current: |o, _| sys(o, "maintenance_window_start"),
+        current: |o, _, _| sys(o, "maintenance_window_start"),
     },
     Def {
         key: "nextcloud.loglevel",
         area: SettingsArea::Nextcloud,
         native_only: false,
+        unset: Some("loglevel"),
         cmp: Cmp::Number,
         target: |p, _| Some(p.nextcloud.loglevel.to_string()),
-        current: |o, _| Some(sys(o, "loglevel").unwrap_or_else(|| "2".into())),
+        current: |o, _, _| Some(sys(o, "loglevel").unwrap_or_else(|| "2".into())),
     },
     Def {
         key: "nextcloud.log_rotate_size",
         area: SettingsArea::Nextcloud,
         native_only: false,
+        unset: Some("log_rotate_size"),
         cmp: Cmp::Number,
         target: |p, _| Some(p.nextcloud.log_rotate_size.to_string()),
-        current: |o, _| Some(sys(o, "log_rotate_size").unwrap_or_else(|| "104857600".into())),
+        current: |o, _, _| Some(sys(o, "log_rotate_size").unwrap_or_else(|| "104857600".into())),
     },
     Def {
         key: "nextcloud.log_timezone",
         area: SettingsArea::Nextcloud,
         native_only: false,
+        unset: Some("logtimezone"),
         cmp: Cmp::Zone,
         target: |p, _| Some(if p.nextcloud.log_timezone.is_empty() { "UTC".into() } else { p.nextcloud.log_timezone.clone() }),
-        current: |o, _| Some(sys(o, "logtimezone").unwrap_or_else(|| "UTC".into())),
+        current: |o, _, _| Some(sys(o, "logtimezone").unwrap_or_else(|| "UTC".into())),
     },
     Def {
         key: "paths.temp",
         area: SettingsArea::Nextcloud,
         native_only: false,
+        unset: Some("tempdirectory"),
         cmp: Cmp::Text,
         target: |p, _| Some(p.paths.temp.clone()),
-        current: |o, _| Some(sys(o, "tempdirectory").unwrap_or_default()),
+        current: |o, _, _| Some(sys(o, "tempdirectory").unwrap_or_default()),
     },
     Def {
         key: "nextcloud.cache_path",
         area: SettingsArea::Nextcloud,
         native_only: false,
+        unset: Some("cache_path"),
         cmp: Cmp::Text,
         target: |p, _| Some(p.nextcloud.cache_path.clone()),
-        current: |o, _| Some(sys(o, "cache_path").unwrap_or_default()),
+        current: |o, _, _| Some(sys(o, "cache_path").unwrap_or_default()),
     },
     Def {
         key: "nextcloud.overwrite_cli_url",
         area: SettingsArea::Nextcloud,
         native_only: false,
+        unset: Some("overwrite.cli.url"),
         cmp: Cmp::Text,
         target: |p, _| {
             Some(if p.nextcloud.overwrite_cli_url.is_empty() && !p.hostname.is_empty() {
@@ -211,15 +233,16 @@ const DEFS: &[Def] = &[
                 p.nextcloud.overwrite_cli_url.clone()
             })
         },
-        current: |o, _| sys(o, "overwrite.cli.url"),
+        current: |o, _, _| sys(o, "overwrite.cli.url"),
     },
     Def {
         key: "nextcloud.trusted_domains",
         area: SettingsArea::Nextcloud,
         native_only: false,
+        unset: None,
         cmp: Cmp::List,
         target: |p, _| Some(nextcloud::trusted_domains(p).join("\n")),
-        current: |o, _| {
+        current: |o, _, _| {
             o.system_config
                 .get("trusted_domains")
                 .and_then(|v| v.as_array())
@@ -231,82 +254,92 @@ const DEFS: &[Def] = &[
         key: "nextcloud.background_mode",
         area: SettingsArea::BackgroundJobs,
         native_only: false,
+        unset: None,
         cmp: Cmp::Text,
         target: |p, _| Some(nextcloud::background_mode(p).to_string()),
-        current: |o, _| o.background_mode.clone(),
+        current: |o, _, _| o.background_mode.clone(),
     },
     Def {
         key: "cron.interval_minutes",
         area: SettingsArea::BackgroundJobs,
         native_only: false,
+        unset: None,
         cmp: Cmp::Number,
         target: |p, _| (nextcloud::background_mode(p) == "cron").then(|| p.cron.interval_minutes.to_string()),
-        current: |o, _| o.cron_task.as_ref().filter(|t| t.enabled).map(|t| t.interval_minutes.to_string()),
+        current: |o, _, _| o.cron_task.as_ref().filter(|t| t.enabled).map(|t| t.interval_minutes.to_string()),
     },
     // Redis
     Def {
         key: "cache.kind",
         area: SettingsArea::Redis,
         native_only: false,
+        unset: None,
         cmp: Cmp::Text,
         target: |p, _| Some(redis_source(p)),
-        current: |o, _| Some(observed_redis_source(o)),
+        current: |o, _, _| Some(observed_redis_source(o)),
     },
     Def {
         key: "cache.locking",
         area: SettingsArea::Redis,
         native_only: false,
+        unset: None,
         cmp: Cmp::Text,
         target: |p, _| Some((redis::in_use(p) && p.cache.locking).to_string()),
-        current: |o, _| redis_in(o, "memcache.locking"),
+        current: |o, _, _| redis_in(o, "memcache.locking"),
     },
     Def {
         key: "cache.distributed",
         area: SettingsArea::Redis,
         native_only: false,
+        unset: None,
         cmp: Cmp::Text,
         target: |p, _| Some((redis::in_use(p) && p.cache.distributed).to_string()),
-        current: |o, _| redis_in(o, "memcache.distributed"),
+        current: |o, _, _| redis_in(o, "memcache.distributed"),
     },
     Def {
         key: "cache.local_in_redis",
         area: SettingsArea::Redis,
         native_only: false,
+        unset: None,
         cmp: Cmp::Text,
         target: |p, _| Some((redis::in_use(p) && p.cache.local_in_redis).to_string()),
-        current: |o, _| redis_in(o, "memcache.local"),
+        current: |o, _, _| redis_in(o, "memcache.local"),
     },
     Def {
         key: "php.sessions_in_redis",
         area: SettingsArea::Redis,
         native_only: true,
+        unset: None,
         cmp: Cmp::Text,
         target: |p, _| Some(redis::sessions(p).to_string()),
-        current: |o, _| Some(fpm(o, "session.save_handler").is_some_and(|h| h == "redis").to_string()),
+        current: |o, _, _| Some(fpm(o, "session.save_handler").is_some_and(|h| h == "redis").to_string()),
     },
     Def {
         key: "cache.maxmemory",
         area: SettingsArea::Redis,
         native_only: false,
+        unset: None,
         cmp: Cmp::Size,
         target: |p, _| (redis::in_use(p) && redis::manager_sets_memory(p)).then(|| p.cache.maxmemory.clone()),
-        current: |o, _| o.redis.as_ref().and_then(|r| r.maxmemory).map(|m| if m == 0 { "0".into() } else { format!("{}mb", m >> 20) }),
+        current: |o, _, _| o.redis.as_ref().and_then(|r| r.maxmemory).map(|m| if m == 0 { "0".into() } else { format!("{}mb", m >> 20) }),
     },
     Def {
         key: "cache.maxmemory_policy",
         area: SettingsArea::Redis,
         native_only: false,
+        unset: None,
         cmp: Cmp::Text,
         target: |p, _| (redis::in_use(p) && redis::manager_sets_memory(p)).then(|| p.cache.maxmemory_policy.clone()),
-        current: |o, _| o.redis.as_ref().and_then(|r| r.policy.clone()),
+        current: |o, _, _| o.redis.as_ref().and_then(|r| r.policy.clone()),
     },
     Def {
         key: "cache.dbindex",
         area: SettingsArea::Redis,
         native_only: false,
+        unset: None,
         cmp: Cmp::Number,
         target: |p, _| redis::in_use(p).then(|| p.cache.dbindex.to_string()),
-        current: |o, _| {
+        current: |o, _, _| {
             o.system_config.get("redis").and_then(|r| r.get("dbindex")).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))
         },
     },
@@ -315,57 +348,64 @@ const DEFS: &[Def] = &[
         key: "database.buffer_pool_size",
         area: SettingsArea::Database,
         native_only: false,
+        unset: None,
         cmp: Cmp::Size,
         target: |p, _| mariadb(p).then(|| p.database.buffer_pool_size.clone()),
-        current: |o, _| var(o, "innodb_buffer_pool_size").map(|v| size(&v)),
+        current: |o, _, _| var(o, "innodb_buffer_pool_size").map(|v| size(&v)),
     },
     Def {
         key: "database.max_connections",
         area: SettingsArea::Database,
         native_only: false,
+        unset: None,
         cmp: Cmp::Number,
         target: |p, _| mariadb(p).then(|| p.database.max_connections.to_string()),
-        current: |o, _| var(o, "max_connections"),
+        current: |o, _, _| var(o, "max_connections"),
     },
     Def {
         key: "database.max_allowed_packet",
         area: SettingsArea::Database,
         native_only: false,
+        unset: None,
         cmp: Cmp::Size,
         target: |p, _| mariadb(p).then(|| p.database.max_allowed_packet.clone()),
-        current: |o, _| var(o, "max_allowed_packet").map(|v| size(&v)),
+        current: |o, _, _| var(o, "max_allowed_packet").map(|v| size(&v)),
     },
     Def {
         key: "database.transaction_isolation",
         area: SettingsArea::Database,
         native_only: false,
+        unset: None,
         cmp: Cmp::Text,
         target: |p, _| mariadb(p).then(|| p.database.transaction_isolation.clone()),
-        current: |o, _| var(o, "transaction_isolation").or_else(|| var(o, "tx_isolation")),
+        current: |o, _, _| var(o, "transaction_isolation").or_else(|| var(o, "tx_isolation")),
     },
     Def {
         key: "database.tmp_table_size",
         area: SettingsArea::Database,
         native_only: false,
+        unset: None,
         cmp: Cmp::Size,
         target: |p, _| mariadb(p).then(|| p.database.tmp_table_size.clone()),
-        current: |o, _| var(o, "tmp_table_size").map(|v| size(&v)),
+        current: |o, _, _| var(o, "tmp_table_size").map(|v| size(&v)),
     },
     Def {
         key: "database.binlog",
         area: SettingsArea::Database,
         native_only: false,
+        unset: None,
         cmp: Cmp::Text,
         target: |p, _| mariadb(p).then(|| p.database.binlog.to_string()),
-        current: |o, _| var(o, "log_bin").map(|v| (v == "ON").to_string()),
+        current: |o, _, _| var(o, "log_bin").map(|v| (v == "ON").to_string()),
     },
     Def {
         key: "database.binlog_expire_days",
         area: SettingsArea::Database,
         native_only: false,
+        unset: None,
         cmp: Cmp::Number,
         target: |p, _| (mariadb(p) && p.database.binlog).then(|| p.database.binlog_expire_days.to_string()),
-        current: |o, _| {
+        current: |o, _, _| {
             var(o, "binlog_expire_logs_seconds")
                 .and_then(|v| v.parse::<u64>().ok())
                 .map(|s| (s / 86400).to_string())
@@ -376,11 +416,131 @@ const DEFS: &[Def] = &[
         key: "database.slow_log",
         area: SettingsArea::Database,
         native_only: false,
+        unset: None,
         cmp: Cmp::Text,
         target: |p, _| mariadb(p).then(|| p.database.slow_log.to_string()),
-        current: |o, _| var(o, "slow_query_log").map(|v| (v == "ON").to_string()),
+        current: |o, _, _| var(o, "slow_query_log").map(|v| (v == "ON").to_string()),
+    },
+    // Kept as found when adopted
+    Def {
+        key: "php.output_buffering",
+        area: SettingsArea::Php,
+        native_only: true,
+        unset: Some("php:output_buffering"),
+        cmp: Cmp::Text,
+        target: |p, _| Some(buffering(&p.php.output_buffering)),
+        current: |o, _, _| fpm(o, "output_buffering").map(|v| buffering(&v)),
+    },
+    Def {
+        key: "kept.open_basedir",
+        area: SettingsArea::Php,
+        native_only: true,
+        unset: None,
+        cmp: Cmp::Paths,
+        target: |p, f| Some(crate::config::php::effective_open_basedir(p, f)),
+        current: |o, _, _| o.open_basedir.clone(),
+    },
+    Def {
+        key: "kept.php_ini",
+        area: SettingsArea::Php,
+        native_only: true,
+        unset: None,
+        cmp: Cmp::Text,
+        target: |p, _| Some(listing(p.kept.php_ini.iter().map(|(k, v)| format!("{k} = {}", if v.is_empty() { "–" } else { v })))),
+        current: |o, p, f| {
+            Some(listing(
+                crate::adopt::kept_as_found(p, o, f).php_ini.iter().map(|(k, v)| format!("{k} = {}", if v.is_empty() { "–" } else { v })),
+            ))
+        },
+    },
+    Def {
+        key: "kept.nextcloud_unset",
+        area: SettingsArea::Nextcloud,
+        native_only: false,
+        unset: None,
+        cmp: Cmp::Text,
+        target: |p, _| Some(listing(p.kept.nextcloud_unset.iter().cloned())),
+        current: |o, p, f| Some(listing(crate::adopt::kept_as_found(p, o, f).nextcloud_unset.into_iter())),
+    },
+    Def {
+        key: "kept.leave_php_cli",
+        area: SettingsArea::System,
+        native_only: true,
+        unset: None,
+        cmp: Cmp::Text,
+        target: |p, _| Some(p.kept.leave_php_cli.to_string()),
+        current: |_, p, _| Some(p.kept.leave_php_cli.to_string()),
+    },
+    Def {
+        key: "kept.leave_web_conf",
+        area: SettingsArea::System,
+        native_only: true,
+        unset: None,
+        cmp: Cmp::Text,
+        target: |p, _| Some(p.kept.leave_web_conf.to_string()),
+        current: |_, p, _| Some(p.kept.leave_web_conf.to_string()),
+    },
+    Def {
+        key: "kept.leave_sysctl",
+        area: SettingsArea::System,
+        native_only: true,
+        unset: None,
+        cmp: Cmp::Text,
+        target: |p, _| Some(p.kept.leave_sysctl.to_string()),
+        current: |_, p, _| Some(p.kept.leave_sysctl.to_string()),
+    },
+    Def {
+        key: "kept.leave_cron",
+        area: SettingsArea::BackgroundJobs,
+        native_only: false,
+        unset: None,
+        cmp: Cmp::Text,
+        target: |p, _| Some(p.kept.leave_cron.to_string()),
+        current: |_, p, _| Some(p.kept.leave_cron.to_string()),
+    },
+    Def {
+        key: "kept.leave_containers",
+        area: SettingsArea::System,
+        native_only: false,
+        unset: None,
+        cmp: Cmp::Text,
+        target: |p, _| {
+            (matches!(p.database.kind, DatabaseKind::MariadbContainer | DatabaseKind::Mariadb10Package)
+                || matches!(p.cache.kind, ncm_api::CacheKind::RedisContainer | ncm_api::CacheKind::RedisPackage))
+            .then(|| p.kept.leave_containers.to_string())
+        },
+        current: |_, p, _| Some(p.kept.leave_containers.to_string()),
+    },
+    Def {
+        key: "web.hsts",
+        area: SettingsArea::System,
+        native_only: false,
+        unset: None,
+        cmp: Cmp::Text,
+        target: |p, _| (!p.hostname.is_empty()).then(|| p.web.hsts.to_string()),
+        current: |o, _, _| o.portal.as_ref().map(|x| x.hsts.to_string()),
     },
 ];
+
+/// A value an adoption kept unset: a Nextcloud key, or `php:<ini key>`.
+fn is_unset(p: &Profile, key: &str) -> bool {
+    match key.strip_prefix("php:") {
+        Some(ini) => p.kept.php_ini.get(ini).is_some_and(String::is_empty),
+        None => p.kept.unset(key),
+    }
+}
+
+/// `output_buffering` as PHP reports it: off is empty or 0.
+fn buffering(v: &str) -> String {
+    if v.is_empty() || v == "0" || v.eq_ignore_ascii_case("off") { "off".into() } else { v.to_string() }
+}
+
+/// One line per entry, sorted; empty when there is none.
+fn listing(items: impl Iterator<Item = String>) -> String {
+    let mut v: Vec<String> = items.collect();
+    v.sort();
+    v.join("\n")
+}
 
 fn mariadb(p: &Profile) -> bool {
     matches!(p.database.kind, DatabaseKind::MariadbContainer | DatabaseKind::Mariadb10Package)
@@ -405,7 +565,9 @@ pub fn importance(key: &str) -> Importance {
         | "cache.maxmemory_policy"
         | "nextcloud.background_mode"
         | "php.timezone"
-        | "php.cli_memory_limit" => Importance::Advised,
+        | "php.cli_memory_limit"
+        | "php.output_buffering"
+        | "kept.open_basedir" => Importance::Advised,
         "nextcloud.default_phone_region"
         | "nextcloud.maintenance_window_start"
         | "nextcloud.loglevel"
@@ -419,7 +581,11 @@ pub fn importance(key: &str) -> Importance {
         | "cache.dbindex"
         | "database.binlog"
         | "database.binlog_expire_days"
-        | "database.slow_log" => Importance::Optional,
+        | "database.slow_log"
+        | "kept.nextcloud_unset"
+        | "kept.leave_web_conf"
+        | "kept.leave_sysctl"
+        | "kept.leave_containers" => Importance::Optional,
         _ => Importance::Useful,
     }
 }
@@ -442,6 +608,15 @@ fn equal(cmp: Cmp, a: &str, b: &str, facts: &SystemFacts) -> bool {
         Cmp::Size => a.eq_ignore_ascii_case(b) || (parse_size(a).is_some() && parse_size(a) == parse_size(b)),
         Cmp::Number => a == b || a.parse::<f64>().ok().zip(b.parse::<f64>().ok()).is_some_and(|(x, y)| (x - y).abs() < f64::EPSILON),
         Cmp::Zone => crate::tz::same(a, b, facts),
+        Cmp::Paths => {
+            fn set(s: &str) -> Vec<&str> {
+                let mut v: Vec<&str> = s.split(':').filter(|x| !x.is_empty()).collect();
+                v.sort_unstable();
+                v.dedup();
+                v
+            }
+            set(a) == set(b)
+        }
         Cmp::List => {
             fn set(s: &str) -> Vec<&str> {
                 let mut v: Vec<&str> = s.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
@@ -461,6 +636,7 @@ pub fn states(
     recommended: &Profile,
     facts: &SystemFacts,
     seen: &BTreeMap<String, String>,
+    kept_choices: &BTreeMap<String, String>,
 ) -> Vec<SettingState> {
     let native = target.runtime.kind == RuntimeKind::Native;
     let mut out = Vec::new();
@@ -468,10 +644,18 @@ pub fn states(
         if d.native_only && !native {
             continue;
         }
-        let Some(want) = (d.target)(target, facts) else { continue };
+        let Some(mut want) = (d.target)(target, facts) else { continue };
+        // A Nextcloud value an adoption kept unset: its target is "not set".
+        let unset_key = d.unset.filter(|k| is_unset(target, k)).map(str::to_string);
+        if unset_key.is_some() {
+            want = String::new();
+        }
         let rec = (d.target)(recommended, facts).unwrap_or_default();
-        let current = (d.current)(o, facts);
-        let applied = current.as_deref().is_some_and(|c| equal(d.cmp, c, &want, facts));
+        let current = (d.current)(o, target, facts);
+        let applied = match current.as_deref() {
+            Some(c) => equal(d.cmp, c, &want, facts),
+            None => unset_key.is_some(),
+        };
         let current_higher = current.as_deref().is_some_and(|c| larger(d.cmp, c, &rec));
         out.push(SettingState {
             key: d.key.into(),
@@ -481,6 +665,8 @@ pub fn states(
             // More than recommended is no reason to change a working system.
             importance: if current_higher { Importance::Optional } else { importance(d.key) },
             current_higher,
+            kept: kept_choices.get(d.key).is_some_and(|r| equal(d.cmp, r, &rec, facts)),
+            unset_key,
             current,
             target: want,
             recommended: rec,
@@ -516,6 +702,19 @@ pub const FINDING_SETTINGS: &[(&str, &[&str])] = &[
     ("db.buffer_pool", &["database.buffer_pool_size"]),
     ("db.binlog_forever", &["database.binlog_expire_days"]),
     ("db.slow_log_noise", &["database.slow_log"]),
+    ("perf.output_buffering", &["php.output_buffering"]),
+    ("sec.open_basedir_typo", &["kept.open_basedir"]),
+    ("perf.cli_extensions", &["kept.leave_php_cli"]),
+    ("perf.cli_memory", &["kept.leave_php_cli", "php.cli_memory_limit"]),
+    ("perf.apache_workers", &["kept.leave_web_conf"]),
+    ("upd.apache_conf", &["kept.leave_web_conf"]),
+    ("perf.overcommit", &["kept.leave_sysctl"]),
+    ("upd.sysctl", &["kept.leave_sysctl"]),
+    ("upd.cron_task", &["kept.leave_cron"]),
+    ("upd.cron_php", &["kept.leave_cron"]),
+    ("upd.cron_mail", &["kept.leave_cron"]),
+    ("sec.hsts", &["web.hsts"]),
+    ("logs.rotation", &["nextcloud.log_rotate_size"]),
     ("logs.loglevel", &["nextcloud.loglevel"]),
     ("upd.background_mode", &["nextcloud.background_mode"]),
 ];
@@ -530,7 +729,8 @@ pub fn soften(findings: &mut [ncm_api::Finding], states: &[SettingState], unsafe
         if related.is_empty() || related.iter().any(|s| !s.applied || unsafe_keys.contains(&s.key)) {
             continue;
         }
-        if related.iter().any(|s| s.own_choice) && f.severity > ncm_api::Severity::Info {
+        // A critical problem stays one, whoever chose it.
+        if related.iter().any(|s| s.own_choice) && f.severity > ncm_api::Severity::Info && f.severity != ncm_api::Severity::Critical {
             f.severity = ncm_api::Severity::Info;
             f.own_choice = true;
         }
@@ -569,7 +769,7 @@ mod tests {
         let mut target = Profile::default();
         target.php.memory_limit = "256M".into();
         let recommended = Profile::default();
-        let s = states(&observed(), &target, &recommended, &facts(), &BTreeMap::new());
+        let s = states(&observed(), &target, &recommended, &facts(), &BTreeMap::new(), &BTreeMap::new());
         let mem = state(&s, "php.memory_limit");
         assert!(mem.applied && mem.own_choice && mem.recommended == "1G");
         let mut findings = vec![Finding {
@@ -583,6 +783,7 @@ mod tests {
             fixable: true,
             needs_step_up: true,
             own_choice: false,
+            settings: Vec::new(),
         }];
         soften(&mut findings, &s, &[]);
         assert_eq!((findings[0].severity, findings[0].own_choice), (Severity::Info, true));
@@ -597,7 +798,7 @@ mod tests {
     fn a_target_not_applied_counts() {
         let mut target = Profile::default();
         target.php.memory_limit = "2G".into();
-        let s = states(&observed(), &target, &Profile::default(), &facts(), &BTreeMap::new());
+        let s = states(&observed(), &target, &Profile::default(), &facts(), &BTreeMap::new(), &BTreeMap::new());
         assert!(!state(&s, "php.memory_limit").applied);
     }
 
@@ -606,13 +807,13 @@ mod tests {
         let mut target = Profile::default();
         target.cache.kind = CacheKind::ApcuOnly;
         target.php.sessions_in_redis = false;
-        let s = states(&observed(), &target, &Profile::default(), &facts(), &BTreeMap::new());
+        let s = states(&observed(), &target, &Profile::default(), &facts(), &BTreeMap::new(), &BTreeMap::new());
         for key in ["cache.kind", "cache.locking", "cache.distributed", "php.sessions_in_redis"] {
             assert!(state(&s, key).applied, "{key}");
         }
         assert!(state(&s, "cache.kind").own_choice);
         // A target with Redis sessions is not applied while PHP keeps files.
-        let s = states(&observed(), &Profile::default(), &Profile::default(), &facts(), &BTreeMap::new());
+        let s = states(&observed(), &Profile::default(), &Profile::default(), &facts(), &BTreeMap::new(), &BTreeMap::new());
         assert!(!state(&s, "php.sessions_in_redis").applied);
     }
 
@@ -620,7 +821,7 @@ mod tests {
     fn berlin_target_matches_amsterdam_on_dsm() {
         let mut target = Profile::default();
         target.php.timezone = "Europe/Berlin".into();
-        let s = states(&observed(), &target, &Profile::default(), &facts(), &BTreeMap::new());
+        let s = states(&observed(), &target, &Profile::default(), &facts(), &BTreeMap::new(), &BTreeMap::new());
         let tz = state(&s, "php.timezone");
         assert!(tz.applied && !tz.own_choice, "{tz:?}");
     }
@@ -630,7 +831,7 @@ mod tests {
         let target = Profile::default();
         let mut seen = recommendations(&target, &Profile::default(), &facts());
         seen.insert("php.memory_limit".into(), "512M".into());
-        let s = states(&observed(), &target, &Profile::default(), &facts(), &seen);
+        let s = states(&observed(), &target, &Profile::default(), &facts(), &seen, &BTreeMap::new());
         assert!(state(&s, "php.memory_limit").recommendation_changed);
         assert!(!state(&s, "php.upload_max_filesize").recommendation_changed);
     }
@@ -647,7 +848,7 @@ mod tests {
         target.database.kind = DatabaseKind::MariadbContainer;
         target.php.memory_limit = "20G".into();
         target.database.transaction_isolation = "REPEATABLE-READ".into();
-        let s = states(&o, &target, &Profile::default(), &facts(), &BTreeMap::new());
+        let s = states(&o, &target, &Profile::default(), &facts(), &BTreeMap::new(), &BTreeMap::new());
         let mem = state(&s, "php.memory_limit");
         assert!(mem.applied && mem.own_choice && mem.current_higher, "{mem:?}");
         assert_eq!(mem.importance, Importance::Optional);

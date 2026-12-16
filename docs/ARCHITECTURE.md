@@ -96,13 +96,27 @@ values. For every setting of the settings page it reports all three and
 whether the target is applied, whether it is the user's own choice and
 whether the recommendation changed since the target was saved.
 
-- Adopting an installation makes its first target: "as it is" (target =
-  current values), or "go through the differences": the installation is
-  adopted as it is, then every setting that differs from the recommendation
-  is offered with its importance (`advised` for stability and data safety,
-  `useful` for speed and room, `optional` for taste). "Keep" is the default,
-  only `advised` starts out selected, and a current value larger than the
-  recommendation counts as `optional` (`current_higher`).
+- Adopting an installation changes nothing. The target is the installation
+  as it is, and `Profile::kept` holds what a plan would otherwise write
+  differently: PHP values without a field of their own (`php_ini`, empty =
+  not set), `open_basedir` as found, Nextcloud values that are not set
+  (`nextcloud_unset`) and the parts the manager leaves alone (PHP's command
+  line, the web server block, kernel values, the DSM task, the settings of
+  database and Redis). Generators and plans honour it. A test plans every
+  area for adopted installations (a hand-made production-like setup, a fresh
+  one, the manager's own project) and expects no step.
+- Improvements are the settings whose target differs from the
+  recommendation, with their importance (`advised` for stability and data
+  safety, `useful` for speed and room, `optional` for taste; a value larger
+  than recommended is `optional`). Each is applied alone: the recommendation
+  goes into a copy of the target, and the plan for its area shows exactly
+  that change; the target is stored only when the plan is applied. "Keep"
+  stores the recommendation of that moment (`kept_choices`), so the setting
+  is offered again only when the recommendation changes. A check about a
+  setting (`Finding::settings`) is fixed the same way.
+- Targets saved before 0.4.0 get `kept` once at the next check: the values a
+  plan would write differently stay as found, and so do the parts the
+  manager did not set up itself.
 - A database the user runs (a MariaDB container of another project) has a
   target and checks like any other setting, but plans never change it; the
   settings report carries `database_managed` and the target as `[mysqld]`

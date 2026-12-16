@@ -1,7 +1,7 @@
 // Helpers for the target state: values by their path in the profile, the
 // recommendation of one setting, and the label of each setting.
 
-import type { Profile } from '../api/types';
+import type { Profile, SettingState } from '../api/types';
 import { t } from '../i18n.svelte';
 
 export const clone = (p: Profile | null | undefined): Profile =>
@@ -18,8 +18,19 @@ export function put(obj: any, path: string, value: unknown) {
   node[parts[parts.length - 1]] = JSON.parse(JSON.stringify(value ?? null));
 }
 
+/** A value an adoption kept unset is set from now on. */
+export function clearUnset(p: Profile, unsetKey: string | null | undefined) {
+  if (!unsetKey || !p.kept) return;
+  if (unsetKey.startsWith('php:')) {
+    delete p.kept.php_ini?.[unsetKey.slice(4)];
+  } else {
+    p.kept.nextcloud_unset = (p.kept.nextcloud_unset ?? []).filter((k: string) => k !== unsetKey);
+  }
+}
+
 /** Takes the recommendation of one setting into the target `p`. */
-export function useRecommendation(p: Profile, rec: Profile, key: string) {
+export function useRecommendation(p: Profile, rec: Profile, key: string, state?: SettingState) {
+  clearUnset(p, state?.unset_key);
   if (key === 'cache.kind') {
     for (const k of ['cache.kind', 'cache.project', 'cache.external']) put(p, k, at(rec, k));
     if (p.cache.kind !== 'apcu_only' && !p.php.extensions.includes('redis'))
@@ -29,8 +40,11 @@ export function useRecommendation(p: Profile, rec: Profile, key: string) {
   }
 }
 
-/** A stored value as people read it. */
-export function shown(v: string | null | undefined): string {
+/** A stored value as people read it; `key` names the setting. */
+export function shown(v: string | null | undefined, key = ''): string {
+  if (key.startsWith('kept.leave_') && (v === 'true' || v === 'false'))
+    return t(v === 'true' ? 'value-as-found' : 'value-managed');
+  if (key.startsWith('kept.') && v === '') return t('value-managed');
   if (v === null || v === undefined) return t('unknown');
   if (v === 'true') return t('yes');
   if (v === 'false') return t('no');
@@ -75,6 +89,16 @@ const LABELS: Record<string, string> = {
   'database.binlog': 'settings-db-binlog',
   'database.binlog_expire_days': 'settings-db-binlog-days',
   'database.slow_log': 'settings-db-slow-log',
+  'php.output_buffering': 'label-output-buffering',
+  'kept.open_basedir': 'label-open-basedir',
+  'kept.php_ini': 'label-kept-php-ini',
+  'kept.nextcloud_unset': 'label-kept-nextcloud',
+  'kept.leave_php_cli': 'label-leave-php-cli',
+  'kept.leave_web_conf': 'label-leave-web-conf',
+  'kept.leave_sysctl': 'label-leave-sysctl',
+  'kept.leave_cron': 'label-leave-cron',
+  'kept.leave_containers': 'label-leave-containers',
+  'web.hsts': 'label-hsts',
 };
 
 /** The name of a setting as the settings page shows it. */

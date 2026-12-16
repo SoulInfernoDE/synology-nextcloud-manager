@@ -42,6 +42,36 @@ pub struct Profile {
     pub kernel: KernelSettings,
     pub cron: CronSettings,
     pub expert: ExpertSettings,
+    /// What an adoption found and keeps as it is until the user takes the
+    /// manager's recommendation for it.
+    pub kept: Kept,
+}
+
+/// Values and parts an adopted installation keeps as found. A new
+/// installation and every recommendation have none of them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Kept {
+    /// PHP-FPM values without a field of their own, as found; an empty
+    /// value means the installation does not set it.
+    pub php_ini: BTreeMap<String, String>,
+    /// `open_basedir` as found; empty: the manager composes it.
+    pub open_basedir: String,
+    /// Nextcloud values the installation does not set: system keys
+    /// (`maintenance_window_start`) and app keys (`app:activity.activity_expire_days`).
+    pub nextcloud_unset: Vec<String>,
+    /// Leave PHP's command line settings (occ, cron.php) as they are.
+    pub leave_php_cli: bool,
+    /// Leave the web server's own configuration (Apache or nginx block).
+    pub leave_web_conf: bool,
+    /// Leave the kernel values (`/etc/sysctl.conf`).
+    pub leave_sysctl: bool,
+    /// Leave the DSM task for background jobs as it is.
+    pub leave_cron: bool,
+    /// Leave the settings of database and Redis as they are: the manager's
+    /// containers (compose file, MariaDB and Redis settings), the MariaDB 10
+    /// package's block and the SynoCommunity package's block.
+    pub leave_containers: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -341,6 +371,13 @@ pub struct ExpertSettings {
 
 }
 
+impl Kept {
+    /// Whether a Nextcloud value (system key or `app:<app>.<key>`) stays unset.
+    pub fn unset(&self, key: &str) -> bool {
+        self.nextcloud_unset.iter().any(|k| k == key)
+    }
+}
+
 impl Default for Profile {
     fn default() -> Self {
         Self {
@@ -356,6 +393,7 @@ impl Default for Profile {
             kernel: KernelSettings::default(),
             cron: CronSettings::default(),
             expert: ExpertSettings::default(),
+            kept: Kept::default(),
         }
     }
 }

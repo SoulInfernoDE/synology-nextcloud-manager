@@ -15,7 +15,11 @@ use crate::state::{Paths, write_atomic};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Spec {
-    Discover,
+    Discover {
+        /// Folders to look at besides the usual places.
+        #[serde(default)]
+        roots: Vec<String>,
+    },
     Check {
         instance: String,
         deep: bool,
@@ -44,7 +48,7 @@ pub enum Spec {
 impl Spec {
     pub fn kind(&self) -> &'static str {
         match self {
-            Self::Discover => "discover",
+            Self::Discover { .. } => "discover",
             Self::Check { .. } => "check",
             Self::Apply { .. } => "apply",
             Self::Restore { .. } => "restore",

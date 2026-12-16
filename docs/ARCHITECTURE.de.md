@@ -103,14 +103,30 @@ vorgeschlagene Vorlage auf der Struktur der Installation) und liest die
 alle drei sowie, ob das Soll angewendet ist, ob es die eigene Wahl des
 Nutzers ist und ob sich die Empfehlung seit dem Speichern geändert hat.
 
-- Die Übernahme einer Installation legt ihr erstes Soll an: „so wie sie
-  ist“ (Soll = aktuelle Werte) oder „Abweichungen durchgehen“: Die
-  Installation wird so übernommen, wie sie ist, dann wird jede Einstellung,
-  die von der Empfehlung abweicht, mit ihrer Bedeutung angeboten (`advised`
-  für Stabilität und Datensicherheit, `useful` für Geschwindigkeit und Platz,
-  `optional` für Geschmack). Voreingestellt ist „So lassen“, nur `advised`
-  ist vorausgewählt, und ein aktueller Wert über der Empfehlung zählt als
-  `optional` (`current_higher`).
+- Die Übernahme einer Installation ändert nichts. Das Soll ist die
+  Installation, wie sie ist, und `Profile::kept` hält fest, was ein Plan
+  sonst anders schreiben würde: PHP-Werte ohne eigenes Feld (`php_ini`,
+  leer = nicht gesetzt), `open_basedir` wie vorgefunden, nicht gesetzte
+  Nextcloud-Werte (`nextcloud_unset`) und die Bausteine, die der Manager in
+  Ruhe lässt (PHP der Kommandozeile, Webserver-Block, Kernelwerte,
+  DSM-Aufgabe, Einstellungen von Datenbank und Redis). Generatoren und Pläne
+  halten sich daran. Ein Test plant für übernommene Installationen (ein von
+  Hand eingerichtetes System wie im Produktivbetrieb, ein frisches, das
+  eigene Projekt des Managers) jeden Bereich und erwartet keinen Schritt.
+- Verbesserungen sind die Einstellungen, deren Soll von der Empfehlung
+  abweicht, mit ihrer Bedeutung (`advised` für Stabilität und
+  Datensicherheit, `useful` für Geschwindigkeit und Platz, `optional` für
+  Geschmack; ein größerer Wert als empfohlen ist `optional`). Jede wird
+  einzeln angewendet: Die Empfehlung kommt in eine Kopie des Solls, und der
+  Plan ihres Bereichs zeigt genau diese Änderung; gespeichert wird das Soll
+  erst beim Anwenden. „So lassen“ merkt sich die Empfehlung dieses Moments
+  (`kept_choices`), die Einstellung wird erst wieder angeboten, wenn sich
+  die Empfehlung ändert. Ein Befund zu einer Einstellung
+  (`Finding::settings`) wird genauso behoben.
+- Sollwerte aus der Zeit vor 0.4.0 bekommen `kept` einmalig bei der
+  nächsten Prüfung: Werte, die ein Plan anders schreiben würde, bleiben wie
+  vorgefunden, ebenso die Bausteine, die der Manager nicht selbst
+  eingerichtet hat.
 - Eine Datenbank, die der Nutzer selbst betreibt (ein MariaDB-Container
   eines anderen Projekts), hat Soll und Prüfungen wie jede andere
   Einstellung, aber Pläne ändern sie nie; der Einstellungsbericht enthält

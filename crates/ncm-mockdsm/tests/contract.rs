@@ -344,6 +344,16 @@ async fn settings_page_switches_redis_and_undoes_it() {
     let back = c.call("GET", &format!("/api/v1/instances/{id}/profile"), None).await.unwrap().body;
     assert_eq!(back["cache"]["kind"], "apcu_only");
 
+    // Keeping a setting: it is no longer offered until the recommendation changes.
+    let report = c.call("GET", &format!("/api/v1/instances/{id}/settings"), None).await.unwrap().body;
+    if let Some(key) = report["settings"].as_array().unwrap().iter().find(|x| x["own_choice"] == true).and_then(|x| x["key"].as_str()) {
+        let kept = c.call("POST", &format!("/api/v1/instances/{id}/keep"), Some(json!({ "key": key }))).await.unwrap();
+        assert_eq!(kept.status, 200, "{kept:?}");
+        let again = c.call("GET", &format!("/api/v1/instances/{id}/settings"), None).await.unwrap().body;
+        let x = again["settings"].as_array().unwrap().iter().find(|x| x["key"] == key).unwrap().clone();
+        assert_eq!(x["kept"], true, "{x}");
+    }
+
     // SynoCommunity as package source: seen, added once, then kept.
     assert_eq!(c.call("GET", "/api/v1/redis", None).await.unwrap().body["package_source"], false);
     for added in [true, false] {
@@ -390,6 +400,12 @@ async fn the_page_loads_while_the_search_runs() {
     let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
     assert_ne!(job.body["id"], "discover-1-x");
     assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+
+    // A folder the user names must be on a volume.
+    let bad = c.call("POST", "/api/v1/instances/discover", Some(json!({ "path": "/etc" }))).await.unwrap();
+    assert_eq!((bad.status, bad.body["code"].as_str()), (400, Some("path-invalid")));
+    let named = c.call("POST", "/api/v1/instances/discover", Some(json!({ "path": "/volume1/apps/nextcloud" }))).await.unwrap();
+    assert_eq!(wait_job(&c, named.body["id"].as_str().unwrap()).await["state"], "done");
 
     // Adding a package source needs the password.
     let r = c.call("POST", "/api/v1/package-sources/synocommunity", None).await.unwrap();

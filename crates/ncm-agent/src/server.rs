@@ -79,6 +79,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/instances/{id}", get(instance))
         .route("/api/v1/instances/{id}/check", post(check))
         .route("/api/v1/instances/{id}/adopt", post(adopt))
+        .route("/api/v1/instances/{id}/keep", post(keep))
         .route("/api/v1/instances/{id}/profile", get(get_profile).put(put_profile))
         .route("/api/v1/instances/{id}/settings", get(instance_settings))
         .route("/api/v1/instances/{id}/plan", post(plan))
@@ -391,7 +392,16 @@ async fn instances(State(app): State<Arc<App>>) -> R<Vec<ncm_api::InstanceSummar
     Ok(Json(app.store.read(|s| s.instances.values().map(crate::state::InstanceRecord::summary).collect())))
 }
 
-async fn discover(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<ncm_api::Job> {
+async fn discover(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    body: Option<Json<ncm_api::DiscoverRequest>>,
+) -> R<ncm_api::Job> {
+    let roots: Vec<String> =
+        body.and_then(|Json(b)| b.path).map(|p| p.trim().trim_end_matches('/').to_string()).filter(|p| !p.is_empty()).into_iter().collect();
+    if roots.iter().any(|r| !ncm_core::validate::valid_volume_path(r)) {
+        return Err(fail(StatusCode::BAD_REQUEST, "path-invalid"));
+    }
     // Reloading the page while a search runs joins that search.
     let running = app
         .jobs
@@ -403,7 +413,7 @@ async fn discover(State(app): State<Arc<App>>, Extension(caller): Extension<Call
     if let Some(job) = running {
         return Ok(Json(job));
     }
-    start(&app, &caller, Spec::Discover, "discover", "")
+    start(&app, &caller, Spec::Discover { roots: roots.clone() }, "discover", &roots.join(":"))
 }
 
 fn known(app: &App, id: &str) -> Result<crate::state::InstanceRecord, Failure> {
@@ -451,6 +461,23 @@ async fn adopt(
     let profile = crate::engine::adopt(&app, &id, q.template)?;
     record(&app, &caller, "adopt", &id, "ok");
     Ok(Json(profile))
+}
+
+/// Keeps the current value of a setting instead of the recommendation.
+async fn keep(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(req): Json<ncm_api::KeepRequest>,
+) -> R<Value> {
+    known(&app, &id)?;
+    let (app2, id2, key) = (Arc::clone(&app), id.clone(), req.key.clone());
+    tokio::task::spawn_blocking(move || crate::engine::keep_setting(&app2, &id2, &key))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
+        .map_err(Failure::from)?;
+    record(&app, &caller, "keep", &id, &req.key);
+    Ok(Json(json!({ "kept": req.key })))
 }
 
 async fn get_profile(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<Option<Profile>> {

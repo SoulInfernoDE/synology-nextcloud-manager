@@ -25,9 +25,11 @@ preview of every change, a backup before it and an undo button after it.
   - **with Web Station** (recommended): Apache or nginx with PHP-FPM, MariaDB
     and Redis in Container Manager, connected through local sockets only, or
   - **fully in Container Manager** with the official image.
-- **Adopt** an existing installation as it is, or **go through the
-  differences** from the recommendation one by one: "keep" is the default,
-  and only changes for stability and data safety are suggested.
+- **Adopt** an existing installation without changing anything: even values
+  and parts the settings page does not show stay as found. **Improvements**
+  are then listed by importance, each applied on its own with a preview of
+  exactly that change, or kept. A guide helps when nothing is found yet:
+  search again, name the folder, or set up a new Nextcloud.
 - **Overview with a traffic light** and finding cards in the groups
   Performance, Database, Security, Logs, After DSM updates and Expert.
 - **Fix** with a plan: you see a diff of every file and setting, the manager

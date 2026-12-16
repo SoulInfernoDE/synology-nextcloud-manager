@@ -34,7 +34,6 @@ nav-manager = Manager
 action-check = Check now
 action-check-deep = Thorough check
 action-fix = Fix
-action-fix-all = Fix all recommended
 action-details = Details
 action-hide = Hide
 action-apply = Apply changes
@@ -48,10 +47,53 @@ action-resume = Continue
 action-undo = Undo these changes
 action-apply-profile = Apply the wanted state
 action-save = Save
-action-adopt = Take over as it is
-action-review = Go through the differences
-review-title = Differences from the recommendation
-review-text = These settings of the installation differ from the manager's recommendation. A working system needs no change: "Keep" is the default, only changes that keep data safe or the system stable are preselected. Nothing changes on the NAS until you apply it.
+action-adopt = Adopt (changes nothing)
+welcome-title = Let's get started
+welcome-text = The manager found no Nextcloud on this NAS yet. Do you already have one, or should the manager set one up?
+welcome-existing = I already have Nextcloud
+welcome-existing-text = The manager looks for it and adopts it as it is: nothing changes. Improvements are offered one by one afterwards.
+welcome-where-web = in the web share, for example /volume1/web/nextcloud
+welcome-where-docker = in Container Manager (the official image or All-in-One)
+welcome-where-other = in another folder: name it below
+welcome-folder = Folder of the installation
+welcome-folder-hint = The folder with occ and config/config.php, or a folder above it.
+welcome-folder-search = Look there
+welcome-nothing-found = No Nextcloud found in the usual places. Name its folder, or set up a new one.
+welcome-nothing-in-folder = No Nextcloud in this folder or the folders right below it. Look for the folder with occ and config/config.php.
+welcome-new = Set up a new Nextcloud
+welcome-new-text = The assistant asks a few questions, shows what it will do and installs Nextcloud with Web Station or in Container Manager.
+improve-heading = Improvements
+improve-text = Where the installation differs from the manager's recommendation. Each one is applied on its own, with a preview of exactly that change, or kept as it is.
+improve-none = No improvements open: the installation has the recommended settings or you kept them on purpose.
+improve-apply = Show and apply
+improve-title = Improvement
+improve-open = Show improvements
+improve-kept = { $count ->
+    [one] One setting is kept as you decided.
+   *[other] { $count } settings are kept as you decided.
+}
+value-as-found = as found
+value-managed = as the manager recommends
+label-output-buffering = Output buffering
+label-open-basedir = Folders PHP may open (open_basedir)
+label-kept-php-ini = More PHP values
+label-kept-nextcloud = More Nextcloud values
+label-leave-php-cli = PHP for occ and background jobs
+label-leave-web-conf = Web server settings of the manager
+label-leave-sysctl = Kernel values for Redis and many connections
+label-leave-cron = DSM task for background jobs
+label-hsts = HSTS on the portal
+label-leave-containers = Settings of database and Redis
+improve-why-kept-leave-containers = The manager writes the settings of database and Redis: the compose file and the MariaDB and Redis settings of its own project, or its block in the MariaDB 10 or Redis package. The data folders stay where they are; the containers restart once.
+improve-why-kept-open-basedir = The folders PHP may open. A missing colon or folder makes features fail; the manager composes the list from the installation's folders.
+improve-why-kept-php-ini = PHP values that the manager would set otherwise (for example OPcache or session locking). Your values work; the manager's are tuned for { -nc }.
+improve-why-kept-nextcloud-unset = Values { -nc } does not have set yet, like the maintenance window or how long activities are kept. The preview shows every one before it is set.
+improve-why-kept-leave-php-cli = The manager writes its own file for occ and background jobs with APCu, Redis and enough memory. Extensions another file loads already are not loaded twice.
+improve-why-kept-leave-web-conf = A block for Apache or nginx with worker limits and timeouts. It applies to every website of the NAS, not only to { -nc }.
+improve-why-kept-leave-sysctl = Kernel values that help Redis and many connections. They apply to the whole NAS.
+improve-why-kept-leave-cron = The manager runs background jobs with its own DSM task and the right PHP. Your task keeps working if you keep it.
+error-path-invalid = The folder must be on a volume, for example /volume1/web/nextcloud.
+audit-keep = Kept a setting as it is
 review-advised = Change advised
 review-useful = Can be worth it
 review-optional = Only if wanted
@@ -60,20 +102,6 @@ review-why-useful = Affects speed or room. Worth a change if the installation fe
 review-why-optional = A matter of taste or convenience. Keep it if it suits you.
 review-higher = Your value is larger than the recommendation: nothing to do as long as the NAS has the memory.
 review-keep = Keep
-review-take = Use the recommendation
-review-save = Save { $count ->
-    [one] one change
-   *[other] { $count } changes
-}
-review-keep-all = Keep everything as it is
-review-saved = { $count ->
-    [one] One change is saved as target.
-   *[other] { $count } changes are saved as target.
-} Apply now? You see every change before it happens.
-review-kept = Everything stays as it is. The current settings are the target.
-review-none = No differences: the installation has the recommended settings.
-review-apply-now = Show and apply
-review-apply-later = Later
 action-download = Download
 action-revoke = Revoke
 action-copy = Copy
@@ -149,11 +177,9 @@ never-checked = Never checked
 
 overview-title = Your { -nc }
 overview-searching = Looking for installations on your NAS. They appear here as soon as they are found.
-overview-empty-title = No { -nc } found yet
-overview-empty-text = The manager looks in Web Station, in the web share and in Container Manager. You can also set up a new installation.
 overview-install = Set up { -nc }
 overview-not-adopted = Found, not taken over yet
-overview-not-adopted-text = Nothing changes before you adopt the installation. "Go through the differences" shows where it differs from the recommendation and lets you decide one by one; "Keep" is the default. "Adopt as it is" makes the current settings the target at once.
+overview-not-adopted-text = Adopting makes the current settings the target and changes nothing on the NAS. Afterwards the overview lists improvements, and you decide one by one.
 overview-aio = { -nc } All-in-One manages itself. The manager only shows its state here.
 overview-version = { -nc } { $version }
 overview-maintenance = Maintenance mode is on

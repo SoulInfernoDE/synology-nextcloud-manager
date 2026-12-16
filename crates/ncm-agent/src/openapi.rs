@@ -55,6 +55,8 @@ fn schemas() -> Map<String, Value> {
     collect::<UpdateRequest>(&mut list);
     collect::<UpdateInfo>(&mut list);
     collect::<PlanRequest>(&mut list);
+    collect::<KeepRequest>(&mut list);
+    collect::<DiscoverRequest>(&mut list);
     collect::<ApplyRequest>(&mut list);
     collect::<Validation>(&mut list);
     collect::<ValidationIssue>(&mut list);
@@ -93,7 +95,14 @@ const ROUTES: &[Route] = &[
     ("get", "/api/v1/templates", "Templates sized for this NAS", None, "TemplateInfo[]", false),
     ("post", "/api/v1/validate", "Check a profile", Some("Profile"), "Validation", false),
     ("get", "/api/v1/instances", "Known installations", None, "InstanceSummary[]", false),
-    ("post", "/api/v1/instances/discover", "Find installations (job)", None, "Job", false),
+    (
+        "post",
+        "/api/v1/instances/discover",
+        "Find installations (job); optionally also in a named folder",
+        Some("DiscoverRequest"),
+        "Job",
+        false,
+    ),
     ("get", "/api/v1/instances/{id}", "One installation with findings", None, "InstanceDetail", false),
     ("post", "/api/v1/instances/{id}/check", "Check again (job); `?deep=true` includes slow checks", None, "Job", false),
     (
@@ -105,6 +114,14 @@ const ROUTES: &[Route] = &[
         false,
     ),
     ("get", "/api/v1/instances/{id}/profile", "The wanted state", None, "Profile", false),
+    (
+        "post",
+        "/api/v1/instances/{id}/keep",
+        "Keep the current value of a setting; it is not offered as an improvement again until the recommendation changes",
+        Some("KeepRequest"),
+        "object",
+        false,
+    ),
     ("get", "/api/v1/instances/{id}/settings", "Current value, target and recommendation of each setting", None, "SettingsReport", false),
     ("put", "/api/v1/instances/{id}/profile", "Save the wanted state (validated)", Some("Profile"), "Validation", false),
     ("post", "/api/v1/instances/{id}/plan", "Compute the changes for findings or a profile", Some("PlanRequest"), "Plan", false),

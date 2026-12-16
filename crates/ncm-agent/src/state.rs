@@ -91,6 +91,14 @@ pub struct InstanceRecord {
     /// The manager's recommendations when the target was last saved.
     #[serde(default)]
     pub recommended_seen: std::collections::BTreeMap<String, String>,
+    /// Settings the user decided to keep, with the recommendation at that
+    /// time: not offered as an improvement again until it changes.
+    #[serde(default)]
+    pub kept_choices: std::collections::BTreeMap<String, String>,
+    /// The target knows what the installation keeps as found (`Profile::kept`).
+    /// Targets saved before 0.4.0 get it once at the next check.
+    #[serde(default)]
+    pub kept_known: bool,
 }
 
 impl InstanceRecord {

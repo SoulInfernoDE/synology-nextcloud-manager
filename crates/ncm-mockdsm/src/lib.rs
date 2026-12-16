@@ -144,7 +144,7 @@ impl Nas {
         match request {
             Request::Ping => ok(json!({ "version": "mock", "protocol": ncm_core::protocol::VERSION })),
             Request::Facts => ok(serde_json::to_value(&self.facts).unwrap_or_default()),
-            Request::Discover => ok(json!([{
+            Request::Discover { .. } => ok(json!([{
                 "instance": { "kind": "native", "path": "/volume1/web/nextcloud", "container": "", "php": "8.4" },
                 "name": "nextcloud",
                 "origin": "web-station:11111111-2222-3333-4444-555555555555",

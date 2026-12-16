@@ -93,13 +93,14 @@ export class ManagerState {
       void this.discover();
   }
 
-  /** Searches for installations; they appear as soon as they are found. */
-  async discover() {
+  /** Searches for installations, also in `path` if given; they appear as
+   * soon as they are found. */
+  async discover(path?: string) {
     if (this.discovery) return;
     this.discoveryError = null;
     let finished = 0;
     try {
-      const job = await this.api.discover();
+      const job = await this.api.discover(path);
       this.discovery = job;
       const end = await this.api.follow(job.id, (j) => {
         this.discovery = j;
@@ -112,6 +113,8 @@ export class ManagerState {
       if (end.state === 'failed')
         this.discoveryError = end.error ? t(end.error.message, end.error.args) : t('error-generic');
       await this.refresh();
+      if (end.state === 'done' && this.instances.length === 0)
+        this.discoveryError = t(path ? 'welcome-nothing-in-folder' : 'welcome-nothing-found');
     } catch (e) {
       this.discoveryError = this.message(e);
     } finally {

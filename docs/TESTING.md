@@ -17,6 +17,7 @@ node tools/check-i18n.mjs       # catalogs complete and every key used exists
 | Area | Where | What |
 |---|---|---|
 | Rules, plans, generators | `crates/ncm-core/src/**` | Unit tests for every finding, plan step and generated file (Apache, nginx, PHP, compose, cron, sysctl, occ) |
+| Adoption | `crates/ncm-core/tests/adopt.rs` | Adopting changes nothing: every area planned for an adopted hand-made production-like setup, a fresh one and the manager's own project gives no step; one recommendation taken changes only that value |
 | Property tests | `crates/ncm-core/tests/fuzz.rs` | Parsers never panic; masking hides mails, addresses and host names even after shortening; managed blocks are idempotent; the helper refuses paths outside volumes, occ commands outside the list and cron tasks that run anything but `cron.php`; generated nginx rules keep the deny rules |
 | Agent | `crates/ncm-agent/src/**` | Authentication, signatures, replay cache, rate limits, step-up, jobs, state files, OpenAPI document up to date |
 | Diagnostic report | `crates/ncm-agent/src/helper/ops.rs` | The sanitizer of the report script on DSM-like files: shortened names and domains without their ending in descriptions are replaced and the check stays clean |
@@ -98,5 +99,11 @@ PHP 8.4 and Container Manager. Scenarios:
     applies to the manager's container (config, restart) and offers only the
     lines for a database of another project (no step, not counted as not
     applied). Redis reports 80 %/95 % and an evicting policy.
+
+15. **Adopting changes nothing:** each installation on the test system is
+    adopted as it is and every area is planned: no step. Taking only the
+    open_basedir recommendation changes only that line. A search in a named
+    folder finds an installation there; a target saved by 0.3.0 gets what it
+    keeps at the next check without any change on the NAS.
 
 Test addresses use `example.test`; no real system is involved.

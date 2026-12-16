@@ -428,6 +428,7 @@ export class DemoTransport implements Transport {
       }
       if (action === 'profile')
         return ok(method === 'PUT' ? { ok: true, issues: [] } : this.profile());
+      if (action === 'keep') return ok({ kept: (body as { key: string }).key });
       if (action === 'settings') {
         const st = (
           key: string,
@@ -447,6 +448,7 @@ export class DemoTransport implements Transport {
           recommendation_changed: false,
           importance,
           current_higher,
+          kept: false,
         });
         const settings = [
           st('php.memory_limit', 'php', '20G', '1G', 'optional', true),

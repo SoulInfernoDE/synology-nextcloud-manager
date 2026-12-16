@@ -262,6 +262,10 @@ pub struct Finding {
     /// manager's recommendation: a note, not a warning.
     #[serde(default)]
     pub own_choice: bool,
+    /// Settings of the settings page this check is about: fixing it means
+    /// taking the recommendation of these settings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings: Vec<String>,
 }
 
 /// Detail of one installation.
@@ -556,6 +560,21 @@ pub struct UpdateInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeepRequest {
+    /// Key of the setting, e.g. `php.memory_limit`.
+    pub key: String,
+}
+
+/// Optional body of `POST /api/v1/instances/discover`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct DiscoverRequest {
+    /// A folder to look at besides the usual places (and its subfolders).
+    pub path: Option<String>,
+}
+
+/// Body of `POST /api/v1/instances/{id}/plan`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlanRequest {
     /// Fix these findings; empty = all fixable findings; `["*"]` = make the
     /// whole system match the profile.
@@ -582,6 +601,9 @@ pub enum SettingsArea {
     Redis,
     /// MariaDB server values (buffer pool, connections, isolation, logs).
     Database,
+    /// Parts outside Nextcloud: PHP's command line, the web server's
+    /// block, kernel values, the DSM task and HSTS.
+    System,
 }
 
 /// One setting of the settings page: what the installation has, what the
@@ -610,6 +632,14 @@ pub struct SettingState {
     /// more connections): nothing to do while the NAS has the room.
     #[serde(default)]
     pub current_higher: bool,
+    /// A Nextcloud value the installation does not set yet: taking the
+    /// recommendation removes it from `kept.nextcloud_unset`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unset_key: Option<String>,
+    /// The user decided to keep the current value; not offered again until
+    /// the recommendation changes.
+    #[serde(default)]
+    pub kept: bool,
 }
 
 /// How much a setting that differs from the recommendation matters.

@@ -134,8 +134,11 @@ pub enum Request {
     Ping,
     /// Memory, processors, PHP packages, interfaces, volumes.
     Facts,
-    /// Find installations.
-    Discover,
+    /// Find installations; `roots` are folders the user named.
+    Discover {
+        #[serde(default)]
+        roots: Vec<String>,
+    },
     /// Read the state of an installation.
     Observe {
         instance: InstanceRef,
@@ -443,6 +446,13 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
                 |u: &RedisUse| u.name.len() <= 255 && u.host.len() <= 1024 && (u.container.is_empty() || valid_container(&u.container));
             if uses.len() <= 64 && uses.iter().all(ok) { Ok(()) } else { Err(Refused::Name("redis uses".into())) }
         }
+        Request::Discover { roots } => {
+            if roots.len() <= 8 && roots.iter().all(|r| valid_volume_path(r)) {
+                Ok(())
+            } else {
+                Err(Refused::Path(roots.join(":")))
+            }
+        }
         Request::PackageRestart { package } => {
             if package == "redis" {
                 Ok(())
@@ -461,7 +471,6 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
         | Request::AddSynoCommunity
         | Request::Ping
         | Request::Facts
-        | Request::Discover
         | Request::SysctlApply
         | Request::Diagnostics
         | Request::Retire => Ok(()),

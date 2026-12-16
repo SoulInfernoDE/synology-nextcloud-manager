@@ -7,8 +7,13 @@
     ValidationIssue,
   } from '../api/types';
   import PlanDialog from '../components/PlanDialog.svelte';
-  import ReviewDialog from '../components/ReviewDialog.svelte';
-  import { at, clone, shown, useRecommendation as applyRecommendation } from '../lib/target';
+  import {
+    at,
+    clearUnset,
+    clone,
+    shown,
+    useRecommendation as applyRecommendation,
+  } from '../lib/target';
   import { t } from '../i18n.svelte';
   import { useState } from '../state.svelte';
   import { untrack } from 'svelte';
@@ -34,7 +39,6 @@
     ].filter(Boolean),
   );
   let plan = $state<{ profile: Profile; areas: SettingsArea[] } | null>(null);
-  let reviewOpen = $state(false);
   let domains = $state(
     ((s.detail?.profile?.nextcloud?.trusted_domains as string[]) ?? []).join('\n'),
   );
@@ -125,6 +129,9 @@
     error = null;
     message = null;
     const next = clone(p);
+    for (const x of report?.settings ?? [])
+      if (x.unset_key && JSON.stringify(at(next, x.key)) !== JSON.stringify(at(original, x.key)))
+        clearUnset(next, x.unset_key);
     next.nextcloud.trusted_domains = domains
       .split('\n')
       .map((d) => d.trim())
@@ -180,7 +187,7 @@
   function useRecommendation(key: string) {
     const rec = report?.recommended;
     if (!rec) return;
-    applyRecommendation(p, rec, key);
+    applyRecommendation(p, rec, key, byKey[key]);
     if (key === 'nextcloud.trusted_domains')
       domains = ((at(rec, key) as string[]) ?? []).join('\n');
   }
@@ -221,8 +228,8 @@
 <div class="stack">
   <div class="row spread">
     <h1>{t('settings-page-title')}</h1>
-    {#if report?.settings.some((x) => x.own_choice)}
-      <button class="btn" onclick={() => (reviewOpen = true)}>{t('action-review')}</button>
+    {#if report?.settings.some((x) => x.own_choice && !x.kept)}
+      <button class="btn" onclick={() => (s.page = 'overview')}>{t('improve-open')}</button>
     {/if}
   </div>
   <p class="muted">{t('settings-page-text')}</p>
@@ -805,22 +812,17 @@
   {/if}
 </div>
 
-{#if reviewOpen}<ReviewDialog
-    onclose={async () => {
-      reviewOpen = false;
-      await closed();
-    }}
-  />{/if}
-
 {#snippet meta(key: string)}
   {@const x = byKey[key]}
   {#if x}
     <span class="meta small">
-      <span class="muted">{t('settings-now')}: <code>{shown(x.current)}</code></span>
+      <span class="muted">{t('settings-now')}: <code>{shown(x.current, key)}</code></span>
       {#if !x.applied}<span class="badge warning">{t('settings-pending')}</span>{/if}
       {#if x.own_choice}
         <span class="badge info">{t('settings-own-choice')}</span>
-        <span class="muted">{t('settings-recommended')}: <code>{shown(x.recommended)}</code></span>
+        <span class="muted"
+          >{t('settings-recommended')}: <code>{shown(x.recommended, key)}</code></span
+        >
         <button
           type="button"
           class="btn ghost small"

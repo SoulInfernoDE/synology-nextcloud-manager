@@ -85,6 +85,15 @@ Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password
   "nextcloud", "background_jobs", "redis", "database"]}` plans only those
   areas; the profile is stored when the plan is applied and restored by
   undo.
+- `POST /api/v1/instances/{id}/keep` with `{"key": …}` keeps the current
+  value of a setting; it is not offered as an improvement again until the
+  recommendation changes (`kept` in the settings report).
+- `POST /api/v1/instances/discover` takes an optional `{"path": …}`, a
+  folder on a volume to look at besides the usual places.
+- Findings carry `settings`: the settings they are about; fixing them means
+  taking those settings' recommendation (area `system` covers PHP's command
+  line, the web server block, kernel values, HSTS and the settings of
+  database and Redis).
 - `GET /api/v1/instances/{id}/settings` gives every setting with `current`,
   `target`, `recommended`, `importance` (`advised`, `useful`, `optional`)
   and `current_higher`, plus `database_managed` and `database_snippet`

@@ -527,6 +527,20 @@
         ],
         "type": "object"
       },
+      "DiscoverRequest": {
+        "description": "Optional body of `POST /api/v1/instances/discover`.",
+        "properties": {
+          "path": {
+            "default": null,
+            "description": "A folder to look at besides the usual places (and its subfolders).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "DockerInfo": {
         "properties": {
           "container": {
@@ -656,6 +670,13 @@
           "own_choice": {
             "description": "The installation is as the user set it, which differs from the\nmanager's recommendation: a note, not a warning.",
             "type": "boolean"
+          },
+          "settings": {
+            "description": "Settings of the settings page this check is about: fixing it means\ntaking the recommendation of these settings.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "severity": {
             "$ref": "#/components/schemas/Severity"
@@ -1122,6 +1143,73 @@
           "state",
           "log"
         ],
+        "type": "object"
+      },
+      "KeepRequest": {
+        "properties": {
+          "key": {
+            "description": "Key of the setting, e.g. `php.memory_limit`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "Kept": {
+        "description": "Values and parts an adopted installation keeps as found. A new\ninstallation and every recommendation have none of them.",
+        "properties": {
+          "leave_containers": {
+            "default": false,
+            "description": "Leave the settings of database and Redis as they are: the manager's\ncontainers (compose file, MariaDB and Redis settings), the MariaDB 10\npackage's block and the SynoCommunity package's block.",
+            "type": "boolean"
+          },
+          "leave_cron": {
+            "default": false,
+            "description": "Leave the DSM task for background jobs as it is.",
+            "type": "boolean"
+          },
+          "leave_php_cli": {
+            "default": false,
+            "description": "Leave PHP's command line settings (occ, cron.php) as they are.",
+            "type": "boolean"
+          },
+          "leave_sysctl": {
+            "default": false,
+            "description": "Leave the kernel values (`/etc/sysctl.conf`).",
+            "type": "boolean"
+          },
+          "leave_web_conf": {
+            "default": false,
+            "description": "Leave the web server's own configuration (Apache or nginx block).",
+            "type": "boolean"
+          },
+          "nextcloud_unset": {
+            "default": [],
+            "description": "Nextcloud values the installation does not set: system keys\n(`maintenance_window_start`) and app keys (`app:activity.activity_expire_days`).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "open_basedir": {
+            "default": "",
+            "description": "`open_basedir` as found; empty: the manager composes it.",
+            "type": "string"
+          },
+          "php_ini": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "PHP-FPM values without a field of their own, as found; an empty\nvalue means the installation does not set it.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
         "type": "object"
       },
       "KernelSettings": {
@@ -2012,6 +2100,7 @@
         "type": "object"
       },
       "PlanRequest": {
+        "description": "Body of `POST /api/v1/instances/{id}/plan`.",
         "properties": {
           "areas": {
             "description": "Settings areas to bring to `profile` (the settings page); when set,\n`findings` is ignored.",
@@ -2148,6 +2237,24 @@
             "default": "",
             "description": "Public host name, e.g. `cloud.example.com`.",
             "type": "string"
+          },
+          "kept": {
+            "default": {
+              "leave_containers": false,
+              "leave_cron": false,
+              "leave_php_cli": false,
+              "leave_sysctl": false,
+              "leave_web_conf": false,
+              "nextcloud_unset": [],
+              "open_basedir": "",
+              "php_ini": {}
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Kept",
+                "description": "What an adoption found and keeps as it is until the user takes the\nmanager's recommendation for it."
+              }
+            ]
           },
           "kernel": {
             "default": {
@@ -2683,6 +2790,10 @@
             "$ref": "#/components/schemas/Importance",
             "description": "How much a difference from the recommendation matters."
           },
+          "kept": {
+            "description": "The user decided to keep the current value; not offered again until\nthe recommendation changes.",
+            "type": "boolean"
+          },
           "key": {
             "description": "Path in the profile, e.g. `php.memory_limit`.",
             "type": "string"
@@ -2702,6 +2813,13 @@
           "target": {
             "description": "The user's target.",
             "type": "string"
+          },
+          "unset_key": {
+            "description": "A Nextcloud value the installation does not set yet: taking the\nrecommendation removes it from `kept.nextcloud_unset`.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2749,7 +2867,8 @@
           "nextcloud",
           "background_jobs",
           "redis",
-          "database"
+          "database",
+          "system"
         ],
         "type": "string"
       },
@@ -3746,6 +3865,16 @@
     },
     "/api/v1/instances/discover": {
       "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoverRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -3768,7 +3897,7 @@
             "description": "Error"
           }
         },
-        "summary": "Find installations (job)"
+        "summary": "Find installations (job); optionally also in a named folder"
       }
     },
     "/api/v1/instances/{id}": {
@@ -3968,6 +4097,53 @@
           }
         },
         "summary": "Check again (job); `?deep=true` includes slow checks"
+      }
+    },
+    "/api/v1/instances/{id}/keep": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Keep the current value of a setting; it is not offered as an improvement again until the recommendation changes"
       }
     },
     "/api/v1/instances/{id}/plan": {

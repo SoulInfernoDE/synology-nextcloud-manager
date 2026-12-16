@@ -3,7 +3,7 @@
   import Icon from '../components/Icon.svelte';
   import JobProgress from '../components/JobProgress.svelte';
   import PlanDialog from '../components/PlanDialog.svelte';
-  import ReviewDialog from '../components/ReviewDialog.svelte';
+  import Improvements from '../components/Improvements.svelte';
   import { ago, t } from '../i18n.svelte';
   import { useState, type Page } from '../state.svelte';
 
@@ -30,8 +30,7 @@
         .then((r) => (report = r))
         .catch(() => (report = null));
   });
-  let planOpen = $state(false);
-  let reviewOpen = $state(false);
+  let folder = $state('');
   let error = $state<string | null>(null);
   const groups: Group[] = ['performance', 'database', 'security', 'logs', 'after_update'];
 
@@ -41,9 +40,6 @@
     for (const f of s.detail?.findings ?? []) map[f.group] && map[f.group][f.severity]++;
     return map;
   });
-  const fixable = $derived(
-    (s.detail?.findings ?? []).filter((f) => f.fixable && f.severity !== 'ok'),
-  );
 
   async function check(deep: boolean) {
     if (!s.selected) return;
@@ -54,10 +50,10 @@
       error = s.message(e);
     }
   }
-  async function adopt(recommended: boolean) {
+  async function adopt() {
     if (!s.selected) return;
     try {
-      await s.api.adopt(s.selected, recommended ? 'recommended' : undefined);
+      await s.api.adopt(s.selected);
       await s.refresh();
     } catch (e) {
       error = s.message(e);
@@ -78,16 +74,49 @@
   {#if s.instances.length === 0 && s.discovery}
     <p class="muted">{t('overview-searching')}</p>
   {:else if s.instances.length === 0}
-    <section class="card hero">
-      <h1>{t('overview-empty-title')}</h1>
-      <p class="muted">{t('overview-empty-text')}</p>
-      <div class="row">
-        <button class="btn primary" onclick={() => (s.page = 'install')}
-          ><Icon name="install" />{t('overview-install')}</button
-        >
-        <button class="btn" onclick={() => s.discover()}
-          ><Icon name="refresh" />{t('action-discover')}</button
-        >
+    <section class="card hero stack">
+      <h1>{t('welcome-title')}</h1>
+      <p class="muted">{t('welcome-text')}</p>
+      <div class="choices">
+        <div class="card choice stack">
+          <h2><Icon name="refresh" /> {t('welcome-existing')}</h2>
+          <p class="small">{t('welcome-existing-text')}</p>
+          <ul class="small muted">
+            <li>{t('welcome-where-web')}</li>
+            <li>{t('welcome-where-docker')}</li>
+            <li>{t('welcome-where-other')}</li>
+          </ul>
+          <button class="btn primary" onclick={() => s.discover()}>{t('action-discover')}</button>
+          <form
+            class="stack"
+            onsubmit={(e) => {
+              e.preventDefault();
+              if (folder.trim()) s.discover(folder.trim());
+            }}
+          >
+            <label class="field"
+              >{t('welcome-folder')}<input
+                type="text"
+                bind:value={folder}
+                placeholder="/volume1/web/nextcloud"
+              /><span class="hint">{t('welcome-folder-hint')}</span></label
+            >
+            <div>
+              <button class="btn" type="submit" disabled={!folder.trim()}
+                >{t('welcome-folder-search')}</button
+              >
+            </div>
+          </form>
+        </div>
+        <div class="card choice stack">
+          <h2><Icon name="install" /> {t('welcome-new')}</h2>
+          <p class="small">{t('welcome-new-text')}</p>
+          <div>
+            <button class="btn primary" onclick={() => (s.page = 'install')}
+              >{t('overview-install')}</button
+            >
+          </div>
+        </div>
       </div>
     </section>
   {:else if s.current && s.detail}
@@ -124,25 +153,19 @@
           <strong>{t('overview-not-adopted')}</strong>
           <p class="small">{t('overview-not-adopted-text')}</p>
           <div class="row">
-            <button class="btn primary" onclick={() => (reviewOpen = true)}
-              >{t('action-review')}</button
-            >
-            <button class="btn" onclick={() => adopt(false)}>{t('action-adopt')}</button>
+            <button class="btn primary" onclick={adopt}>{t('action-adopt')}</button>
           </div>
         </div>
       {/if}
       <div class="row">
-        {#if c.adopted && fixable.length > 0}
-          <button class="btn primary" onclick={() => (planOpen = true)}
-            ><Icon name="check" />{t('action-fix-all')}</button
-          >
-        {/if}
         <button class="btn" onclick={() => check(false)}
           ><Icon name="refresh" />{t('action-check')}</button
         >
         <button class="btn ghost" onclick={() => check(true)}>{t('action-check-deep')}</button>
       </div>
     </section>
+
+    {#if c.adopted}<Improvements />{/if}
 
     {#if report && report.not_applied > 0}
       <div class="notice warn row spread">
@@ -200,16 +223,6 @@
     }}
   />
 {/if}
-{#if reviewOpen}<ReviewDialog
-    onclose={async () => {
-      reviewOpen = false;
-      await s.refresh();
-    }}
-  />{/if}
-{#if planOpen}<PlanDialog
-    findings={fixable.map((f) => f.id)}
-    onclose={() => (planOpen = false)}
-  />{/if}
 
 <style>
   .hero.problem {
@@ -243,6 +256,22 @@
   }
   .good .dot {
     background: var(--ncm-good);
+  }
+  .choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+  }
+  .choice h2 {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 0;
+    font-size: 1.1rem;
+  }
+  .choice ul {
+    margin: 0;
+    padding-left: 18px;
   }
   .tile {
     display: grid;

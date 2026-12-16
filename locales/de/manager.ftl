@@ -34,7 +34,6 @@ nav-manager = Manager
 action-check = Jetzt prüfen
 action-check-deep = Gründlich prüfen
 action-fix = Beheben
-action-fix-all = Alles Empfohlene beheben
 action-details = Details
 action-hide = Ausblenden
 action-apply = Änderungen ausführen
@@ -48,10 +47,53 @@ action-resume = Fortsetzen
 action-undo = Diese Änderungen rückgängig machen
 action-apply-profile = Soll-Zustand umsetzen
 action-save = Speichern
-action-adopt = So übernehmen, wie sie ist
-action-review = Abweichungen durchgehen
-review-title = Abweichungen von der Empfehlung
-review-text = Diese Einstellungen der Installation weichen von der Empfehlung des Managers ab. Ein funktionierendes System braucht keine Änderung: Voreingestellt ist „So lassen“, nur Änderungen für Datensicherheit oder Stabilität sind vorausgewählt. Auf dem NAS ändert sich nichts, bevor Sie es anwenden.
+action-adopt = Übernehmen (ändert nichts)
+welcome-title = Los geht's
+welcome-text = Der Manager hat auf diesem NAS noch kein { -nc } gefunden. Haben Sie schon eines, oder soll der Manager eines einrichten?
+welcome-existing = Ich habe schon { -nc }
+welcome-existing-text = Der Manager sucht es und übernimmt es so, wie es ist: Nichts ändert sich. Verbesserungen werden danach einzeln angeboten.
+welcome-where-web = im web-Ordner, zum Beispiel /volume1/web/nextcloud
+welcome-where-docker = im Container Manager (offizielles Image oder All-in-One)
+welcome-where-other = in einem anderen Ordner: unten angeben
+welcome-folder = Ordner der Installation
+welcome-folder-hint = Der Ordner mit occ und config/config.php oder ein Ordner darüber.
+welcome-folder-search = Dort suchen
+welcome-nothing-found = An den üblichen Orten wurde kein { -nc } gefunden. Geben Sie seinen Ordner an oder richten Sie ein neues ein.
+welcome-nothing-in-folder = In diesem Ordner und den Ordnern direkt darunter ist kein { -nc }. Gesucht ist der Ordner mit occ und config/config.php.
+welcome-new = { -nc } neu einrichten
+welcome-new-text = Der Assistent stellt ein paar Fragen, zeigt, was er tun wird, und installiert { -nc } mit Web Station oder im Container Manager.
+improve-heading = Verbesserungen
+improve-text = Wo die Installation von der Empfehlung des Managers abweicht. Jede wird einzeln angewendet, mit einer Vorschau genau dieser Änderung, oder so gelassen.
+improve-none = Keine offenen Verbesserungen: Die Installation hat die empfohlenen Einstellungen, oder Sie haben sie bewusst so gelassen.
+improve-apply = Anzeigen und anwenden
+improve-title = Verbesserung
+improve-open = Verbesserungen ansehen
+improve-kept = { $count ->
+    [one] Eine Einstellung bleibt, wie Sie entschieden haben.
+   *[other] { $count } Einstellungen bleiben, wie Sie entschieden haben.
+}
+value-as-found = wie vorgefunden
+value-managed = wie vom Manager empfohlen
+label-output-buffering = Ausgabepuffer
+label-open-basedir = Ordner, die PHP öffnen darf (open_basedir)
+label-kept-php-ini = Weitere PHP-Werte
+label-kept-nextcloud = Weitere { -nc }-Werte
+label-leave-php-cli = PHP für occ und Hintergrundjobs
+label-leave-web-conf = Webserver-Einstellungen des Managers
+label-leave-sysctl = Kernelwerte für Redis und viele Verbindungen
+label-leave-cron = DSM-Aufgabe für Hintergrundjobs
+label-hsts = HSTS am Portal
+label-leave-containers = Einstellungen von Datenbank und Redis
+improve-why-kept-leave-containers = Der Manager schreibt die Einstellungen von Datenbank und Redis: die Compose-Datei und die MariaDB- und Redis-Einstellungen seines eigenen Projekts oder seinen Block im Paket MariaDB 10 oder Redis. Die Datenordner bleiben, wo sie sind; die Container starten einmal neu.
+improve-why-kept-open-basedir = Die Ordner, die PHP öffnen darf. Ein fehlender Doppelpunkt oder Ordner lässt Funktionen scheitern; der Manager setzt die Liste aus den Ordnern der Installation zusammen.
+improve-why-kept-php-ini = PHP-Werte, die der Manager sonst setzen würde (zum Beispiel OPcache oder Sitzungssperren). Ihre Werte funktionieren; die des Managers sind auf { -nc } abgestimmt.
+improve-why-kept-nextcloud-unset = Werte, die in { -nc } noch nicht gesetzt sind, etwa das Wartungsfenster oder wie lange Aktivitäten aufbewahrt werden. Die Vorschau zeigt jeden einzelnen, bevor er gesetzt wird.
+improve-why-kept-leave-php-cli = Der Manager schreibt eine eigene Datei für occ und Hintergrundjobs mit APCu, Redis und genug Speicher. Erweiterungen, die eine andere Datei schon lädt, werden nicht doppelt geladen.
+improve-why-kept-leave-web-conf = Ein Block für Apache oder nginx mit Worker-Grenzen und Zeitlimits. Er gilt für alle Webseiten des NAS, nicht nur für { -nc }.
+improve-why-kept-leave-sysctl = Kernelwerte, die Redis und vielen Verbindungen helfen. Sie gelten für das ganze NAS.
+improve-why-kept-leave-cron = Der Manager führt Hintergrundjobs mit einer eigenen DSM-Aufgabe und dem richtigen PHP aus. Ihre Aufgabe läuft weiter, wenn Sie sie behalten.
+error-path-invalid = Der Ordner muss auf einem Volume liegen, zum Beispiel /volume1/web/nextcloud.
+audit-keep = Eine Einstellung so gelassen
 review-advised = Ändern empfohlen
 review-useful = Kann sinnvoll sein
 review-optional = Nur bei Bedarf
@@ -60,20 +102,6 @@ review-why-useful = Betrifft Geschwindigkeit oder Platz. Eine Änderung lohnt si
 review-why-optional = Geschmacks- oder Komfortsache. Behalten Sie es, wenn es zu Ihnen passt.
 review-higher = Ihr Wert ist größer als die Empfehlung: Kein Handlungsbedarf, solange das NAS den Speicher hat.
 review-keep = So lassen
-review-take = Empfehlung übernehmen
-review-save = { $count ->
-    [one] Eine Änderung speichern
-   *[other] { $count } Änderungen speichern
-}
-review-keep-all = Alles so lassen
-review-saved = { $count ->
-    [one] Eine Änderung ist als Soll gespeichert.
-   *[other] { $count } Änderungen sind als Soll gespeichert.
-} Jetzt anwenden? Sie sehen jede Änderung vorher.
-review-kept = Alles bleibt, wie es ist. Die aktuellen Einstellungen sind das Soll.
-review-none = Keine Abweichungen: Die Installation hat die empfohlenen Einstellungen.
-review-apply-now = Anzeigen und anwenden
-review-apply-later = Später
 action-download = Herunterladen
 action-revoke = Widerrufen
 action-copy = Kopieren
@@ -149,11 +177,9 @@ never-checked = Noch nie geprüft
 
 overview-title = Ihre { -nc }
 overview-searching = Installationen auf Ihrem NAS werden gesucht. Sie erscheinen hier, sobald sie gefunden sind.
-overview-empty-title = Noch keine { -nc } gefunden
-overview-empty-text = Der Manager sucht in Web Station, im Freigabeordner „web“ und im Container Manager. Sie können auch eine neue Installation einrichten.
 overview-install = { -nc } einrichten
 overview-not-adopted = Gefunden, noch nicht übernommen
-overview-not-adopted-text = Nichts ändert sich, bevor Sie die Installation übernehmen. „Abweichungen durchgehen“ zeigt, wo sie von der Empfehlung abweicht, und lässt Sie einzeln entscheiden; voreingestellt ist „So lassen“. „So übernehmen, wie sie ist“ macht die aktuellen Einstellungen sofort zum Soll.
+overview-not-adopted-text = Beim Übernehmen werden die aktuellen Einstellungen zum Soll, auf dem NAS ändert sich nichts. Danach listet die Übersicht Verbesserungen auf, und Sie entscheiden einzeln.
 overview-aio = { -nc } All-in-One verwaltet sich selbst. Der Manager zeigt hier nur den Zustand.
 overview-version = { -nc } { $version }
 overview-maintenance = Der Wartungsmodus ist an

@@ -93,6 +93,8 @@ export interface Finding {
   fixable: boolean;
   needs_step_up: boolean;
   own_choice?: boolean;
+  /** Settings this check is about; fixing takes their recommendation. */
+  settings?: string[];
 }
 
 export interface LogGroup {
@@ -133,7 +135,8 @@ export interface Observed {
 // The profile is edited as a whole; its shape is defined by the agent.
 export type Profile = Record<string, any>;
 
-export type SettingsArea = 'php' | 'nextcloud' | 'background_jobs' | 'redis' | 'database';
+export type SettingsArea =
+  'php' | 'nextcloud' | 'background_jobs' | 'redis' | 'database' | 'system';
 
 export type Importance = 'advised' | 'useful' | 'optional';
 
@@ -150,6 +153,10 @@ export interface SettingState {
   importance: Importance;
   /** The current value is larger than the recommendation. */
   current_higher: boolean;
+  /** A Nextcloud or PHP value an adoption kept unset. */
+  unset_key?: string | null;
+  /** The user keeps the current value. */
+  kept: boolean;
 }
 
 export interface SettingsReport {

@@ -27,6 +27,10 @@ pub fn php_binary(php_version: &str) -> String {
 
 /// Paths of the socket files.
 pub fn mysql_socket(p: &Profile) -> String {
+    // The socket an adopted installation names in `dbhost`.
+    if let Some((_, path)) = p.database.host.split_once(":/") {
+        return format!("/{path}");
+    }
     match p.database.kind {
         DatabaseKind::Mariadb10Package => "/run/mysqld/mysqld10.sock".into(),
         _ => format!("{}/mysqld/mysqld.sock", p.paths.sockets),
@@ -144,7 +148,39 @@ pub fn fpm_settings(p: &Profile) -> BTreeMap<String, String> {
     for (k, v) in &p.expert.php_ini {
         m.insert(k.clone(), v.clone());
     }
+    // An adopted installation keeps the values it had; empty = not set.
+    for (k, v) in &p.kept.php_ini {
+        if v.is_empty() {
+            m.remove(k);
+        } else {
+            m.insert(k.clone(), v.clone());
+        }
+    }
     m
+}
+
+/// PHP-FPM values that have a field of their own in the profile; all others
+/// an adoption keeps in `kept.php_ini`.
+pub const FIELD_KEYS: &[&str] = &[
+    "memory_limit",
+    "upload_max_filesize",
+    "post_max_size",
+    "max_execution_time",
+    "max_input_time",
+    "output_buffering",
+    "opcache.memory_consumption",
+    "opcache.interned_strings_buffer",
+    "apc.shm_size",
+    "date.timezone",
+    "default_socket_timeout",
+    "session.save_handler",
+    "session.save_path",
+];
+
+/// The `open_basedir` the profile wants: the one an adoption kept, or the
+/// one the manager composes.
+pub fn effective_open_basedir(p: &Profile, facts: &SystemFacts) -> String {
+    if p.kept.open_basedir.is_empty() { open_basedir(p, facts) } else { p.kept.open_basedir.clone() }
 }
 
 /// Values both FPM and CLI need.
@@ -216,7 +252,7 @@ pub fn web_station_profile(p: &Profile, facts: &SystemFacts, uuid: Option<&str>,
         "enable_xdebug": false,
         "display_errors": false,
         "custom_open_basedir": true,
-        "open_basedir": open_basedir(p, facts),
+        "open_basedir": effective_open_basedir(p, facts),
         "fpm_settings": {
             "mode": p.php.fpm.mode,
             "max_children": p.php.fpm.max_children,
@@ -237,7 +273,7 @@ pub fn web_station_profile(p: &Profile, facts: &SystemFacts, uuid: Option<&str>,
 /// ini parser treats `&`, `;`, `=` and others as syntax there (a Redis
 /// `session.save_path` would lose everything after the first `&`). Such
 /// values get quotes.
-fn quoted(m: BTreeMap<String, String>) -> BTreeMap<String, String> {
+pub fn quoted(m: BTreeMap<String, String>) -> BTreeMap<String, String> {
     m.into_iter()
         .map(|(k, v)| {
             let plain = v.chars().all(|c| c.is_ascii_alphanumeric() || "._-/:,".contains(c));

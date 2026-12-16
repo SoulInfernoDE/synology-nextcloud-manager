@@ -90,6 +90,14 @@ pub const ALLOWED_COMMANDS: &[&str] = &[
 
 /// The system config a profile wants, as (key path, value, type).
 pub fn wanted_system(p: &Profile) -> Vec<(Vec<String>, String, &'static str)> {
+    let mut out = all_system(p);
+    out.retain(|(k, _, _)| !p.kept.unset(&k[0]));
+    out
+}
+
+/// What the profile would set, before the values an adoption keeps unset
+/// are left out.
+pub fn all_system(p: &Profile) -> Vec<(Vec<String>, String, &'static str)> {
     let mut out: Vec<(Vec<String>, String, &'static str)> = Vec::new();
     let mut set = |key: &[&str], value: String, kind: &'static str| {
         out.push((key.iter().map(|s| (*s).to_string()).collect(), value, kind));
@@ -174,6 +182,13 @@ const REDIS: &str = "\\OC\\Memcache\\Redis";
 /// The cache part of the system config: `redis` first (its keys), then the
 /// roles. Without Redis the local cache is APCu and the roles are absent.
 pub fn cache_system(p: &Profile) -> Vec<(Vec<String>, String, &'static str)> {
+    let mut out = all_cache_system(p);
+    out.retain(|(k, _, _)| !p.kept.unset(&k[0]));
+    out
+}
+
+/// The cache part before the values an adoption keeps unset are left out.
+pub fn all_cache_system(p: &Profile) -> Vec<(Vec<String>, String, &'static str)> {
     let mut out: Vec<(Vec<String>, String, &'static str)> = Vec::new();
     let key = |k: &[&str]| k.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
     let redis = super::redis::in_use(p);
@@ -241,6 +256,13 @@ pub fn trusted_domains(p: &Profile) -> Vec<String> {
 
 /// App config a profile wants, as (app, key, value).
 pub fn wanted_app(p: &Profile) -> Vec<(&'static str, &'static str, String)> {
+    let mut out = all_app(p);
+    out.retain(|(app, key, _)| !p.kept.unset(&format!("app:{app}.{key}")));
+    out
+}
+
+/// App values the profile would set, before the kept ones are left out.
+pub fn all_app(p: &Profile) -> Vec<(&'static str, &'static str, String)> {
     let s = &p.nextcloud.sharing;
     let yes_no = |b: bool| if b { "yes".to_string() } else { "no".to_string() };
     let mut out = vec![
@@ -263,6 +285,12 @@ pub fn wanted_app(p: &Profile) -> Vec<(&'static str, &'static str, String)> {
 
 /// System config set by the retention settings.
 pub fn retention_system(p: &Profile) -> Vec<(Vec<String>, String, &'static str)> {
+    let mut out = all_retention_system(p);
+    out.retain(|(k, _, _)| !p.kept.unset(&k[0]));
+    out
+}
+
+pub fn all_retention_system(p: &Profile) -> Vec<(Vec<String>, String, &'static str)> {
     vec![
         (vec!["versions_retention_obligation".into()], p.nextcloud.retention.versions.clone(), "string"),
         (vec!["trashbin_retention_obligation".into()], p.nextcloud.retention.trashbin.clone(), "string"),

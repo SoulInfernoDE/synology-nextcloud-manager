@@ -17,6 +17,7 @@ node tools/check-i18n.mjs       # catalogs complete and every key used exists
 | Bereich | Wo | Was |
 |---|---|---|
 | Regeln, Pläne, Generatoren | `crates/ncm-core/src/**` | Unit-Tests für jeden Befund, jeden Planschritt und jede erzeugte Datei (Apache, nginx, PHP, compose, cron, sysctl, occ) |
+| Übernahme | `crates/ncm-core/tests/adopt.rs` | Übernehmen ändert nichts: Jeder Bereich, geplant für ein übernommenes, von Hand eingerichtetes System wie im Produktivbetrieb, ein frisches und das eigene Projekt des Managers, ergibt keinen Schritt; eine übernommene Empfehlung ändert nur diesen Wert |
 | Property-Tests | `crates/ncm-core/tests/fuzz.rs` | Parser stürzen nie ab (kein Panic); das Unkenntlichmachen verbirgt Mailadressen, Adressen und Hostnamen auch nach dem Kürzen; verwaltete Blöcke sind idempotent; der Helfer lehnt Pfade außerhalb der Volumes ab, ebenso occ-Befehle außerhalb der Liste und Cron-Aufgaben, die etwas anderes als `cron.php` starten; erzeugte nginx-Regeln behalten die Sperrregeln |
 | Agent | `crates/ncm-agent/src/**` | Authentifizierung, Signaturen, Zwischenspeicher gegen Wiederholungen, Ratenbegrenzung, Passwortbestätigung, Aufträge, Zustandsdateien, aktuelles OpenAPI-Dokument |
 | Diagnosebericht | `crates/ncm-agent/src/helper/ops.rs` | Der Anonymisierer des Berichtsskripts auf DSM-ähnlichen Dateien: verkürzte Namen und Domains ohne Endung in Beschreibungen werden ersetzt, die Prüfung bleibt sauber |
@@ -111,5 +112,12 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Datenbank eines anderen Projekts nur die Zeilen an (kein Schritt, zählt
     nicht als nicht angewendet). Redis meldet 80 %/95 % und eine
     verdrängende Richtlinie.
+
+15. **Übernehmen ändert nichts:** Jede Installation des Testsystems wird so
+    übernommen, wie sie ist, und jeder Bereich wird geplant: kein Schritt.
+    Nur die open_basedir-Empfehlung zu übernehmen ändert nur diese Zeile.
+    Eine Suche in einem angegebenen Ordner findet die Installation dort; ein
+    Soll aus 0.3.0 bekommt bei der nächsten Prüfung, was es festhält, ohne
+    Änderung am NAS.
 
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

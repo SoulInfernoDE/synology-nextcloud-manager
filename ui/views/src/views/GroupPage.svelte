@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { Group } from '../api/types';
+  import type { Finding, Group } from '../api/types';
   import FindingCard from '../components/FindingCard.svelte';
+  import ImproveDialog from '../components/ImproveDialog.svelte';
   import PlanDialog from '../components/PlanDialog.svelte';
   import { ago, bytes, t } from '../i18n.svelte';
   import { useState } from '../state.svelte';
@@ -8,12 +9,18 @@
   let { group }: { group: Group } = $props();
   const s = useState();
   let fixing = $state<string[] | null>(null);
+  let improving = $state<string[] | null>(null);
   let showOk = $state(false);
 
   const findings = $derived((s.detail?.findings ?? []).filter((f) => f.group === group));
   const open = $derived(findings.filter((f) => f.severity !== 'ok'));
   const fine = $derived(findings.filter((f) => f.severity === 'ok'));
-  const fixable = $derived(open.filter((f) => f.fixable));
+  // A check about a setting is fixed by that setting's recommendation, so
+  // the preview shows exactly that change.
+  function fix(f: Finding) {
+    if (f.settings?.length) improving = f.settings;
+    else fixing = [f.id];
+  }
   const adopted = $derived(!!s.current?.adopted);
   const o = $derived(s.detail?.observed);
 </script>
@@ -21,11 +28,6 @@
 <div class="stack">
   <div class="row spread">
     <h1>{t(`group-${group}`)}</h1>
-    {#if adopted && fixable.length > 1}
-      <button class="btn primary" onclick={() => (fixing = fixable.map((f) => f.id))}
-        >{t('action-fix-all')}</button
-      >
-    {/if}
   </div>
 
   {#if group === 'performance' && o?.runtime}
@@ -76,7 +78,7 @@
 
   {#if open.length === 0}<p class="notice good">{t('findings-empty')}</p>{/if}
   {#each open as f (f.id + (f.args?.name ?? '') + (f.args?.sample ?? ''))}
-    <FindingCard finding={f} onfix={adopted ? (id) => (fixing = [id]) : undefined} />
+    <FindingCard finding={f} onfix={adopted ? () => fix(f) : undefined} />
   {/each}
 
   {#if group === 'logs' && o?.log}
@@ -114,6 +116,13 @@
 </div>
 
 {#if fixing}<PlanDialog findings={fixing} onclose={() => (fixing = null)} />{/if}
+{#if improving}<ImproveDialog
+    keys={improving}
+    onclose={async () => {
+      improving = null;
+      await s.refresh();
+    }}
+  />{/if}
 
 <style>
   .stats {

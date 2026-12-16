@@ -50,7 +50,7 @@ fn name_of(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_string()
 }
 
-pub fn discover() -> Vec<Found> {
+pub fn discover(roots: &[String]) -> Vec<Found> {
     let mut found: Vec<Found> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     let mut add_native = |root: &str, origin: String, php_hint: Option<String>, found: &mut Vec<Found>| {
@@ -77,6 +77,15 @@ pub fn discover() -> Vec<Found> {
             .and_then(|p| p.get("backend").and_then(Value::as_u64))
             .and_then(backend_version);
         add_native(&s.root, format!("web-station:{}", s.id), hint, &mut found);
+    }
+    // Folders the user named, and the folders right below them.
+    for root in roots {
+        add_native(root, "named".into(), None, &mut found);
+        if let Ok(entries) = std::fs::read_dir(root) {
+            for e in entries.filter_map(Result::ok).filter(|e| e.path().is_dir()) {
+                add_native(&e.path().to_string_lossy(), "named".into(), None, &mut found);
+            }
+        }
     }
     // The web share, two levels deep.
     for volume in observe::volumes() {

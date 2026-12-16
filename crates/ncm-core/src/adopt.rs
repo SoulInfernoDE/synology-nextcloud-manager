@@ -185,6 +185,9 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
         p.database.kind = DatabaseKind::Mariadb10Package;
     }
     p.database.socket = dbhost.contains(".sock") || dbhost.contains(":/");
+    if dbhost.contains(":/") {
+        p.database.host = dbhost.clone();
+    }
     // A database socket in a project folder (`<project>/sockets/…`) names the project.
     if let Some(path) = dbhost.split_once(":/").map(|(_, rest)| format!("/{rest}"))
         && let Some(idx) = path.find("/sockets/")
@@ -192,6 +195,13 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
         p.paths.project = path[..idx].to_string();
         p.paths.sockets = format!("{}/sockets", p.paths.project);
         p.paths.backups = format!("{}/backups", p.paths.project);
+    }
+    // Redis in a project other than the database's: its own project folder.
+    if p.cache.kind == CacheKind::RedisContainer
+        && let Some(idx) = host.find("/sockets/")
+        && host[..idx] != p.paths.project
+    {
+        p.cache.project = host[..idx].to_string();
     }
     if let Some(name) = sys("dbname") {
         p.database.name = name;
@@ -269,21 +279,78 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
         p.cron.interval_minutes = task.interval_minutes.max(1);
         p.cron.mail_on_error = task.mail_on_error;
     }
+    if let Some(v) = fpm("default_socket_timeout").and_then(|v| v.parse().ok()) {
+        p.php.default_socket_timeout = v;
+    }
+    p.kept = kept_as_found(&p, o, facts);
     p
+}
+
+/// Adopting changes nothing: whatever a later plan would write differently
+/// from what the installation has is kept as found, until the user takes
+/// the manager's recommendation for it.
+pub fn kept_as_found(target: &Profile, o: &Observed, facts: &SystemFacts) -> ncm_api::Kept {
+    use crate::config::{cron, nextcloud, php};
+    let mut p = target.clone();
+    p.kept = ncm_api::Kept::default();
+    let p = &mut p;
+    if p.runtime.kind == RuntimeKind::Native {
+        // PHP values without a field of their own.
+        for (k, generated) in php::fpm_settings(p) {
+            // A value of its own field was read above; only a missing one is kept.
+            if php::FIELD_KEYS.contains(&k.as_str()) && o.php_fpm.contains_key(&k) {
+                continue;
+            }
+            let found = o.php_fpm.get(&k).cloned().unwrap_or_default();
+            if found.trim_matches('"') != generated.trim_matches('"') {
+                p.kept.php_ini.insert(k, found);
+            }
+        }
+        if let Some(ob) = o.open_basedir.as_ref().filter(|ob| !ob.is_empty())
+            && *ob != php::open_basedir(p, facts)
+        {
+            p.kept.open_basedir = ob.clone();
+        }
+        // Parts outside Nextcloud stay as they are, even the manager's own:
+        // an adopted target does not know the values they were written with.
+        p.kept.leave_php_cli = true;
+        p.kept.leave_web_conf = true;
+        p.kept.leave_sysctl = true;
+    }
+    p.kept.leave_containers = true;
+    // A task of the user's own stays; without any task there is nothing to keep.
+    p.kept.leave_cron = o.cron_task.as_ref().is_some_and(|t| !cron::is_manager_task(&t.name));
+    // Nextcloud values the installation does not set stay unset.
+    let mut unset: Vec<String> = Vec::new();
+    for (key, _, _) in nextcloud::all_system(p).into_iter().chain(nextcloud::all_retention_system(p)) {
+        if key[0] != "redis" && !o.system_config.contains_key(&key[0]) && !unset.contains(&key[0]) {
+            unset.push(key[0].clone());
+        }
+    }
+    // Without a local cache Nextcloud uses none; the manager would set APCu.
+    if !o.system_config.contains_key("memcache.local") {
+        unset.push("memcache.local".into());
+    }
+    for (app, key, _) in nextcloud::all_app(p) {
+        if !o.app_config.contains_key(&format!("{app}.{key}")) {
+            unset.push(format!("app:{app}.{key}"));
+        }
+    }
+    p.kept.nextcloud_unset = unset;
+    std::mem::take(&mut p.kept)
 }
 
 /// A Redis container of the user's own project is a Redis the user runs:
 /// the manager uses it as it is, with the password it has. From the socket
-/// path alone it looks like a container of the manager. A container with a
-/// project folder of its own is a target the user chose and stays.
+/// path alone it looks like a container of the manager. A target with
+/// another address is a new container the user chose and stays.
 pub fn own_redis(p: &mut Profile, o: &Observed) -> bool {
     let redis = o.system_config.get("redis");
     let host = redis.and_then(|r| r.get("host")).and_then(|h| h.as_str()).unwrap_or_default();
-    if p.runtime.kind != RuntimeKind::Native
-        || p.cache.kind != CacheKind::RedisContainer
-        || !p.cache.project.is_empty()
-        || !host.starts_with('/')
-    {
+    // Only where the target is the Redis in use: a new container the user
+    // chose (another address) stays the manager's.
+    let same = crate::config::redis::target(p).is_some_and(|t| t.host == host);
+    if p.runtime.kind != RuntimeKind::Native || p.cache.kind != CacheKind::RedisContainer || !host.starts_with('/') || !same {
         return false;
     }
     p.cache.kind = CacheKind::RedisExternal;

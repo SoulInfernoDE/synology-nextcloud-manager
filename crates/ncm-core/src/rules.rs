@@ -107,6 +107,7 @@ impl Ctx<'_> {
                 fixable: fix.is_some(),
                 needs_step_up: fix.is_some_and(Fix::dangerous),
                 own_choice: false,
+                settings: Vec::new(),
             },
             fix,
         });
@@ -637,15 +638,7 @@ fn security(c: &mut Ctx<'_>) {
     if let Some(quota) = c.o.app_config.get("files.default_quota")
         && !crate::units::valid_quota(quota)
     {
-        c.add(
-            "sec.quota_format",
-            g,
-            Severity::Warning,
-            Some(quota.clone()),
-            Some(c.p.nextcloud.sharing.default_quota.clone()),
-            Some(Fix::NextcloudConfig),
-            &[],
-        );
+        c.add("sec.quota_format", g, Severity::Warning, Some(quota.clone()), Some(c.p.nextcloud.sharing.default_quota.clone()), None, &[]);
     }
     for check in &c.o.setup_checks {
         if check.severity == "error" {
@@ -729,7 +722,9 @@ fn after_update(c: &mut Ctx<'_>) {
         let uses_redis_ext = c.o.php_extensions_fpm.iter().any(|e| e == "redis") || c.p.cache.kind != CacheKind::ApcuOnly;
         match c.o.redis_in_extension_list {
             Some(false) if uses_redis_ext => {
-                c.add("upd.redis_extension_list", g, Severity::Warning, None, None, Some(Fix::PhpProfile), &[])
+                // Saving the profile again does not change the package's list:
+                // the user is told, and the manager re-saves with every change.
+                c.add("upd.redis_extension_list", g, Severity::Warning, None, None, None, &[])
             }
             Some(_) => c.ok("upd.redis_extension_list", g),
             None => {}
