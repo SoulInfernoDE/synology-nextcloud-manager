@@ -458,26 +458,34 @@ fn cache_config(b: &mut Builder<'_>) {
     }
 }
 
+/// A Web Station profile as it compares: Web Station stores some values
+/// with quotes and PHP reports them without; output_buffering = off is
+/// reported as empty or 0.
+fn comparable(v: &serde_json::Value) -> serde_json::Value {
+    let mut v = v.clone();
+    if let Some(m) = v.get_mut("php_settings").and_then(serde_json::Value::as_object_mut) {
+        for x in m.values_mut() {
+            if let Some(s) = x.as_str() {
+                *x = serde_json::Value::String(s.trim_matches('"').to_string());
+            }
+        }
+        if let Some(x) = m.get_mut("output_buffering")
+            && matches!(x.as_str(), Some("" | "0"))
+        {
+            *x = serde_json::Value::String("off".into());
+        }
+    }
+    v
+}
+
 fn php_profile(b: &mut Builder<'_>) {
     let Some(backend) = b.s.php_backend else {
         b.warnings.push("plan-php-backend-missing".into());
         return;
     };
     let new = php::web_station_profile(b.p, b.facts, b.s.php_profile_uuid.as_deref(), backend);
-    // Web Station stores some values with quotes, PHP reports them without.
-    let unquoted = |v: &serde_json::Value| {
-        let mut v = v.clone();
-        if let Some(m) = v.get_mut("php_settings").and_then(serde_json::Value::as_object_mut) {
-            for x in m.values_mut() {
-                if let Some(s) = x.as_str() {
-                    *x = serde_json::Value::String(s.trim_matches('"').to_string());
-                }
-            }
-        }
-        v
-    };
-    let before = b.s.php_profile.as_ref().map(|v| pretty_profile(&unquoted(v))).unwrap_or_default();
-    let after = pretty_profile(&unquoted(&new));
+    let before = b.s.php_profile.as_ref().map(|v| pretty_profile(&comparable(v))).unwrap_or_default();
+    let after = pretty_profile(&comparable(&new));
     if before == after {
         return;
     }
@@ -530,8 +538,8 @@ fn php_values(b: &mut Builder<'_>) {
         }
     }
     // The observation masks the session password; compare without it.
-    let before = without_session_secret(&pretty_profile(&current));
-    let after = without_session_secret(&pretty_profile(&new));
+    let before = without_session_secret(&pretty_profile(&comparable(&current)));
+    let after = without_session_secret(&pretty_profile(&comparable(&new)));
     if before == after {
         return;
     }

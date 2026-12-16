@@ -178,10 +178,15 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     if record.adopted && record.profile.is_some() && !record.kept_known {
         let mut kept = ncm_core::adopt::kept_as_found(&profile, &observed, &facts);
         let cli = ncm_core::plan::file_key(&ncm_core::protocol::ManagedFile::PhpCliIni { php: profile.runtime.php_version.clone() });
-        kept.leave_php_cli = !surroundings.files.get(&cli).is_some_and(|c| c.contains("Manager for Nextcloud"));
-        kept.leave_web_conf = !(observed.apache_user_conf_managed || observed.nginx_user_conf_managed);
-        kept.leave_sysctl = !observed.sysctl_managed;
-        kept.leave_containers = !surroundings.project_managed;
+        // Parts the manager wrote count as its own only for an installation it
+        // set up itself (its project carries the marker): the Apache block,
+        // the kernel block and the command line file are shared by every
+        // installation on the NAS and may stem from another one.
+        let own = surroundings.project_managed;
+        kept.leave_php_cli = !(own && surroundings.files.get(&cli).is_some_and(|c| c.contains("Manager for Nextcloud")));
+        kept.leave_web_conf = !(own && (observed.apache_user_conf_managed || observed.nginx_user_conf_managed));
+        kept.leave_sysctl = !(own && observed.sysctl_managed);
+        kept.leave_containers = !own;
         profile.kept = kept;
         corrected = true;
     }
@@ -375,12 +380,31 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     let mut rated = rules::check(&observed, &profile, &facts);
     limit_fixes(&mut rated, &profile, &surroundings);
     let native = profile.runtime.kind == ncm_api::RuntimeKind::Native;
+    // What the new target changes against the stored one: a part outside
+    // Nextcloud is planned only when its own values change.
+    let stored = record.profile.clone().unwrap_or_else(|| profile.clone());
+    let changed = |f: fn(&Profile) -> String| request.profile.is_none() || f(&stored) != f(&profile);
+    let cli_changed = changed(|p| {
+        format!(
+            "{}|{}|{}|{}|{}|{}|{:?}",
+            p.kept.leave_php_cli,
+            p.php.cli_memory_limit,
+            p.php.timezone,
+            p.php.default_socket_timeout,
+            p.php.apcu_enable_cli,
+            p.php.opcache_enable_cli,
+            p.expert.php_ini
+        )
+    });
     let fixes: Vec<Fix> = if !request.areas.is_empty() {
         let mut list = Vec::new();
         for area in &request.areas {
             match area {
                 SettingsArea::Php if native => {
-                    list.extend([Fix::SettingsPhp, Fix::PhpCli]);
+                    list.push(Fix::SettingsPhp);
+                    if cli_changed {
+                        list.push(Fix::PhpCli);
+                    }
                     // One time zone for the database container too (it
                     // restarts only when its files change).
                     if profile.database.kind == ncm_api::DatabaseKind::MariadbContainer && surroundings.project_managed {
@@ -390,12 +414,30 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
                 SettingsArea::Php => {}
                 SettingsArea::Nextcloud => list.push(Fix::SettingsNextcloud),
                 SettingsArea::BackgroundJobs => list.extend([Fix::SettingsNextcloud, Fix::CronTask]),
-                SettingsArea::Redis if native => list.extend([Fix::RedisSwitch, Fix::SettingsPhp, Fix::PhpCli]),
+                SettingsArea::Redis if native => {
+                    list.extend([Fix::RedisSwitch, Fix::SettingsPhp]);
+                    if cli_changed || changed(|p| format!("{:?}", p.cache.kind)) {
+                        list.push(Fix::PhpCli);
+                    }
+                }
                 SettingsArea::Redis => list.push(Fix::RedisSwitch),
                 SettingsArea::Database => list.push(Fix::DbConfig),
                 SettingsArea::System => {
-                    list.extend([Fix::PhpCli, Fix::Sysctl, Fix::WebService, Fix::DbConfig, Fix::RedisConfig]);
-                    list.push(if profile.runtime.web_server == WebServer::Nginx { Fix::NginxConf } else { Fix::ApacheConf });
+                    if cli_changed {
+                        list.push(Fix::PhpCli);
+                    }
+                    if changed(|p| format!("{}|{:?}", p.kept.leave_sysctl, p.kernel.values)) {
+                        list.push(Fix::Sysctl);
+                    }
+                    if changed(|p| p.web.hsts.to_string()) {
+                        list.push(Fix::WebService);
+                    }
+                    if changed(|p| format!("{}|{:?}", p.kept.leave_containers, p.database)) {
+                        list.extend([Fix::DbConfig, Fix::RedisConfig]);
+                    }
+                    if changed(|p| format!("{}|{:?}", p.kept.leave_web_conf, p.web)) {
+                        list.push(if profile.runtime.web_server == WebServer::Nginx { Fix::NginxConf } else { Fix::ApacheConf });
+                    }
                 }
             }
         }
