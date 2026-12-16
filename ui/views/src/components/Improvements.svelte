@@ -60,6 +60,7 @@
   }
 
   function why(x: SettingState): string {
+    if (x.over_ram) return t('review-over-ram');
     const own = `improve-why-${x.key.replace(/[._]/g, '-')}`;
     if (i18n.has(own)) return t(own);
     return x.current_higher ? t('review-higher') : t(`review-why-${x.importance}`);

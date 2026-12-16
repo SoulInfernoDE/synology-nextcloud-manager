@@ -656,14 +656,26 @@ pub fn states(
             Some(c) => equal(d.cmp, c, &want, facts),
             None => unset_key.is_some(),
         };
-        let current_higher = current.as_deref().is_some_and(|c| larger(d.cmp, c, &rec));
+        // A request ceiling above the NAS's memory is no "more is fine".
+        let ram = facts.memory_mb * 1024 * 1024;
+        let over_ram = d.key == "php.memory_limit"
+            && ram > 0
+            && current.as_deref().is_some_and(|c| c.trim() == "-1" || parse_size(c).is_some_and(|m| m > ram));
+        let current_higher = !over_ram && current.as_deref().is_some_and(|c| larger(d.cmp, c, &rec));
         out.push(SettingState {
             key: d.key.into(),
             area: d.area,
             own_choice: !equal(d.cmp, &want, &rec, facts),
             recommendation_changed: seen.get(d.key).is_some_and(|s| !equal(d.cmp, s, &rec, facts)),
             // More than recommended is no reason to change a working system.
-            importance: if current_higher { Importance::Optional } else { importance(d.key) },
+            importance: if over_ram {
+                Importance::Advised
+            } else if current_higher {
+                Importance::Optional
+            } else {
+                importance(d.key)
+            },
+            over_ram,
             current_higher,
             kept: kept_choices.get(d.key).is_some_and(|r| equal(d.cmp, r, &rec, facts)),
             unset_key,
@@ -696,6 +708,7 @@ pub const FINDING_SETTINGS: &[(&str, &[&str])] = &[
     ("perf.memcache_local", &["cache.local_in_redis"]),
     ("perf.redis_sessions", &["php.sessions_in_redis"]),
     ("perf.redis_memory", &["cache.maxmemory"]),
+    ("perf.php_memory_over_ram", &["php.memory_limit"]),
     ("perf.redis_unlimited", &["cache.maxmemory"]),
     ("perf.redis_eviction", &["cache.maxmemory_policy"]),
     ("db.transaction_isolation", &["database.transaction_isolation"]),
@@ -856,5 +869,24 @@ mod tests {
         assert!(iso.own_choice && !iso.current_higher);
         assert_eq!(iso.importance, Importance::Advised);
         assert_eq!(state(&s, "nextcloud.loglevel").importance, Importance::Optional);
+    }
+
+    #[test]
+    fn a_request_ceiling_above_the_nas_memory_is_advised() {
+        let mut o = observed();
+        o.php_fpm.insert("memory_limit".into(), "200G".into());
+        let mut target = Profile::default();
+        target.php.memory_limit = "200G".into();
+        let f = SystemFacts { memory_mb: 20480, ..facts() };
+        let s = states(&o, &target, &Profile::default(), &f, &BTreeMap::new(), &BTreeMap::new());
+        let mem = state(&s, "php.memory_limit");
+        assert!(mem.over_ram && !mem.current_higher, "{mem:?}");
+        assert_eq!(mem.importance, Importance::Advised);
+        // 20G on a NAS with 20 GB is still "more than recommended", not over.
+        o.php_fpm.insert("memory_limit".into(), "16G".into());
+        target.php.memory_limit = "16G".into();
+        let s = states(&o, &target, &Profile::default(), &f, &BTreeMap::new(), &BTreeMap::new());
+        let mem = state(&s, "php.memory_limit");
+        assert!(!mem.over_ram && mem.current_higher);
     }
 }

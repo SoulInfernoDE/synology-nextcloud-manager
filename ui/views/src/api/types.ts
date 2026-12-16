@@ -157,6 +157,8 @@ export interface SettingState {
   unset_key?: string | null;
   /** The user keeps the current value. */
   kept: boolean;
+  /** A single request may take more memory than the NAS has. */
+  over_ram?: boolean;
 }
 
 export interface SettingsReport {

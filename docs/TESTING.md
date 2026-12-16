@@ -104,6 +104,14 @@ PHP 8.4 and Container Manager. Scenarios:
     adopted as it is and every area is planned: no step. Taking only the
     open_basedir recommendation changes only that line. A search in a named
     folder finds an installation there; a target saved by 0.3.0 gets what it
-    keeps at the next check without any change on the NAS.
+    keeps at the next check without any change on the NAS. A target saved
+    with the database host `localhost` learns the socket from `dbhost`, and
+    PHP's current socket stays as found until the recommendation is taken.
+
+16. **Memory against the NAS:** a `memory_limit` above the NAS's memory or
+    `-1` is a warning and an advised improvement; OPcache, APCu, the PHP
+    workers, the database buffer and Redis together are reported from 75 %
+    of the memory. The updater, long `occ` commands and the dump before an
+    update run with a 24-hour limit; the agent waits ten minutes longer.
 
 Test addresses use `example.test`; no real system is involved.

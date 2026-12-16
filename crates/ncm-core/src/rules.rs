@@ -377,6 +377,65 @@ fn performance(c: &mut Ctx<'_>) {
     if let Some(r) = &c.o.redis {
         redis_memory(c, r);
     }
+    memory_budget(c);
+}
+
+/// Usual memory of one PHP-FPM worker for Nextcloud (not `memory_limit`,
+/// which is only the ceiling of a single request).
+const WORKER_MB: u64 = 64;
+
+/// What the NAS's memory has to hold: a single request must not be allowed
+/// more than the NAS has, and the reservations together must leave room.
+fn memory_budget(c: &mut Ctx<'_>) {
+    let g = Group::Performance;
+    let ram = c.facts.memory_mb * MB;
+    if ram == 0 {
+        return;
+    }
+    if c.native()
+        && let Some(v) = c.fpm("memory_limit")
+    {
+        let unbounded = v.trim() == "-1";
+        if unbounded || parse_size(v).is_some_and(|m| m > ram) {
+            c.add(
+                "perf.php_memory_over_ram",
+                g,
+                Severity::Warning,
+                Some(v.to_string()),
+                Some(c.p.php.memory_limit.clone()),
+                Some(Fix::PhpProfile),
+                &[("ram", crate::units::format_size(ram))],
+            );
+        } else {
+            c.ok("perf.php_memory_over_ram", g);
+        }
+    }
+    let mut parts: Vec<(&str, u64)> = Vec::new();
+    if c.native() {
+        let mb = |k: &str| c.fpm(k).and_then(|v| v.parse::<u64>().ok()).map(|v| v * MB);
+        parts.push(("OPcache", mb("opcache.memory_consumption").unwrap_or(0)));
+        parts.push(("APCu", c.fpm("apc.shm_size").and_then(parse_size).unwrap_or(0)));
+        parts.push(("PHP-FPM", c.o.fpm.as_ref().map_or(0, |f| u64::from(f.max_children) * WORKER_MB * MB)));
+    }
+    if let Some(db) = &c.o.database {
+        parts.push(("MariaDB", db.variables.get("innodb_buffer_pool_size").and_then(|v| v.parse().ok()).unwrap_or(0)));
+    }
+    if let Some(r) = &c.o.redis {
+        parts.push(("Redis", r.maxmemory.unwrap_or(0)));
+    }
+    let total: u64 = parts.iter().map(|(_, b)| b).sum();
+    if total == 0 {
+        return;
+    }
+    let pct = total * 100 / ram;
+    let list =
+        parts.iter().filter(|(_, b)| *b > 0).map(|(n, b)| format!("{n} {}", crate::units::format_size(*b))).collect::<Vec<_>>().join(", ");
+    let args = [("percent", pct.to_string()), ("ram", crate::units::format_size(ram)), ("parts", list)];
+    match pct {
+        90.. => c.add("perf.memory_budget", g, Severity::Warning, Some(format!("{pct} %")), None, None, &args),
+        75..=89 => c.add("perf.memory_budget", g, Severity::Info, Some(format!("{pct} %")), None, None, &args),
+        _ => c.ok("perf.memory_budget", g),
+    }
 }
 
 /// Redis keeps file locks and sessions besides the cache. With
@@ -956,6 +1015,36 @@ mod tests {
         let r = check(&o, &p, &facts());
         assert!(ids(&r, Severity::Critical).is_empty(), "{:?}", ids(&r, Severity::Critical));
         assert!(ids(&r, Severity::Warning).is_empty(), "{:?}", ids(&r, Severity::Warning));
+    }
+
+    #[test]
+    fn memory_is_checked_against_the_nas() {
+        let p = Profile::default();
+        let mut o = fresh();
+        let f = SystemFacts { memory_mb: 20480, ..facts() };
+        // A single request may take more than the NAS has.
+        o.php_fpm.insert("memory_limit".into(), "200G".into());
+        assert!(ids(&check(&o, &p, &f), Severity::Warning).contains(&"perf.php_memory_over_ram".to_string()));
+        o.php_fpm.insert("memory_limit".into(), "-1".into());
+        assert!(ids(&check(&o, &p, &f), Severity::Warning).contains(&"perf.php_memory_over_ram".to_string()));
+        o.php_fpm.insert("memory_limit".into(), "2G".into());
+        assert!(ids(&check(&o, &p, &f), Severity::Ok).contains(&"perf.php_memory_over_ram".to_string()));
+        // Reservations together: OPcache, APCu, workers, database, Redis.
+        o.php_fpm.insert("opcache.memory_consumption".into(), "513".into());
+        o.php_fpm.insert("apc.shm_size".into(), "513M".into());
+        o.fpm = Some(ncm_api::FpmSettings {
+            mode: "dynamic".into(),
+            max_children: 102,
+            start_servers: 20,
+            min_spare_servers: 10,
+            max_spare_servers: 50,
+        });
+        assert!(ids(&check(&o, &p, &f), Severity::Ok).contains(&"perf.memory_budget".to_string()));
+        o.redis = Some(ncm_api::RedisInfo { maxmemory: Some(12 << 30), ..ncm_api::RedisInfo::default() });
+        let r = check(&o, &p, &f);
+        let b = r.iter().find(|x| x.finding.id == "perf.memory_budget").unwrap();
+        assert_eq!(b.finding.severity, Severity::Warning, "{:?}", b.finding);
+        assert!(b.finding.args["parts"].contains("Redis 12G"), "{:?}", b.finding.args);
     }
 
     #[test]

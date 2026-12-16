@@ -171,7 +171,7 @@ pub fn updater(i: &InstanceRef) -> Result<String, String> {
     )
     .cwd(&i.path)
     .user(uid, gid)
-    .timeout(3600)
+    .timeout(ncm_core::protocol::LONG_WORK_SECONDS)
     .run();
     let text = ncm_core::secrets::mask_and_shorten(&out.text(), 4000);
     if out.ok() { Ok(text) } else { Err(format!("updater-failed: {text}")) }

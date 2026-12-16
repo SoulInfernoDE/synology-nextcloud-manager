@@ -289,7 +289,7 @@ pub fn dispatch(request: Request, package: &str) -> Response {
                     | "maintenance:install"
                     | "files:scan"
             );
-            let out = observe::occ(&instance, &filled, if long { 3600 } else { 300 });
+            let out = observe::occ(&instance, &filled, if long { ncm_core::protocol::LONG_WORK_SECONDS } else { 300 });
             let text = files::mask(&out.text());
             if out.ok() {
                 Response {

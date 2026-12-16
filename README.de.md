@@ -58,7 +58,8 @@ einer Schaltfläche zum Rückgängigmachen danach.
   Die eigenen Redis-Server von DSM werden erkannt und nie genutzt.
 - **Aktualisiert** Nextcloud Hauptversion für Hauptversion, mit
   Wartungsmodus, Datenbanksicherung, Anpassung der Rechte, Reparaturschritten
-  und Dateiprüfung.
+  und Dateiprüfung. Ein langes Upgrade wird nicht abgebrochen: 24 Stunden
+  gelten nur als Sicherheitsnetz.
 - **Abweichungsprüfung:** Nach einem Update von DSM oder einem PHP-Paket
   bemerkt der Manager zurückgesetzte Einstellungen und bietet an, sie
   wiederherzustellen.

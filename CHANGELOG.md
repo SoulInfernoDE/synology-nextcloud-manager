@@ -4,6 +4,20 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.4.2
+
+- Updates are no longer cut off after one hour: Nextcloud's updater,
+  `occ upgrade` and other long `occ` commands and the database dump before
+  an update may run up to 24 hours, as a safety net only. Before, the
+  manager gave up after an hour while the dump went on, and an upgrade of
+  a large installation could be stopped halfway.
+- Memory is checked against the NAS: a `memory_limit` above the NAS's
+  memory (or unlimited) is a warning and an advised improvement, because a
+  single faulty request could take the whole NAS down; uploads are not
+  affected by it. OPcache, APCu, the PHP workers, the database buffer and
+  Redis together are compared with the memory (a note from 75 %, a warning
+  from 90 %). Larger values that fit stay "nothing to do".
+
 ## 0.4.1
 
 - Fixed: the recommendation named the database socket in the manager's own

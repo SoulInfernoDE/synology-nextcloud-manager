@@ -126,6 +126,12 @@ pub struct RedisUse {
     pub container: String,
 }
 
+/// Time limit of work that must not be cut off halfway: Nextcloud's
+/// updater, `occ upgrade` and other long `occ` commands, and the database
+/// dump before an update. A large installation can need hours; the limit
+/// is only a safety net against a process that never ends.
+pub const LONG_WORK_SECONDS: u64 = 24 * 3600;
+
 /// A request to the helper.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]

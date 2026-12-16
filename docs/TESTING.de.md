@@ -118,6 +118,15 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Nur die open_basedir-Empfehlung zu übernehmen ändert nur diese Zeile.
     Eine Suche in einem angegebenen Ordner findet die Installation dort; ein
     Soll aus 0.3.0 bekommt bei der nächsten Prüfung, was es festhält, ohne
-    Änderung am NAS.
+    Änderung am NAS. Ein Soll mit dem Datenbank-Host `localhost` lernt den
+    Socket aus `dbhost`, und PHPs aktueller Socket bleibt wie vorgefunden,
+    bis die Empfehlung übernommen wird.
+
+16. **Speicher gegen das NAS:** Ein `memory_limit` über dem Arbeitsspeicher
+    des NAS oder `-1` ist eine Warnung und eine empfohlene Verbesserung;
+    OPcache, APCu, die PHP-Worker, der Datenbankpuffer und Redis zusammen
+    werden ab 75 % des Arbeitsspeichers gemeldet. Updater, lange
+    `occ`-Befehle und die Sicherung vor einem Update laufen mit einer Grenze
+    von 24 Stunden; der Agent wartet zehn Minuten länger.
 
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

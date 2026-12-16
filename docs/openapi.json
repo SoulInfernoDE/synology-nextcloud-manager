@@ -2798,6 +2798,10 @@
             "description": "Path in the profile, e.g. `php.memory_limit`.",
             "type": "string"
           },
+          "over_ram": {
+            "description": "The current value lets a single request take more memory than the\nNAS has: larger here is no reason to keep it.",
+            "type": "boolean"
+          },
           "own_choice": {
             "description": "The target differs from the recommendation.",
             "type": "boolean"

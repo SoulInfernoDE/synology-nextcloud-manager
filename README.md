@@ -52,7 +52,8 @@ preview of every change, a backup before it and an undo button after it.
   server, which the manager never changes. DSM's own Redis servers are recognized and never
   used.
 - **Update** Nextcloud one major version at a time with maintenance mode,
-  database dump, permission handling, repair steps and a file check.
+  database dump, permission handling, repair steps and a file check. A long
+  upgrade is not cut off: 24 hours count only as a safety net.
 - **Drift check:** after a DSM or PHP package update it notices settings that
   were reset and offers to put them back.
 - **Diagnostic report** with masked names, addresses and secrets, ready to

@@ -4,6 +4,22 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.4.2
+
+- Updates werden nicht mehr nach einer Stunde abgebrochen: Nextclouds
+  Updater, `occ upgrade` und andere lange `occ`-Befehle sowie die
+  Datenbanksicherung vor einem Update dürfen bis zu 24 Stunden laufen, nur
+  als Sicherheitsnetz. Vorher gab der Manager nach einer Stunde auf,
+  während die Sicherung weiterlief, und ein Upgrade einer großen
+  Installation konnte mittendrin abbrechen.
+- Speicher wird gegen das NAS geprüft: Ein `memory_limit` über dem
+  Arbeitsspeicher des NAS (oder unbegrenzt) ist eine Warnung und eine
+  empfohlene Verbesserung, weil eine einzelne fehlerhafte Anfrage das ganze
+  NAS lahmlegen könnte; Uploads betrifft das nicht. OPcache, APCu, die
+  PHP-Worker, der Datenbankpuffer und Redis zusammen werden mit dem
+  Arbeitsspeicher verglichen (Hinweis ab 75 %, Warnung ab 90 %). Größere
+  Werte, die passen, bleiben „kein Handlungsbedarf“.
+
 ## 0.4.1
 
 - Behoben: Die Empfehlung nannte den Datenbank-Socket in der

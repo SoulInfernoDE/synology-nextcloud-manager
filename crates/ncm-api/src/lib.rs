@@ -640,6 +640,10 @@ pub struct SettingState {
     /// the recommendation changes.
     #[serde(default)]
     pub kept: bool,
+    /// The current value lets a single request take more memory than the
+    /// NAS has: larger here is no reason to keep it.
+    #[serde(default)]
+    pub over_ram: bool,
 }
 
 /// How much a setting that differs from the recommendation matters.
