@@ -390,6 +390,18 @@ async fn an_older_target_learns_the_database_socket() {
     assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
     let p = c.call("GET", &format!("/api/v1/instances/{id}/profile"), None).await.unwrap().body;
     assert_eq!(p["database"]["host"], "localhost:/run/mysqld/mysqld10.sock", "{}", p["database"]);
+    // PHP's current socket, written differently before, stays as found.
+    mock.app.store.write(|s| {
+        let r = s.instances.get_mut(&id).unwrap();
+        r.profile.as_mut().unwrap().database.host = "localhost".into();
+        let o = r.observed.as_mut().unwrap();
+        o.php_fpm.insert("mysqli.default_socket".into(), "/volume1/x/sockets/mysqld/mysqld.sock".into());
+    });
+    mock.nas.lock().unwrap().observed.php_fpm.insert("mysqli.default_socket".into(), "/volume1/x/sockets/mysqld/mysqld.sock".into());
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let p = c.call("GET", &format!("/api/v1/instances/{id}/profile"), None).await.unwrap().body;
+    assert_eq!(p["kept"]["php_ini"]["mysqli.default_socket"], "/volume1/x/sockets/mysqld/mysqld.sock", "{}", p["kept"]);
 }
 
 /// Right after the first sign-in: the page gets its answers while the search

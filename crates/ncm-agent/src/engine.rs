@@ -180,6 +180,19 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
         && let Some(dbhost) = observed.system_config.get("dbhost").and_then(|v| v.as_str()).filter(|h| h.contains(":/"))
     {
         profile.database.host = dbhost.to_string();
+        // What PHP has now stays until the user takes the recommendation,
+        // even where it differs from the socket learned.
+        let mut plain = profile.clone();
+        plain.kept.php_ini.clear();
+        let generated = ncm_core::config::php::fpm_settings(&plain);
+        for key in ["mysqli.default_socket", "pdo_mysql.default_socket"] {
+            if let (Some(now), Some(new)) = (observed.php_fpm.get(key), generated.get(key))
+                && now.trim_matches('"') != new.trim_matches('"')
+                && profile.runtime.kind == ncm_api::RuntimeKind::Native
+            {
+                profile.kept.php_ini.insert(key.to_string(), now.clone());
+            }
+        }
         corrected = true;
     }
     // A target saved before 0.4.0 does not know what it keeps: the values a
