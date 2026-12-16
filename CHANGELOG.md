@@ -4,6 +4,32 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.4.0
+
+- Adopting an installation changes nothing: values the settings page does
+  not show (OPcache, session locking, the database socket), `open_basedir`,
+  Nextcloud values that are not set (like how long activities are kept) and
+  the parts the manager did not set up (PHP's command line, the web server
+  block, kernel values, your DSM task, database and Redis settings) stay as
+  found. A test plans every area after adopting and expects no change; on
+  the test system this holds for every installation.
+- Improvements instead of "fix all": the overview lists where the
+  installation differs from the recommendation, by importance. Each is
+  applied alone with a preview of exactly that change, or kept; a kept one
+  is offered again only when the recommendation changes. Fixing a check
+  about a setting works the same way. "Adopt with recommended values" and
+  "fix all" are gone.
+- A guide when no installation is found: search again, name the folder of
+  the installation, or set up a new Nextcloud.
+- Installations adopted before 0.4.0 are protected at the next check: what
+  the manager would write differently is kept as found.
+- Fixed: the PHP database socket and `open_basedir` used the manager's own
+  folder layout instead of the socket in `dbhost`; the command line file
+  loaded extensions a second time; HSTS was set again on a portal that has
+  it; a critical check was turned into a note when the user's target caused
+  it; a Redis container in a project other than the database's was taken
+  for one in the database's project.
+
 ## 0.3.0
 
 - Found installations: "Go through the differences" shows every setting that

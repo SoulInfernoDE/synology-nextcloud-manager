@@ -4,6 +4,35 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.4.0
+
+- Übernehmen ändert nichts: Werte, die die Einstellungsseite nicht zeigt
+  (OPcache, Sitzungssperren, der Datenbank-Socket), `open_basedir`, nicht
+  gesetzte Nextcloud-Werte (etwa wie lange Aktivitäten aufbewahrt werden)
+  und die Bausteine, die der Manager nicht eingerichtet hat (PHP der
+  Kommandozeile, Webserver-Block, Kernelwerte, Ihre DSM-Aufgabe,
+  Einstellungen von Datenbank und Redis), bleiben wie vorgefunden. Ein Test
+  plant nach dem Übernehmen jeden Bereich und erwartet keine Änderung; auf
+  dem Testsystem gilt das für jede Installation.
+- Verbesserungen statt „alles beheben“: Die Übersicht zeigt, wo die
+  Installation von der Empfehlung abweicht, nach Bedeutung geordnet. Jede
+  wird einzeln mit einer Vorschau genau dieser Änderung angewendet oder so
+  gelassen; eine so gelassene wird erst wieder angeboten, wenn sich die
+  Empfehlung ändert. Ein Befund zu einer Einstellung wird genauso behoben.
+  „Mit empfohlenen Werten übernehmen“ und „Alles Empfohlene beheben“ gibt
+  es nicht mehr.
+- Ein Assistent, wenn keine Installation gefunden wird: erneut suchen, den
+  Ordner der Installation angeben oder Nextcloud neu einrichten.
+- Vor 0.4.0 übernommene Installationen werden bei der nächsten Prüfung
+  geschützt: Was der Manager anders schreiben würde, bleibt wie vorgefunden.
+- Behoben: Datenbank-Socket für PHP und `open_basedir` nutzten die
+  Ordnerstruktur des Managers statt des Sockets aus `dbhost`; die Datei für
+  die Kommandozeile lud Erweiterungen doppelt; HSTS wurde an einem Portal,
+  das es schon hat, erneut gesetzt; ein kritischer Befund wurde zum
+  Hinweis, wenn das Soll des Nutzers ihn verursachte; ein Redis-Container in
+  einem anderen Projekt als die Datenbank galt als Teil des
+  Datenbankprojekts.
+
 ## 0.3.0
 
 - Gefundene Installationen: „Abweichungen durchgehen“ zeigt jede Einstellung,
