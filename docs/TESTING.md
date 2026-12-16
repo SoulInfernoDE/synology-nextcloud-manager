@@ -119,6 +119,8 @@ PHP 8.4 and Container Manager. Scenarios:
     in the Web Station profile stay after a PHP change; the preview shows
     only the changed line. A profile shared with another service is named in
     the preview; "a profile of its own" copies it under `NC-<name>`, gives it
-    to the Nextcloud service only and changes no value.
+    to the Nextcloud service only and changes no value. An improvement
+    adjusted to another value (OPcache 192 instead of 256) plans that value;
+    a value the checks refuse is named before any preview.
 
 Test addresses use `example.test`; no real system is involved.

@@ -135,6 +135,8 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     erhalten; die Vorschau zeigt nur die geänderte Zeile. Ein mit einem
     anderen Dienst geteiltes Profil wird in der Vorschau genannt; „eigenes
     Profil“ kopiert es als `NC-<Name>`, gibt es nur dem Nextcloud-Dienst und
-    ändert keinen Wert.
+    ändert keinen Wert. Eine auf einen anderen Wert angepasste Verbesserung
+    (OPcache 192 statt 256) plant diesen Wert; ein Wert, den die Prüfungen
+    ablehnen, wird vor jeder Vorschau genannt.
 
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

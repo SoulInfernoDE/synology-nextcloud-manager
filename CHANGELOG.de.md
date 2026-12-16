@@ -21,6 +21,9 @@ Alle Versionen vor 1.0.0 sind Vorabversionen.
   genannt, mit dem Angebot, der Installation zuerst ein eigenes Profil zu
   geben: eine Kopie nur für sie, kein Wert ändert sich, eine
   nginx-Konfiguration des Managers zieht zum neuen Pool mit.
+- Eine Verbesserung lässt sich vor der Vorschau anpassen: Der empfohlene
+  Wert ist eingetragen und kann geändert werden, wenn er nicht zur Umgebung
+  passt; es gelten dieselben Prüfungen wie auf der Einstellungsseite.
 
 ## 0.4.2
 

@@ -20,6 +20,9 @@ All versions before 1.0.0 are pre-releases.
   the offer to give the installation a profile of its own first: a copy for
   it alone, no value changes, an nginx configuration of the manager follows
   to the new pool.
+- An improvement can be adjusted before the preview: the recommended value
+  is filled in and can be changed when it does not fit the environment; the
+  same checks as on the settings page apply.
 
 ## 0.4.2
 
