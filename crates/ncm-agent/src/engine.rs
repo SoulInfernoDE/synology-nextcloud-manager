@@ -173,9 +173,10 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     // the target keeps its address and gets the right kind.
     let mut corrected = surroundings.redis_foreign && ncm_core::adopt::own_redis(&mut profile, &observed) && record.profile.is_some();
     // A target saved before 0.4.1 does not know the database socket that
-    // `dbhost` names; it is structure, not a value the user chose.
+    // `dbhost` names (its host is the default `localhost`); it is
+    // structure, not a value the user chose.
     if record.profile.is_some()
-        && profile.database.host.is_empty()
+        && !profile.database.host.contains(":/")
         && let Some(dbhost) = observed.system_config.get("dbhost").and_then(|v| v.as_str()).filter(|h| h.contains(":/"))
     {
         profile.database.host = dbhost.to_string();

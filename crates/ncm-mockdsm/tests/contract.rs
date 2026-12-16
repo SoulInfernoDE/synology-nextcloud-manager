@@ -370,6 +370,28 @@ async fn settings_page_switches_redis_and_undoes_it() {
     assert!(!pw.body.to_string().contains("s3cret"));
 }
 
+/// A target saved by an older version names `localhost` as database host;
+/// the next check gives it the socket `dbhost` names, so recommendations and
+/// plans use the real socket.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_target_learns_the_database_socket() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    mock.app.store.write(|s| {
+        let r = s.instances.get_mut(&id).unwrap();
+        r.profile.as_mut().unwrap().database.host = "localhost".into();
+    });
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let p = c.call("GET", &format!("/api/v1/instances/{id}/profile"), None).await.unwrap().body;
+    assert_eq!(p["database"]["host"], "localhost:/run/mysqld/mysqld10.sock", "{}", p["database"]);
+}
+
 /// Right after the first sign-in: the page gets its answers while the search
 /// runs, finds what is already there and joins the running search.
 #[tokio::test(flavor = "multi_thread")]
