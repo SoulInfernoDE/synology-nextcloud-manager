@@ -4,6 +4,23 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.4.3
+
+- Fixed: a change of PHP settings replaced the whole Web Station profile.
+  PHP values the manager does not set (such as `max_file_uploads`), extra
+  extensions and the profile's description were lost, and its switches were
+  set to fixed values, without the preview showing it. The manager now
+  changes only its own values; the helper lays them onto the profile as Web
+  Station has it at that moment. The preview shows the description and
+  switches too.
+- Fixed: a Redis session line in another spelling still counted as
+  different on a real NAS, because the observed password is masked; a
+  masked password now stands for the one the manager names.
+- A PHP profile that other websites use too is named in the preview, with
+  the offer to give the installation a profile of its own first: a copy for
+  it alone, no value changes, an nginx configuration of the manager follows
+  to the new pool.
+
 ## 0.4.2
 
 - Updates are no longer cut off after one hour: Nextcloud's updater,

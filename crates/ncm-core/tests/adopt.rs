@@ -120,6 +120,7 @@ fn prod() -> Observed {
         backend: "apache".into(),
         php_profile: Some("NextCloud".into()),
         php_profile_uuid: Some("123e4567-e89b-42d3-a456-426614174000".into()),
+        profile_shared_with: Vec::new(),
         connect_timeout: 3600,
         read_timeout: 3600,
         send_timeout: 3600,
@@ -182,9 +183,6 @@ fn facts() -> SystemFacts {
 /// The surroundings as the agent reads them: the current Web Station
 /// profile and the files of the parts.
 fn surroundings(o: &Observed, p: &Profile) -> plan::Surroundings {
-    let wanted = php::fpm_settings(p);
-    let settings: serde_json::Map<String, serde_json::Value> =
-        o.php_fpm.iter().filter(|(k, _)| wanted.contains_key(*k)).map(|(k, v)| (k.clone(), json!(v))).collect();
     plan::Surroundings {
         php_profile_uuid: Some("123e4567-e89b-42d3-a456-426614174000".into()),
         php_backend: Some(13),
@@ -192,13 +190,7 @@ fn surroundings(o: &Observed, p: &Profile) -> plan::Surroundings {
         portal_id: Some("p1".into()),
         cron_name: "Nextcloud Cron".into(),
         redis_foreign: true,
-        php_profile: Some(json!({
-            "profile_name": o.web_service.as_ref().and_then(|w| w.php_profile.clone()).unwrap_or_default(),
-            "open_basedir": o.open_basedir,
-            "fpm_settings": o.fpm,
-            "extensions": o.php_extensions_fpm.iter().filter(|e| *e != "apcu" && php::profile_extension(e)).collect::<Vec<_>>(),
-            "php_settings": settings,
-        })),
+        php_profile: Some(plan::current_php_profile(o, p)),
         ..Default::default()
     }
 }
@@ -373,4 +365,94 @@ fn a_recommendation_taken_changes_only_that() {
     // What an adoption keeps is listed, so it can be offered one by one.
     assert!(p.kept.leave_cron && p.kept.leave_php_cli && p.kept.leave_web_conf && p.kept.leave_sysctl);
     assert!(p.kept.nextcloud_unset.iter().any(|k| k == "app:activity.activity_expire_days"), "{:?}", p.kept.nextcloud_unset);
+}
+
+/// The profile as Web Station stores it, as 0.4.3 observes it: the user's
+/// own description, switches, an extra extension and PHP values the manager
+/// does not know, and the session password masked.
+#[test]
+fn a_change_keeps_the_rest_of_the_users_profile() {
+    let mut o = prod();
+    let path = "unix:///volume1/docker/stack/sockets/redis/redis.sock?auth=***&persistent=1&weight=1&database=10";
+    o.php_fpm.insert("session.save_path".into(), path.into());
+    let mut settings: serde_json::Map<String, serde_json::Value> = o.php_fpm.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+    settings.insert("max_file_uploads".into(), json!("50"));
+    settings.insert("session.gc_maxlifetime".into(), json!("86400"));
+    let mut extensions: Vec<String> = o.php_extensions_fpm.iter().filter(|e| php::profile_extension(e)).cloned().collect();
+    extensions.push("ssh2".into());
+    o.web_profile = Some(json!({
+        "profile_name": "NextCloud",
+        "profile_desc": "My Nextcloud",
+        "enable_cache": true,
+        "display_errors": false,
+        "enable_xdebug": false,
+        "custom_open_basedir": true,
+        "open_basedir": o.open_basedir,
+        "fpm_settings": o.fpm,
+        "extensions": extensions,
+        "php_settings": settings,
+    }));
+    let mut p = adopt::profile_from(&o, InstanceKind::Native, &facts());
+    adopt::own_redis(&mut p, &o);
+    // Adopting changes nothing, the masked password and spelling included.
+    let steps = plan_all(&o, &p);
+    assert!(steps.is_empty(), "an adopted installation would change:\n{}", steps.join("\n"));
+    // A recommendation taken: only its line changes, the rest goes along.
+    p.kept.open_basedir.clear();
+    let i = ncm_core::protocol::InstanceRef {
+        kind: InstanceKind::Native,
+        path: o.webroot.clone(),
+        container: String::new(),
+        php: "8.4".into(),
+    };
+    let (steps, _) = plan::build(AREAS, &p, &o, &facts(), &i, &surroundings(&o, &p), "plan1");
+    let step = steps.iter().find(|s| s.change.title == "change-php-profile").expect("a profile change");
+    let changed: Vec<&str> = step
+        .change
+        .diff
+        .lines()
+        .filter(|l| (l.starts_with('+') || l.starts_with('-')) && !l.starts_with("+++") && !l.starts_with("---"))
+        .collect();
+    assert!(changed.iter().all(|l| l.contains("open_basedir")), "{changed:?}");
+    let ncm_core::protocol::Request::WebStation { call: ncm_core::protocol::WebStation::PhpProfile { profile, managed }, .. } =
+        &step.request
+    else {
+        panic!("{:?}", step.request)
+    };
+    assert_eq!(profile["profile_desc"], "My Nextcloud");
+    assert_eq!(profile["php_settings"]["max_file_uploads"], "50");
+    assert_eq!(profile["php_settings"]["session.gc_maxlifetime"], "86400");
+    assert!(profile["extensions"].as_array().unwrap().contains(&json!("ssh2")));
+    assert!(!managed.contains(&"max_file_uploads".to_string()) && managed.contains(&"memory_limit".to_string()));
+    // The user's spelling of the session line, with the placeholder the
+    // helper fills in, never the mask.
+    let save_path = profile["php_settings"]["session.save_path"].as_str().unwrap();
+    assert!(save_path.contains("auth=@@NCM_SECRET:redis_external_password@@&persistent=1&weight=1"), "{save_path}");
+}
+
+/// Another website uses the same PHP profile: the plan says so, and a
+/// profile of its own copies it for this installation only.
+#[test]
+fn a_shared_profile_is_named_and_can_be_split() {
+    let o = prod();
+    let mut p = adopt::profile_from(&o, InstanceKind::Native, &facts());
+    adopt::own_redis(&mut p, &o);
+    p.kept.open_basedir.clear();
+    let i = ncm_core::protocol::InstanceRef {
+        kind: InstanceKind::Native,
+        path: o.webroot.clone(),
+        container: String::new(),
+        php: "8.4".into(),
+    };
+    let mut s = surroundings(&o, &p);
+    s.profile_shared_with = vec!["/volume1/web/blog".into()];
+    let (_, warnings) = plan::build(AREAS, &p, &o, &facts(), &i, &s, "plan1");
+    assert!(warnings.iter().any(|w| w == "plan-php-profile-shared"), "{warnings:?}");
+    let step = plan::own_php_profile(&s, "NC-nextcloud", "plan2").expect("a step");
+    assert_eq!(step.change.title, "change-php-profile-own");
+    assert!(matches!(
+        &step.request,
+        ncm_core::protocol::Request::WebStation { call: ncm_core::protocol::WebStation::OwnPhpProfile { service, name, .. }, .. }
+            if service == "svc" && name == "NC-nextcloud"
+    ));
 }

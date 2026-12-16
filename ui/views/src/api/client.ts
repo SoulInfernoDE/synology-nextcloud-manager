@@ -61,11 +61,18 @@ export class Api {
     );
   saveProfile = (id: string, p: T.Profile) =>
     this.call<T.Validation>('PUT', `/api/v1/instances/${id}/profile`, p);
-  plan = (id: string, findings: string[], profile?: T.Profile, areas?: T.SettingsArea[]) =>
+  plan = (
+    id: string,
+    findings: string[],
+    profile?: T.Profile,
+    areas?: T.SettingsArea[],
+    ownPhpProfile = false,
+  ) =>
     this.call<T.Plan>('POST', `/api/v1/instances/${id}/plan`, {
       findings,
       profile: profile ?? null,
       areas: areas ?? [],
+      own_php_profile: ownPhpProfile,
     });
   redis = () => this.call<T.RedisSources>('GET', '/api/v1/redis');
   settingsReport = (id: string) =>

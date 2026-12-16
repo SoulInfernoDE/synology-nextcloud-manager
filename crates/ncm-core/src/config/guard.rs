@@ -142,10 +142,31 @@ pub fn redis_socket_allowed(path: &str) -> bool {
     path == super::redis::PACKAGE_SOCKET || (crate::validate::valid_volume_path(path) && path.len() <= 250)
 }
 
+/// A Web Station PHP profile name.
+pub fn profile_name(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || " _.()-".contains(c))
+}
+
+/// A PHP ini directive name.
+fn ini_name(k: &str) -> bool {
+    !k.is_empty() && k.len() <= 80 && k.chars().all(|c| c.is_ascii_alphanumeric() || "._".contains(c))
+}
+
 /// Checks the parts of a Web Station call that end up in configuration.
 pub fn web_station(call: &WebStation) -> Check {
     match call {
-        WebStation::PhpProfile { profile } => php_profile(profile),
+        WebStation::PhpProfile { profile, managed } => {
+            if managed.len() > 200 || !managed.iter().all(|k| ini_name(k)) {
+                return refuse("managed keys");
+            }
+            php_profile(profile)
+        }
+        WebStation::OwnPhpProfile { service, from, name } => {
+            if !super::nginx::valid_service_id(service) || !super::nginx::valid_service_id(from) || !profile_name(name) {
+                return refuse("own profile");
+            }
+            Ok(())
+        }
         WebStation::CreateService { display_name, .. } => {
             if display_name.is_empty() || display_name.len() > 128 || display_name.chars().any(char::is_control) {
                 return refuse("display name");
@@ -403,9 +424,7 @@ pub fn php_profile(profile: &Value) -> Check {
     }
     for (key, value) in map {
         let ok = match key.as_str() {
-            "profile_name" => {
-                text(value, 64).is_some_and(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || " _.()-".contains(c)))
-            }
+            "profile_name" => value.as_str().is_some_and(profile_name),
             "profile_desc" => text(value, 200).is_some(),
             "uuid" => value.as_str().is_some_and(super::nginx::valid_service_id),
             "backend" => value.as_u64().is_some_and(|b| b < 1000),

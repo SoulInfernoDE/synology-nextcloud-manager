@@ -201,6 +201,28 @@ pub fn service_timeouts(id: &str, timeout: u32) -> Result<(), String> {
     webapi("SYNO.WebStation.WebService.Service", "update", 1, &[("service", service)]).map(|_| ())
 }
 
+/// Gives a service another PHP profile (`apply_permission` is required, or
+/// Web Station answers 1022).
+pub fn service_php(id: &str, uuid: &str) -> Result<(), String> {
+    let data = webapi("SYNO.WebStation.WebService.Service", "list", 1, &[])?;
+    let mut service = data
+        .get("services")
+        .and_then(Value::as_array)
+        .and_then(|l| l.iter().find(|s| s.get("id").and_then(Value::as_str) == Some(id)).cloned())
+        .ok_or("service-missing")?;
+    service["php"] = json!({ "id": uuid });
+    service["apply_permission"] = json!(true);
+    if let Some(o) = service.as_object_mut() {
+        o.remove("status");
+    }
+    webapi("SYNO.WebStation.WebService.Service", "update", 1, &[("service", service)]).map(|_| ())
+}
+
+/// Removes a PHP profile (Web Station names the list `uuids`).
+pub fn delete_php_profile(uuid: &str) -> Result<(), String> {
+    webapi("SYNO.WebStation.PHP.Profile", "delete", 1, &[("uuids", json!([uuid]))]).map(|_| ())
+}
+
 pub fn create_portal(service: &str, fqdn: &str, hsts: bool) -> Result<String, String> {
     let portal = json!({
         "fqdn": fqdn, "http_port": [80], "https_port": [443], "hsts": hsts, "acl": null,

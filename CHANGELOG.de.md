@@ -4,6 +4,24 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.4.3
+
+- Behoben: Eine Änderung der PHP-Einstellungen ersetzte das ganze
+  Web-Station-Profil. PHP-Werte, die der Manager nicht setzt (etwa
+  `max_file_uploads`), zusätzliche Erweiterungen und die Beschreibung des
+  Profils gingen verloren, und seine Schalter wurden auf feste Werte
+  gesetzt, ohne dass die Vorschau es zeigte. Der Manager ändert jetzt nur
+  seine eigenen Werte; der Helfer legt sie auf das Profil, wie Web Station
+  es in diesem Moment hat. Die Vorschau zeigt auch Beschreibung und
+  Schalter.
+- Behoben: Eine Redis-Sitzungszeile in anderer Schreibweise galt auf einem
+  echten NAS weiter als abweichend, weil das beobachtete Passwort maskiert
+  ist; ein maskiertes Passwort steht jetzt für das, das der Manager nennt.
+- Ein PHP-Profil, das auch andere Websites nutzen, wird in der Vorschau
+  genannt, mit dem Angebot, der Installation zuerst ein eigenes Profil zu
+  geben: eine Kopie nur für sie, kein Wert ändert sich, eine
+  nginx-Konfiguration des Managers zieht zum neuen Pool mit.
+
 ## 0.4.2
 
 - Updates werden nicht mehr nach einer Stunde abgebrochen: Nextclouds

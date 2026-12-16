@@ -99,6 +99,16 @@ angeboten; der Helfer lehnt ihre Sockets in jeder Anfrage ab.
 | `TakeRedisPassword` | liest `redis.password` aus der `config.php` einer Installation und behält es als `redis_external_password`, nur wenn noch keines gespeichert ist; der Wert verlässt den Helfer nie | den Wert ausgeben oder protokollieren, ein gespeichertes Passwort ersetzen |
 | `RedisSources` | bekommt zusätzlich die Redis-Adressen aus der `config.php` und vergleicht sie mit Ordnern, Ports und Namen der Container | einen Container ändern, der nicht dem Manager gehört |
 
+## Änderungen in 0.4.3
+
+| Helfer-Anfrage | Was sie tut | Was weiter abgelehnt wird |
+|---|---|---|
+| `WebStation::PhpProfile` mit `managed` | legt die Werte des Managers auf das Profil, wie Web Station es hat: PHP-Werte außerhalb von `managed`, Erweiterungen, Beschreibung und Schalter bleiben unmaskiert, wie sie sind; die Werte, die der Manager schreibt, durchlaufen dieselbe Positivliste wie bisher | Schlüssel in `managed`, die keine ini-Namen sind, mehr als 200 davon; ein Profilwert des Managers außerhalb der Positivliste |
+| `WebStation::OwnPhpProfile` | kopiert ein PHP-Profil unter neuem Namen und gibt es einem Dienst, nur wenn dieser das Profil noch nutzt, eine Nextcloud enthält (`occ`) und der Name frei ist; eine nginx-Konfiguration des Managers bekommt den Socket des neuen Pools über das übliche geprüfte Schreiben (`nginx -t`, Neuladen, Rücknahme) | andere Dienste, vorhandene Namen oder solche, die keine Profilnamen sind; bei einem Fehler wird die Kopie entfernt und der Dienst behält sein Profil |
+
+Die Beobachtung enthält jetzt das gespeicherte Profil für Pläne, mit
+maskiertem Sitzungspasswort und maskierten Namen in der Beschreibung.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

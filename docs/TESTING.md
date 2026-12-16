@@ -114,4 +114,11 @@ PHP 8.4 and Container Manager. Scenarios:
     of the memory. The updater, long `occ` commands and the dump before an
     update run with a 24-hour limit; the agent waits ten minutes longer.
 
+17. **PHP profile changed, not replaced:** a value the manager does not set
+    (`max_file_uploads`), an extra extension and a description of one's own
+    in the Web Station profile stay after a PHP change; the preview shows
+    only the changed line. A profile shared with another service is named in
+    the preview; "a profile of its own" copies it under `NC-<name>`, gives it
+    to the Nextcloud service only and changes no value.
+
 Test addresses use `example.test`; no real system is involved.

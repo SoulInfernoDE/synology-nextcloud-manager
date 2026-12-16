@@ -370,6 +370,45 @@ async fn settings_page_switches_redis_and_undoes_it() {
     assert!(!pw.body.to_string().contains("s3cret"));
 }
 
+/// A PHP profile shared with another website: a PHP change says so, and
+/// the installation can get a profile of its own first; the target follows
+/// its name, and the next change leaves the shared one alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_php_profile_can_become_its_own() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    {
+        let mut nas = mock.nas.lock().unwrap();
+        let w = nas.observed.web_service.as_mut().unwrap();
+        w.profile_shared_with = vec!["/volume1/web/blog".into()];
+    }
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    let mut p = c.call("GET", &format!("/api/v1/instances/{id}/profile"), None).await.unwrap().body;
+    p["php"]["memory_limit"] = json!("2G");
+    p["kept"]["php_ini"].as_object_mut().unwrap().remove("memory_limit");
+    let plan = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({"profile": p, "areas": ["php"]}))).await.unwrap();
+    assert_eq!(plan.status, 200, "{}", plan.body);
+    assert!(plan.body["warnings"].as_array().unwrap().iter().any(|w| w == "plan-php-profile-shared"), "{}", plan.body);
+    let own = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({"own_php_profile": true}))).await.unwrap();
+    assert_eq!(own.status, 200, "{}", own.body);
+    conforms("Plan", &own.body);
+    let changes = own.body["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0]["title"], "change-php-profile-own");
+    let up = c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+    assert_eq!(up.status, 200);
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/apply"), Some(json!({"plan": own.body["id"]}))).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let p = c.call("GET", &format!("/api/v1/instances/{id}/profile"), None).await.unwrap().body;
+    assert!(p["runtime"]["php_profile"].as_str().unwrap().starts_with("NC-"), "{}", p["runtime"]);
+}
+
 /// A target saved by an older version names `localhost` as database host;
 /// the next check gives it the socket `dbhost` names, so recommendations and
 /// plans use the real socket.

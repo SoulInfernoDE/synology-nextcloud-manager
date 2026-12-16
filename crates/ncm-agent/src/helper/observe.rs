@@ -467,6 +467,17 @@ fn native_surroundings(i: &InstanceRef, o: &mut Observed) {
         backend: found.backend_name.clone(),
         php_profile: found.php_profile_name.clone(),
         php_profile_uuid: found.php_profile_uuid.clone(),
+        profile_shared_with: found
+            .php_profile_uuid
+            .as_ref()
+            .map(|uuid| {
+                webstation::services()
+                    .into_iter()
+                    .filter(|s| s.id != found.id && s.php_profile_uuid.as_ref() == Some(uuid))
+                    .map(|s| s.root)
+                    .collect()
+            })
+            .unwrap_or_default(),
         connect_timeout: found.connect_timeout,
         read_timeout: found.read_timeout,
         send_timeout: found.send_timeout,
@@ -478,6 +489,7 @@ fn native_surroundings(i: &InstanceRef, o: &mut Observed) {
         o.fpm = serde_json::from_value(profile.get("fpm_settings").cloned().unwrap_or(Value::Null)).ok();
         o.php_extensions_fpm = ext_list(profile.get("extensions"));
         o.open_basedir = profile.get("open_basedir").and_then(Value::as_str).map(str::to_string);
+        o.web_profile = Some(stored_profile(&profile));
         for (k, v) in str_map(profile.get("php_settings")) {
             o.php_fpm.insert(k, redact(&v));
         }
@@ -515,6 +527,28 @@ fn native_surroundings(i: &InstanceRef, o: &mut Observed) {
 }
 
 /// Runs the probe in the pool: a temporary file outside the webroot.
+/// A Web Station profile as stored, for plans: what Web Station answers
+/// about the account and errors dropped, secrets masked.
+fn stored_profile(profile: &Value) -> Value {
+    let mut p = profile.clone();
+    if let Some(o) = p.as_object_mut() {
+        for k in ["error", "user", "group"] {
+            o.remove(k);
+        }
+        if let Some(Value::Object(settings)) = o.get_mut("php_settings") {
+            for v in settings.values_mut() {
+                if let Some(s) = v.as_str() {
+                    *v = Value::String(redact(s));
+                }
+            }
+        }
+        if let Some(Value::String(d)) = o.get_mut("profile_desc") {
+            *d = super::files::mask(d);
+        }
+    }
+    p
+}
+
 fn fpm_probe(uuid: &str) -> Option<Value> {
     if !ncm_core::config::nginx::valid_service_id(uuid) {
         return None;

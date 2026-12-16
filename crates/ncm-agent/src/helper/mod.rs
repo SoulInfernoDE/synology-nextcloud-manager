@@ -342,6 +342,52 @@ pub fn dispatch(request: Request, package: &str) -> Response {
     }
 }
 
+/// A copy of a shared PHP profile for one service: the copy gets the
+/// service, and an nginx configuration of the manager follows to the new
+/// pool. Nothing else changes.
+fn own_php_profile(service: &str, from: &str, name: &str, backup: &str) -> Result<Value, String> {
+    let found = webstation::services().into_iter().find(|s| s.id == service).ok_or("service-missing")?;
+    if found.php_profile_uuid.as_deref() != Some(from) {
+        return Err("profile-changed".into());
+    }
+    // Only a service that holds a Nextcloud.
+    if !std::path::Path::new(&found.root).join("occ").is_file() {
+        return Err("not-nextcloud".into());
+    }
+    if webstation::php_profile_by_name(name).is_some() {
+        return Err("profile-exists".into());
+    }
+    let old = webstation::php_profile(from).ok_or("profile-missing")?;
+    let mut copy = old.clone();
+    if let Some(o) = copy.as_object_mut() {
+        for k in ["uuid", "error", "user", "group", "default_profile"] {
+            o.remove(k);
+        }
+    }
+    copy["profile_name"] = json!(name);
+    let uuid = webstation::put_php_profile(&copy)?;
+    if let Err(e) = webstation::service_php(service, &uuid) {
+        let _ = webstation::delete_php_profile(&uuid);
+        return Err(e);
+    }
+    // The manager's nginx configuration names the pool's socket.
+    if found.backend_name == "nginx"
+        && let Some(path) = ncm_core::config::nginx::user_conf_path(service)
+        && let Ok(text) = std::fs::read_to_string(&path)
+    {
+        let old_socket = format!("/run/php-fpm/php-{from}.sock");
+        if text.contains(&old_socket) {
+            let text = text.replace(&old_socket, &format!("/run/php-fpm/php-{uuid}.sock"));
+            if let Err(e) = write_managed(&ManagedFile::NginxUserConf { service: service.to_string() }, &text, backup) {
+                let _ = webstation::service_php(service, from);
+                let _ = webstation::delete_php_profile(&uuid);
+                return Err(e);
+            }
+        }
+    }
+    Ok(json!({ "uuid": uuid, "name": name }))
+}
+
 fn read_file(file: &ManagedFile) -> Result<Value, String> {
     let t = files::target(file)?;
     let content = std::fs::read_to_string(&t.path).unwrap_or_default();
@@ -431,17 +477,31 @@ fn write_block(file: ncm_core::protocol::BlockFile, body: &str, backup: &str) ->
 
 fn web_station(call: WebStation, backup: &str) -> Result<Value, String> {
     match call {
-        WebStation::PhpProfile { profile } => {
+        WebStation::PhpProfile { profile, managed } => {
             let profile = serde_json::from_str::<Value>(&files::fill(&profile.to_string()).map_err(|n| format!("secret-missing: {n}"))?)
                 .map_err(|e| e.to_string())?;
             guard::php_profile(&profile).map_err(|e| format!("content-refused: {e}"))?;
-            if let Some(uuid) = profile.get("uuid").and_then(Value::as_str)
-                && let Some(old) = webstation::php_profile(uuid)
-            {
+            let old = profile
+                .get("uuid")
+                .and_then(Value::as_str)
+                .and_then(webstation::php_profile)
+                .or_else(|| profile.get("profile_name").and_then(Value::as_str).and_then(webstation::php_profile_by_name));
+            let mut profile = profile;
+            if let Some(old) = old {
+                // Change, never replace: Web Station drops what an update
+                // leaves out. What is not the manager's comes from Web
+                // Station as it is now, unmasked.
+                if !managed.is_empty() {
+                    profile = ncm_core::config::php::onto(Some(&old), profile, &managed);
+                    if let Some(uuid) = old.get("uuid") {
+                        profile["uuid"] = uuid.clone();
+                    }
+                }
                 files::backup_profile(backup, old)?;
             }
             webstation::put_php_profile(&profile).map(|uuid| json!({ "uuid": uuid }))
         }
+        WebStation::OwnPhpProfile { service, from, name } => own_php_profile(&service, &from, &name, backup),
         WebStation::CreateService { root, backend, php_profile, display_name, timeout } => {
             // Web Station gives `http` access to the root: only a Nextcloud webroot.
             let real = std::fs::canonicalize(&root).map_err(|e| format!("path-refused: {e}"))?;

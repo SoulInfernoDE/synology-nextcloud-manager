@@ -127,7 +127,13 @@ export interface Observed {
     interned_used_percent: number | null;
     apcu_used_percent: number | null;
   } | null;
-  web_service: { id: string; backend: string; php_profile: string | null } | null;
+  web_service: {
+    id: string;
+    backend: string;
+    php_profile: string | null;
+    /** Roots of other Web Station services using the same PHP profile. */
+    profile_shared_with?: string[];
+  } | null;
   portal: { id: string; fqdn: string; https: boolean; hsts: boolean } | null;
   [key: string]: unknown;
 }

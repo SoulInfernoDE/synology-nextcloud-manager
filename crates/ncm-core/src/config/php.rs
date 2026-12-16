@@ -213,9 +213,30 @@ fn session_path_meaning(v: &str) -> (String, BTreeMap<String, String>) {
     (base.to_string(), params)
 }
 
+/// The password of an observed value is masked as `***`: it stands for
+/// whatever password the other side names.
+const MASKED: &str = "***";
+
 /// Whether two `session.save_path` values mean the same.
 pub fn same_session_path(a: &str, b: &str) -> bool {
-    session_path_meaning(a) == session_path_meaning(b)
+    let (base_a, mut pa) = session_path_meaning(a);
+    let (base_b, mut pb) = session_path_meaning(b);
+    if pa.contains_key("auth")
+        && pb.contains_key("auth")
+        && (pa.get("auth").is_some_and(|v| v == MASKED) || pb.get("auth").is_some_and(|v| v == MASKED))
+    {
+        pa.remove("auth");
+        pb.remove("auth");
+    }
+    base_a == base_b && pa == pb
+}
+
+/// `path` with its `auth=` value replaced by `auth`.
+fn with_auth(path: &str, auth: &str) -> String {
+    let Some(i) = path.find("auth=") else { return path.to_string() };
+    let rest = &path[i + 5..];
+    let end = rest.find('&').unwrap_or(rest.len());
+    format!("{}auth={auth}{}", &path[..i], &rest[end..])
 }
 
 /// In a Web Station profile about to be written, the current
@@ -226,10 +247,120 @@ pub fn keep_session_path(new: &mut serde_json::Value, current: Option<&serde_jso
         return;
     };
     let Some(settings) = new.get_mut("php_settings").and_then(serde_json::Value::as_object_mut) else { return };
-    if settings.get(key).and_then(serde_json::Value::as_str).is_some_and(|n| same_session_path(n, cur)) {
-        let kept = quoted([(key.to_string(), cur.trim_matches('"').to_string())].into_iter().collect());
+    let Some(new_path) = settings.get(key).and_then(serde_json::Value::as_str).map(str::to_string) else { return };
+    if same_session_path(&new_path, cur) {
+        // The current spelling, with the password the new value names (an
+        // observed password is masked).
+        let mut spelled = cur.trim_matches('"').to_string();
+        if let Some(auth) = session_path_meaning(&new_path).1.get("auth") {
+            spelled = with_auth(&spelled, auth);
+        }
+        let kept = quoted([(key.to_string(), spelled)].into_iter().collect());
         settings.insert(key.into(), serde_json::Value::String(kept[key].clone()));
     }
+}
+
+/// PHP values [`fpm_settings`] may write, whatever the target.
+const GENERATED_KEYS: &[&str] = &[
+    "memory_limit",
+    "upload_max_filesize",
+    "post_max_size",
+    "max_execution_time",
+    "max_input_time",
+    "output_buffering",
+    "opcache.memory_consumption",
+    "opcache.interned_strings_buffer",
+    "opcache.max_accelerated_files",
+    "opcache.revalidate_freq",
+    "opcache.save_comments",
+    "apc.shm_size",
+    "default_socket_timeout",
+    "date.timezone",
+    "mysqli.default_socket",
+    "pdo_mysql.default_socket",
+    "session.save_handler",
+    "session.save_path",
+    "redis.session.locking_enabled",
+    "redis.session.lock_retries",
+    "redis.session.lock_wait_time",
+];
+
+/// The PHP values of a Web Station profile the manager is responsible for
+/// with this target; every other value there is the user's and stays.
+pub fn managed_ini(p: &Profile) -> Vec<String> {
+    let mut keys: Vec<String> = GENERATED_KEYS.iter().map(|k| (*k).to_string()).collect();
+    keys.extend(p.expert.php_ini.keys().cloned());
+    keys.extend(p.kept.php_ini.keys().cloned());
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+/// Profile fields a change keeps as they are in Web Station.
+pub const PROFILE_KEPT_FIELDS: &[&str] = &["profile_name", "profile_desc", "enable_cache", "display_errors"];
+
+/// A profile to write, laid onto the one Web Station has: name,
+/// description, switches, extensions and PHP values outside
+/// [`managed_ini`] stay; only the manager's values change.
+pub fn onto_current(p: &Profile, current: Option<&serde_json::Value>, new: serde_json::Value) -> serde_json::Value {
+    onto(current, new, &managed_ini(p))
+}
+
+/// [`onto_current`] with the managed PHP values named; the helper lays a
+/// profile onto the one Web Station has at the moment it writes. A field
+/// the current profile does not show is left out, so Web Station's own
+/// value is what the helper keeps.
+pub fn onto(current: Option<&serde_json::Value>, mut new: serde_json::Value, managed: &[String]) -> serde_json::Value {
+    use serde_json::Value;
+    let Some(cur) = current.and_then(Value::as_object) else { return new };
+    let Some(out) = new.as_object_mut() else { return new };
+    for key in PROFILE_KEPT_FIELDS {
+        match cur.get(*key).filter(|v| !(v.is_string() && v.as_str() == Some(""))) {
+            Some(v) => {
+                out.insert((*key).to_string(), v.clone());
+            }
+            None if *key != "profile_name" => {
+                out.remove(*key);
+            }
+            None => {}
+        }
+    }
+    if !cur.contains_key("enable_xdebug") {
+        out.remove("enable_xdebug");
+    }
+    // An unchanged open_basedir keeps the switch that says whether it is
+    // used; a new one must be used.
+    if cur.get("open_basedir") == out.get("open_basedir") {
+        match cur.get("custom_open_basedir") {
+            Some(v) => {
+                out.insert("custom_open_basedir".into(), v.clone());
+            }
+            None => {
+                out.remove("custom_open_basedir");
+            }
+        }
+    }
+    if let (Some(Value::Array(have)), Some(Value::Array(list))) = (cur.get("extensions"), out.get_mut("extensions")) {
+        for e in have {
+            if !list.contains(e) {
+                list.push(e.clone());
+            }
+        }
+        list.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+    }
+    if let (Some(Value::Object(have)), Some(Value::Object(fpm))) = (cur.get("fpm_settings"), out.get_mut("fpm_settings")) {
+        for (k, v) in have {
+            fpm.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+    }
+    if let (Some(Value::Object(have)), Some(Value::Object(settings))) = (cur.get("php_settings"), out.get_mut("php_settings")) {
+        for (k, v) in have {
+            if !managed.contains(k) {
+                settings.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    new
 }
 
 /// `session.save_path` for Redis: socket or host, the session database and
@@ -388,6 +519,59 @@ mod tests {
 
     fn facts() -> SystemFacts {
         SystemFacts { memory_mb: 8192, interfaces: vec!["ovs_eth0".into()], ..SystemFacts::default() }
+    }
+
+    #[test]
+    fn every_generated_value_is_managed() {
+        let mut p = templates::build(TemplateId::Recommended, &facts());
+        p.php.timezone = "Europe/Berlin".into();
+        p.php.sessions_in_redis = true;
+        let managed = managed_ini(&p);
+        for k in fpm_settings(&p).keys() {
+            assert!(managed.contains(k), "{k}");
+        }
+    }
+
+    #[test]
+    fn a_change_keeps_what_the_user_has_in_the_profile() {
+        let p = templates::build(TemplateId::Recommended, &facts());
+        let current = json!({
+            "profile_name": "Mine", "profile_desc": "My own", "enable_cache": false, "display_errors": true,
+            "custom_open_basedir": false, "open_basedir": "/somewhere",
+            "extensions": ["gd", "ssh2"], "fpm_settings": {"mode": "dynamic", "max_children": 5},
+            "php_settings": {"max_file_uploads": "50", "memory_limit": "512M", "session.gc_maxlifetime": "3600"}
+        });
+        let new = web_station_profile(&p, &facts(), Some("123e4567-e89b-42d3-a456-426614174000"), 13);
+        let merged = onto_current(&p, Some(&current), new.clone());
+        assert_eq!(merged["profile_name"], "Mine");
+        assert_eq!(merged["profile_desc"], "My own");
+        assert_eq!(merged["enable_cache"], false);
+        assert_eq!(merged["display_errors"], true);
+        // open_basedir changes, so it must be used.
+        assert_eq!(merged["custom_open_basedir"], true);
+        assert!(merged["extensions"].as_array().unwrap().contains(&json!("ssh2")));
+        assert_eq!(merged["php_settings"]["max_file_uploads"], "50");
+        assert_eq!(merged["php_settings"]["session.gc_maxlifetime"], "3600");
+        // The manager's own values follow the target.
+        assert_eq!(merged["php_settings"]["memory_limit"], new["php_settings"]["memory_limit"]);
+        assert_eq!(merged["uuid"], "123e4567-e89b-42d3-a456-426614174000");
+        // Without a current profile nothing is added.
+        assert_eq!(onto_current(&p, None, new.clone()), new);
+    }
+
+    #[test]
+    fn a_masked_password_does_not_count_as_different() {
+        let observed = "unix:///v/redis.sock?auth=***&persistent=1&weight=1&database=10";
+        let mine = "unix:///v/redis.sock?persistent=1&database=10&auth=@@NCM_SECRET:redis_external_password@@";
+        assert!(same_session_path(observed, mine));
+        assert!(!same_session_path(observed, "unix:///v/redis.sock?persistent=1&database=11&auth=@@NCM_SECRET:x@@"));
+        let mut new = json!({"php_settings": {"session.save_path": mine}});
+        keep_session_path(&mut new, Some(&json!({"php_settings": {"session.save_path": observed}})));
+        // The user's spelling, with the placeholder the helper fills in.
+        assert_eq!(
+            new["php_settings"]["session.save_path"],
+            "\"unix:///v/redis.sock?auth=@@NCM_SECRET:redis_external_password@@&persistent=1&weight=1&database=10\""
+        );
     }
 
     #[test]

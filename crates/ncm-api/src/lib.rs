@@ -309,6 +309,10 @@ pub struct Observed {
     pub open_basedir: Option<String>,
     pub fpm: Option<FpmSettings>,
     pub web_service: Option<WebServiceInfo>,
+    /// The Web Station PHP profile as stored (secrets masked): what a
+    /// change keeps besides the values the manager writes.
+    #[serde(default)]
+    pub web_profile: Option<serde_json::Value>,
     pub portal: Option<PortalInfo>,
     pub database: Option<DatabaseInfo>,
     pub redis: Option<RedisInfo>,
@@ -338,6 +342,9 @@ pub struct WebServiceInfo {
     pub php_profile: Option<String>,
     #[serde(default)]
     pub php_profile_uuid: Option<String>,
+    /// Roots of other Web Station services that use the same PHP profile.
+    #[serde(default)]
+    pub profile_shared_with: Vec<String>,
     pub connect_timeout: u32,
     pub read_timeout: u32,
     pub send_timeout: u32,
@@ -585,6 +592,10 @@ pub struct PlanRequest {
     /// `findings` is ignored.
     #[serde(default)]
     pub areas: Vec<SettingsArea>,
+    /// Give the installation a PHP profile of its own (a copy of the one it
+    /// shares with other websites); nothing else is planned.
+    #[serde(default)]
+    pub own_php_profile: bool,
 }
 
 /// A group of settings the settings page changes as one plan.

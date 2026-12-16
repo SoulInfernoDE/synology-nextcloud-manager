@@ -89,6 +89,10 @@ x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
   "nextcloud", "background_jobs", "redis", "database"]}` plant nur diese
   Bereiche; das Profil wird beim Anwenden gespeichert und bei Rückgängig
   zurückgesetzt.
+- `POST /api/v1/instances/{id}/plan` mit `{"own_php_profile": true}` plant
+  nur ein eigenes PHP-Profil für die Installation (eine Kopie des Profils,
+  das sie mit anderen Websites teilt; `profile_shared_with` des Webdienstes
+  nennt sie).
 - `POST /api/v1/instances/{id}/keep` mit `{"key": …}` lässt den aktuellen
   Wert einer Einstellung stehen; sie wird erst wieder als Verbesserung
   angeboten, wenn sich die Empfehlung ändert (`kept` im

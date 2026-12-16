@@ -99,6 +99,16 @@ never offered; the helper refuses their sockets in every request.
 | `TakeRedisPassword` | reads `redis.password` from an installation's `config.php` and keeps it as `redis_external_password`, only if none is stored; the value never leaves the helper | returning or logging the value, replacing a stored password |
 | `RedisSources` | also gets the Redis addresses from `config.php` and compares them with the folders, ports and names of the containers | changing a container that does not belong to the manager |
 
+## Changes in 0.4.3
+
+| Helper request | What it does | What stays refused |
+|---|---|---|
+| `WebStation::PhpProfile` with `managed` | lays the manager's values onto the profile as Web Station has it: PHP values outside `managed`, extensions, description and switches stay as they are, unmasked; the values the manager writes pass the same allowlist as before | keys in `managed` that are no ini names, more than 200 of them; a profile value of the manager outside the allowlist |
+| `WebStation::OwnPhpProfile` | copies a PHP profile under a new name and gives it to one service, only if that service still uses the profile, holds a Nextcloud (`occ`) and the name is free; an nginx configuration of the manager gets the new pool's socket through the usual checked write (`nginx -t`, reload, roll back) | other services, names that exist or are no profile names; on a failure the copy is removed and the service keeps its profile |
+
+The observation now carries the stored profile for plans, with the session
+password masked and masked names in the description.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

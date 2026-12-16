@@ -79,6 +79,7 @@ impl Nas {
                 backend: "apache".into(),
                 php_profile: Some("Nextcloud".into()),
                 php_profile_uuid: Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee".into()),
+                profile_shared_with: Vec::new(),
                 connect_timeout: 60,
                 read_timeout: 60,
                 send_timeout: 60,
@@ -184,7 +185,16 @@ impl Nas {
                 self.files.insert(ncm_core::plan::block_key(*file), body.clone());
                 ok(json!({ "changed": true }))
             }
-            Request::WebStation { call: ncm_core::protocol::WebStation::PhpProfile { profile }, .. } => {
+            Request::WebStation { call: ncm_core::protocol::WebStation::PhpProfile { profile, managed }, .. } => {
+                // As the helper does: change the stored profile, never replace it.
+                let stored = if managed.is_empty() {
+                    profile.clone()
+                } else {
+                    ncm_core::config::php::onto(self.observed.web_profile.as_ref(), profile.clone(), managed)
+                };
+                if self.observed.web_profile.is_some() {
+                    self.observed.web_profile = Some(stored);
+                }
                 if let Some(Value::Object(settings)) = profile.get("php_settings") {
                     for (k, v) in settings {
                         self.observed.php_fpm.insert(k.clone(), v.as_str().unwrap_or_default().trim_matches('"').to_string());
@@ -195,6 +205,17 @@ impl Nas {
                     self.observed.fpm = Some(f);
                 }
                 ok(json!({ "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" }))
+            }
+            Request::WebStation { call: ncm_core::protocol::WebStation::OwnPhpProfile { name, .. }, .. } => {
+                if let Some(w) = self.observed.web_service.as_mut() {
+                    w.php_profile = Some(name.clone());
+                    w.php_profile_uuid = Some("ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee".into());
+                    w.profile_shared_with.clear();
+                }
+                if let Some(p) = self.observed.web_profile.as_mut() {
+                    p["profile_name"] = json!(name);
+                }
+                ok(json!({ "uuid": "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee", "name": name }))
             }
             Request::WebStation { .. } => ok(json!({})),
             Request::Occ { args, .. } => {

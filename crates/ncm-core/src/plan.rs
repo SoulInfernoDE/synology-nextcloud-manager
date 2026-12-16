@@ -41,6 +41,40 @@ pub struct Surroundings {
     /// project, which the manager never changes.
     #[serde(default)]
     pub redis_foreign: bool,
+    /// Roots of other Web Station services that use the same PHP profile.
+    #[serde(default)]
+    pub profile_shared_with: Vec<String>,
+}
+
+/// The Web Station profile as it is now: as stored when the observation
+/// has it, otherwise rebuilt from the observed values (observations of
+/// versions before 0.4.3).
+pub fn current_php_profile(o: &Observed, p: &Profile) -> serde_json::Value {
+    if let Some(v) = &o.web_profile {
+        return v.clone();
+    }
+    let wanted = php::fpm_settings(p);
+    let redis_sessions = o.php_fpm.get("session.save_handler").is_some_and(|h| h == "redis");
+    // A value of the settings page the profile does not set, as far as it
+    // is more than PHP's default (sessions in files, empty values).
+    let page_value = |key: &str, value: &str| {
+        php::SETTINGS_PAGE_KEYS.contains(&key)
+            && !value.is_empty()
+            && (redis_sessions || !(key.starts_with("session.") || key.starts_with("redis.session.")))
+    };
+    let settings: serde_json::Map<String, serde_json::Value> = o
+        .php_fpm
+        .iter()
+        .filter(|(k, v)| wanted.contains_key(*k) || page_value(k, v))
+        .map(|(k, v)| (k.clone(), serde_json::json!(v)))
+        .collect();
+    serde_json::json!({
+        "profile_name": o.web_service.as_ref().and_then(|w| w.php_profile.clone()).unwrap_or_default(),
+        "open_basedir": o.open_basedir.clone().unwrap_or_default(),
+        "fpm_settings": o.fpm.clone(),
+        "extensions": o.php_extensions_fpm.iter().filter(|e| *e != "apcu" && php::profile_extension(e)).collect::<Vec<_>>(),
+        "php_settings": settings,
+    })
 }
 
 /// One step of a plan.
@@ -483,20 +517,55 @@ fn php_profile(b: &mut Builder<'_>) {
         b.warnings.push("plan-php-backend-missing".into());
         return;
     };
-    let mut new = php::web_station_profile(b.p, b.facts, b.s.php_profile_uuid.as_deref(), backend);
+    let new = php::web_station_profile(b.p, b.facts, b.s.php_profile_uuid.as_deref(), backend);
+    let mut new = php::onto_current(b.p, b.s.php_profile.as_ref(), new);
     php::keep_session_path(&mut new, b.s.php_profile.as_ref());
-    let before = b.s.php_profile.as_ref().map(|v| pretty_profile(&comparable(v))).unwrap_or_default();
-    let after = pretty_profile(&comparable(&new));
+    // The observation masks the session password; compare without it.
+    let before = b.s.php_profile.as_ref().map(|v| without_session_secret(&pretty_profile(&comparable(v)))).unwrap_or_default();
+    let after = without_session_secret(&pretty_profile(&comparable(&new)));
     if before == after {
         return;
     }
-    let target = format!("php-profile:{}", b.p.runtime.php_profile);
+    push_php_profile(b, new, before, after);
+}
+
+/// A change of the Web Station profile: only the manager's values; the
+/// helper keeps every other value as Web Station has it.
+fn push_php_profile(b: &mut Builder<'_>, new: serde_json::Value, before: String, after: String) {
+    if !b.s.profile_shared_with.is_empty() && !b.warnings.iter().any(|w| w == "plan-php-profile-shared") {
+        b.warnings.push("plan-php-profile-shared".into());
+    }
+    let name = new.get("profile_name").and_then(serde_json::Value::as_str).unwrap_or(&b.p.runtime.php_profile).to_string();
+    let target = format!("php-profile:{name}");
+    let managed = php::managed_ini(b.p);
     b.push(
         "change-php-profile",
         &target,
         diff(&before, &after, &target),
-        Request::WebStation { call: WebStation::PhpProfile { profile: new }, backup: b.plan_id.into() },
+        Request::WebStation { call: WebStation::PhpProfile { profile: new, managed }, backup: b.plan_id.into() },
     );
+}
+
+/// A PHP profile of its own for the installation: a copy of the shared one
+/// under `name`, given to its Web Station service only. No value changes.
+pub fn own_php_profile(s: &Surroundings, name: &str, plan_id: &str) -> Option<Step> {
+    let (Some(service), Some(from)) = (s.service_id.clone(), s.php_profile_uuid.clone()) else { return None };
+    let current = s.php_profile.as_ref().and_then(|p| p.get("profile_name")).and_then(serde_json::Value::as_str).unwrap_or_default();
+    let target = format!("php-profile:{name}");
+    let before = format!("php profile = {current}\n");
+    let after = format!("php profile = {name}\n");
+    let mut args = BTreeMap::new();
+    args.insert("name".to_string(), name.to_string());
+    Some(Step {
+        change: Change {
+            id: format!("{plan_id}-1"),
+            title: "change-php-profile-own".into(),
+            args,
+            target: target.clone(),
+            diff: diff(&before, &after, &target),
+        },
+        request: Request::WebStation { call: WebStation::OwnPhpProfile { service, from, name: name.to_string() }, backup: plan_id.into() },
+    })
 }
 
 /// The PHP values of the profile in the current Web Station profile:
@@ -538,6 +607,7 @@ fn php_values(b: &mut Builder<'_>) {
             }
         }
     }
+    let mut new = php::onto_current(b.p, Some(&current), new);
     php::keep_session_path(&mut new, Some(&current));
     // The observation masks the session password; compare without it.
     let before = without_session_secret(&pretty_profile(&comparable(&current)));
@@ -545,13 +615,7 @@ fn php_values(b: &mut Builder<'_>) {
     if before == after {
         return;
     }
-    let target = format!("php-profile:{}", b.p.runtime.php_profile);
-    b.push(
-        "change-php-profile",
-        &target,
-        diff(&before, &after, &target),
-        Request::WebStation { call: WebStation::PhpProfile { profile: new }, backup: b.plan_id.into() },
-    );
+    push_php_profile(b, new, before, after);
 }
 
 /// The Nextcloud values the settings page shows, nothing else: region,
@@ -619,7 +683,7 @@ fn without_session_secret(text: &str) -> String {
 /// The profile fields that matter, one per line, for diffs.
 pub fn pretty_profile(v: &serde_json::Value) -> String {
     let mut out = String::new();
-    for key in ["profile_name", "open_basedir"] {
+    for key in ["profile_name", "profile_desc", "enable_cache", "display_errors", "enable_xdebug", "custom_open_basedir", "open_basedir"] {
         if let Some(x) = v.get(key) {
             out.push_str(&format!("{key} = {}\n", x.as_str().map_or_else(|| x.to_string(), str::to_string)));
         }
@@ -869,7 +933,7 @@ mod tests {
         p.cache.kind = CacheKind::RedisContainer;
         let (steps, _) = build(&[Fix::SettingsPhp], &p, &o, &facts, &i, &s, "plan1");
         let profile = steps.iter().find_map(|s| match &s.request {
-            Request::WebStation { call: WebStation::PhpProfile { profile }, .. } => Some(profile.clone()),
+            Request::WebStation { call: WebStation::PhpProfile { profile, .. }, .. } => Some(profile.clone()),
             _ => None,
         });
         let ext = profile.unwrap()["extensions"].clone();

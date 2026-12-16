@@ -1714,6 +1714,9 @@
             },
             "type": "object"
           },
+          "web_profile": {
+            "description": "The Web Station PHP profile as stored (secrets masked): what a\nchange keeps besides the values the manager writes."
+          },
           "web_service": {
             "oneOf": [
               {
@@ -2115,6 +2118,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "own_php_profile": {
+            "description": "Give the installation a PHP profile of its own (a copy of the one it\nshares with other websites); nothing else is planned.",
+            "type": "boolean"
           },
           "profile": {
             "oneOf": [
@@ -3316,6 +3323,13 @@
               "string",
               "null"
             ]
+          },
+          "profile_shared_with": {
+            "description": "Roots of other Web Station services that use the same PHP profile.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "read_timeout": {
             "format": "int32",

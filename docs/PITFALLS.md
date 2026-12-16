@@ -20,6 +20,17 @@ paths are DSM defaults; `cloud.example.com` stands for your address.
   `zz-nextcloud-manager.ini` for the CLI PHP (APCu with `apc.enable_cli`, Redis, memory limit).
 - **`open_basedir`** must contain the program folder, the data folder and
   `/tmp`; a missing colon glues two folders together and breaks both.
+  Web Station adds a `[PATH=<root>]` section per service in
+  `conf.d/service-<id>.ini` with the service root in front of the profile's
+  value; that section is what Nextcloud requests get.
+- **An update of a PHP profile replaces it:** PHP values, extensions and the
+  description left out of the update are gone afterwards, an omitted
+  description becomes empty. The manager reads the profile and changes only
+  its own values.
+- **One PHP profile can serve several services.** A change of the profile
+  changes all of them. Giving a service another profile needs
+  `apply_permission: true` (otherwise 1022); Web Station picks the uuid of a
+  new profile itself, and removing a profile takes `uuids` as a list.
 - **Time zone:** the PHP packages set `Europe/Amsterdam` unless the profile
   says otherwise.
 

@@ -85,6 +85,10 @@ Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password
   "nextcloud", "background_jobs", "redis", "database"]}` plans only those
   areas; the profile is stored when the plan is applied and restored by
   undo.
+- `POST /api/v1/instances/{id}/plan` with `{"own_php_profile": true}` plans
+  only a PHP profile of its own for the installation (a copy of the one it
+  shares with other websites, which `profile_shared_with` of the web service
+  lists).
 - `POST /api/v1/instances/{id}/keep` with `{"key": …}` keeps the current
   value of a setting; it is not offered as an improvement again until the
   recommendation changes (`kept` in the settings report).

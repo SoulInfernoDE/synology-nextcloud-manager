@@ -129,4 +129,12 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     `occ`-Befehle und die Sicherung vor einem Update laufen mit einer Grenze
     von 24 Stunden; der Agent wartet zehn Minuten länger.
 
+17. **PHP-Profil geändert, nicht ersetzt:** Ein Wert, den der Manager nicht
+    setzt (`max_file_uploads`), eine zusätzliche Erweiterung und eine eigene
+    Beschreibung im Web-Station-Profil bleiben nach einer PHP-Änderung
+    erhalten; die Vorschau zeigt nur die geänderte Zeile. Ein mit einem
+    anderen Dienst geteiltes Profil wird in der Vorschau genannt; „eigenes
+    Profil“ kopiert es als `NC-<Name>`, gibt es nur dem Nextcloud-Dienst und
+    ändert keinen Wert.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

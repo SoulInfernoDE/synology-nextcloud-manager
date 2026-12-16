@@ -23,7 +23,19 @@ sind Standardwerte von DSM; `cloud.example.com` steht für Ihre Adresse.
   `apc.enable_cli`, Redis, Speichergrenze).
 - **`open_basedir`** muss den Programmordner, den Datenordner und `/tmp`
   enthalten; ein fehlender Doppelpunkt klebt zwei Ordner zusammen, und beide
-  funktionieren nicht mehr.
+  funktionieren nicht mehr. Web Station legt pro Dienst in
+  `conf.d/service-<id>.ini` einen Abschnitt `[PATH=<Wurzel>]` an, der die
+  Wurzel des Dienstes vor den Wert des Profils setzt; dieser Abschnitt gilt
+  für die Anfragen an Nextcloud.
+- **Eine Aktualisierung eines PHP-Profils ersetzt es:** PHP-Werte,
+  Erweiterungen und Beschreibung, die darin fehlen, sind danach weg, eine
+  weggelassene Beschreibung wird leer. Der Manager liest das Profil und
+  ändert nur seine eigenen Werte.
+- **Ein PHP-Profil kann mehrere Dienste bedienen.** Eine Änderung am Profil
+  ändert sie alle. Einem Dienst ein anderes Profil zu geben braucht
+  `apply_permission: true` (sonst 1022); die UUID eines neuen Profils wählt
+  Web Station selbst, und zum Entfernen eines Profils dient `uuids` als
+  Liste.
 - **Zeitzone:** Die PHP-Pakete setzen `Europe/Amsterdam`, wenn das Profil
   nichts anderes sagt.
 

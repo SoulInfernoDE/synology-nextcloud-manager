@@ -476,6 +476,25 @@ export class DemoTransport implements Transport {
             '[mysqld]\ntransaction_isolation = READ-COMMITTED\ninnodb_buffer_pool_size = 1G\nmax_connections = 200\n',
         } satisfies T.SettingsReport);
       }
+      if (action === 'plan' && (body as { own_php_profile?: boolean })?.own_php_profile) {
+        return ok({
+          id: 'plan-own',
+          instance: 'demo',
+          created_at: Math.floor(Date.now() / 1000),
+          changes: [
+            {
+              id: 'o1',
+              title: 'change-php-profile-own',
+              args: { name: 'NC-cloud' },
+              target: 'php-profile:NC-cloud',
+              diff: '--- a/php-profile:NC-cloud\n+++ b/php-profile:NC-cloud\n@@ -1 +1 @@\n-php profile = Nextcloud\n+php profile = NC-cloud\n',
+            },
+          ],
+          warnings: [],
+          needs_step_up: true,
+          maintenance: false,
+        } satisfies T.Plan);
+      }
       if (action === 'plan') {
         const wanted = (body as { findings?: string[] })?.findings ?? [];
         const all = wanted.length === 0;

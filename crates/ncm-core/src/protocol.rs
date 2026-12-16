@@ -100,7 +100,16 @@ pub struct CronSpec {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum WebStation {
     /// Add or update a PHP profile (parameters from `config::php::web_station_profile`).
-    PhpProfile { profile: serde_json::Value },
+    /// When `managed` is given, an existing profile is changed, not
+    /// replaced: PHP values outside `managed`, its description and its
+    /// switches stay as they are in Web Station.
+    PhpProfile {
+        profile: serde_json::Value,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        managed: Vec<String>,
+    },
+    /// Copy a PHP profile under a new name and give it to one service only.
+    OwnPhpProfile { service: String, from: String, name: String },
     /// Create a web service for a webroot.
     CreateService { root: String, backend: u32, php_profile: String, display_name: String, timeout: u32 },
     /// Update the timeouts of a service.
@@ -650,7 +659,9 @@ fn check_cron(spec: &CronSpec) -> Result<(), Refused> {
 
 fn check_web_station(call: &WebStation) -> Result<(), Refused> {
     match call {
-        WebStation::PhpProfile { .. } => crate::config::guard::web_station(call).map_err(|e| Refused::Content(e.0)),
+        WebStation::PhpProfile { .. } | WebStation::OwnPhpProfile { .. } => {
+            crate::config::guard::web_station(call).map_err(|e| Refused::Content(e.0))
+        }
         WebStation::CreateService { root, php_profile, .. } => {
             // A webroot below a shared folder, never the share itself; the
             // helper checks again that it holds a Nextcloud.
@@ -803,7 +814,7 @@ mod tests {
         assert!(block(BlockFile::Sysctl, "vm.overcommit_memory = 1\n").is_ok());
         let mut profile = serde_json::json!({ "profile_name": "Nextcloud", "php_settings": { "memory_limit": "1G" } });
         let call = |p: &serde_json::Value| {
-            precheck(&Request::WebStation { call: WebStation::PhpProfile { profile: p.clone() }, backup: "b".into() })
+            precheck(&Request::WebStation { call: WebStation::PhpProfile { profile: p.clone(), managed: Vec::new() }, backup: "b".into() })
         };
         assert!(call(&profile).is_ok());
         profile["php_settings"]["auto_prepend_file"] = "data://text/plain;base64,PD9waHA=".into();

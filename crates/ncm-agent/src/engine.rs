@@ -172,6 +172,16 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     // Adopted before the manager could tell its own containers from others:
     // the target keeps its address and gets the right kind.
     let mut corrected = surroundings.redis_foreign && ncm_core::adopt::own_redis(&mut profile, &observed) && record.profile.is_some();
+    // The installation got a PHP profile of its own (or the user gave it
+    // another one in Web Station): the target follows the name.
+    if record.profile.is_some()
+        && let Some(name) = observed.web_service.as_ref().and_then(|w| w.php_profile.clone())
+        && !name.is_empty()
+        && profile.runtime.php_profile != name
+    {
+        profile.runtime.php_profile = name;
+        corrected = true;
+    }
     // A target saved before 0.4.1 does not know the database socket that
     // `dbhost` names (its host is the default `localhost`); it is
     // structure, not a value the user chose.
@@ -280,18 +290,11 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
         project_managed: false,
         redis_package: false,
         redis_foreign: false,
+        profile_shared_with: Vec::new(),
     };
     if record.kind == InstanceKind::Native {
-        let wanted = php::fpm_settings(p);
-        let settings: serde_json::Map<String, Value> =
-            o.php_fpm.iter().filter(|(k, v)| wanted.contains_key(*k) || page_value(o, k, v)).map(|(k, v)| (k.clone(), json!(v))).collect();
-        s.php_profile = Some(json!({
-            "profile_name": o.web_service.as_ref().and_then(|w| w.php_profile.clone()).unwrap_or_default(),
-            "open_basedir": o.open_basedir.clone().unwrap_or_default(),
-            "fpm_settings": o.fpm.clone(),
-            "extensions": o.php_extensions_fpm.iter().filter(|e| *e != "apcu" && wanted_extension(e)).collect::<Vec<_>>(),
-            "php_settings": settings,
-        }));
+        s.php_profile = Some(plan::current_php_profile(o, p));
+        s.profile_shared_with = o.web_service.as_ref().map(|w| w.profile_shared_with.clone()).unwrap_or_default();
     }
     let mut files: Vec<ManagedFile> = vec![ManagedFile::PhpCliIni { php: p.runtime.php_version.clone() }];
     if let Some(service) = &s.service_id {
@@ -345,15 +348,6 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
     s
 }
 
-/// A value of the settings page the profile does not set, as far as it is
-/// more than PHP's default (sessions in files, empty values).
-fn page_value(o: &Observed, key: &str, value: &str) -> bool {
-    let redis_sessions = o.php_fpm.get("session.save_handler").is_some_and(|h| h == "redis");
-    php::SETTINGS_PAGE_KEYS.contains(&key)
-        && !value.is_empty()
-        && (redis_sessions || !(key.starts_with("session.") || key.starts_with("redis.session.")))
-}
-
 /// Database and cache fixes exist only for containers the manager created;
 /// for anything else a finding stays, but without a fix button.
 fn limit_fixes(rated: &mut [rules::Rated], p: &Profile, s: &Surroundings) {
@@ -372,11 +366,6 @@ fn limit_fixes(rated: &mut [rules::Rated], p: &Profile, s: &Surroundings) {
             r.finding.fixable = false;
         }
     }
-}
-
-/// Extensions Web Station knows (the probe lists built-in modules too).
-fn wanted_extension(e: &str) -> bool {
-    php::profile_extension(e)
 }
 
 /// Computes a plan for findings or for the whole profile.
@@ -485,7 +474,16 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
         rated.iter().filter(|r| request.findings.contains(&r.finding.id)).filter_map(|r| r.fix).collect()
     };
     let plan_id = jobs::new_id("plan");
-    let (steps, warnings) = plan::build(&fixes, &profile, &observed, &facts, &record.reference(), &surroundings, &plan_id);
+    let (steps, warnings) = if request.own_php_profile {
+        // A profile of its own: a copy for this installation only, no value
+        // changes; later changes then leave other websites alone.
+        let name = own_profile_name(&record.name);
+        let step = plan::own_php_profile(&surroundings, &name, &plan_id)
+            .ok_or_else(|| ApiError::new("no-web-service", "plan-nginx-service-missing"))?;
+        (vec![step], Vec::new())
+    } else {
+        plan::build(&fixes, &profile, &observed, &facts, &record.reference(), &surroundings, &plan_id)
+    };
     // Every change goes through the root helper: always ask for the password.
     let needs_step_up = true;
     let maintenance = steps.iter().any(|s| {
@@ -511,6 +509,13 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     }
     app.plans.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(plan_id, stored);
     Ok(result)
+}
+
+/// Name of a PHP profile of its own for an installation: `NC-` and its
+/// name, as for installations the manager sets up.
+fn own_profile_name(instance: &str) -> String {
+    let clean: String = instance.chars().filter(|c| c.is_ascii_alphanumeric() || "_.-".contains(*c)).take(56).collect();
+    format!("NC-{}", if clean.is_empty() { "nextcloud" } else { &clean })
 }
 
 pub fn stored_plan(app: &App, id: &str) -> Option<StoredPlan> {
@@ -928,7 +933,7 @@ fn install_steps(r: &InstallRequest, facts: &SystemFacts) -> Result<(Vec<ncm_api
         add(
             "step-php-profile",
             Request::WebStation {
-                call: WebStation::PhpProfile { profile: php::web_station_profile(p, facts, None, backend) },
+                call: WebStation::PhpProfile { profile: php::web_station_profile(p, facts, None, backend), managed: Vec::new() },
                 backup: "install".into(),
             },
         );
@@ -1165,7 +1170,7 @@ fn web_access_native(app: &App, p: &Profile, instance: &InstanceRef) -> Result<S
             let backend_php = facts.php_backends.get(&p.runtime.php_version).copied().unwrap_or(13);
             let v = app
                 .ask(&Request::WebStation {
-                    call: WebStation::PhpProfile { profile: php::web_station_profile(p, &facts, None, backend_php) },
+                    call: WebStation::PhpProfile { profile: php::web_station_profile(p, &facts, None, backend_php), managed: Vec::new() },
                     backup: "install".into(),
                 })
                 .map_err(|e| helper_error(&e))?;
