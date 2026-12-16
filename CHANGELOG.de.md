@@ -4,6 +4,21 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.4.4
+
+- Die `open_basedir`-Empfehlung ist kürzer: Ein Ordner unterhalb eines
+  anderen in der Liste fällt weg (PHP erlaubt alles unterhalb eines
+  Eintrags), und nur echte Netzwerkschnittstellen werden aufgenommen (eine
+  Netzwerkkarte oder eine virtuelle, die aktiv ist); die internen
+  Open-vSwitch-Einträge `ovs-system` und `syno_ovs_bonds` kommen nicht mehr
+  hinzu.
+- Ein `open_basedir`, das alle nötigen Ordner der Installation erlaubt und
+  nichts zusammenklebt, gilt als „nur bei Bedarf“, nicht mehr als „ändern
+  empfohlen“.
+- Verbesserungen zeigen aktuellen und empfohlenen Wert auf eigenen Zeilen;
+  bei einer Liste wie `open_basedir` nur, was dazukommt und was wegfällt.
+  Auch `open_basedir` lässt sich vor der Vorschau anpassen.
+
 ## 0.4.3
 
 - Behoben: Eine Änderung der PHP-Einstellungen ersetzte das ganze

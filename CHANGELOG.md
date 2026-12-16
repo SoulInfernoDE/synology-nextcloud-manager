@@ -4,6 +4,19 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.4.4
+
+- The `open_basedir` recommendation is shorter: a folder below another one
+  in the list is left out (PHP allows everything below an entry), and only
+  real network interfaces are listed (a card, or a virtual one that is up);
+  Open vSwitch's internal `ovs-system` and `syno_ovs_bonds` are no longer
+  added.
+- An `open_basedir` that allows every folder the installation needs and has
+  nothing glued together is "only if needed", no longer "change advised".
+- Improvements show the current and the recommended value on lines of their
+  own; for a list such as `open_basedir` only what is added and removed.
+  `open_basedir` can be adjusted before the preview too.
+
 ## 0.4.3
 
 - Fixed: a change of PHP settings replaced the whole Web Station profile.

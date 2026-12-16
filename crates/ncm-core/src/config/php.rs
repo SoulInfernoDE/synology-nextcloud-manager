@@ -97,14 +97,30 @@ pub fn open_basedir(p: &Profile, facts: &SystemFacts) -> String {
         parts.push(format!("/sys/class/net/{interface}"));
     }
     parts.extend(p.php.extra_open_basedir.iter().cloned());
-    let mut seen = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
     for part in parts {
         let part = part.trim_end_matches('/').to_string();
         if !part.is_empty() && !part.contains(':') && !seen.contains(&part) {
             seen.push(part);
         }
     }
-    seen.join(":")
+    // A folder below another one in the list adds nothing: PHP allows
+    // everything below an entry.
+    let covered = |part: &String| seen.iter().any(|other| other != part && part.starts_with(&format!("{other}/")));
+    seen.iter().filter(|part| !covered(part)).cloned().collect::<Vec<_>>().join(":")
+}
+
+/// Folders of the composed `open_basedir` that `current` does not allow,
+/// leaving out what only adds system information (`/proc`, `/sys`, `/dev`).
+pub fn open_basedir_missing(current: &str, p: &Profile, facts: &SystemFacts) -> Vec<String> {
+    let have: Vec<&str> = current.split(':').map(|x| x.trim_end_matches('/')).filter(|x| !x.is_empty()).collect();
+    let allowed = |path: &str| have.iter().any(|h| path == *h || path.starts_with(&format!("{h}/")));
+    open_basedir(p, facts)
+        .split(':')
+        .filter(|part| !["/proc/", "/sys/", "/dev/"].iter().any(|s| part.starts_with(s)))
+        .filter(|part| !allowed(part))
+        .map(str::to_string)
+        .collect()
 }
 
 /// Splits `open_basedir` and finds parts that look glued together, like
@@ -519,6 +535,21 @@ mod tests {
 
     fn facts() -> SystemFacts {
         SystemFacts { memory_mb: 8192, interfaces: vec!["ovs_eth0".into()], ..SystemFacts::default() }
+    }
+
+    #[test]
+    fn a_folder_below_another_one_is_left_out() {
+        let mut p = templates::build(TemplateId::Recommended, &facts());
+        p.paths.sockets = "/volume2/nc/app/sockets".into();
+        p.php.extra_open_basedir = vec!["/volume2/nc/app/sockets".into(), "/tmp/nextcloud".into()];
+        let ob = open_basedir(&p, &facts());
+        let parts: Vec<&str> = ob.split(':').collect();
+        assert!(parts.contains(&"/volume2/nc/app/sockets"), "{ob}");
+        assert!(!parts.iter().any(|x| x.starts_with("/volume2/nc/app/sockets/")), "{ob}");
+        assert!(!parts.contains(&"/tmp/nextcloud") && parts.contains(&"/tmp"), "{ob}");
+        // Not a folder below: a name that only starts the same.
+        p.php.extra_open_basedir = vec!["/tmpdata".into()];
+        assert!(open_basedir(&p, &facts()).split(':').any(|x| x == "/tmpdata"));
     }
 
     #[test]

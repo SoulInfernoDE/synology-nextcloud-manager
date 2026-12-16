@@ -662,6 +662,14 @@ pub fn states(
             && ram > 0
             && current.as_deref().is_some_and(|c| c.trim() == "-1" || parse_size(c).is_some_and(|m| m > ram));
         let current_higher = !over_ram && current.as_deref().is_some_and(|c| larger(d.cmp, c, &rec));
+        // An open_basedir that allows every folder the installation needs
+        // and has nothing glued together works: the recommendation only
+        // tidies it.
+        let complete_paths = d.key == "kept.open_basedir"
+            && current.as_deref().is_some_and(|c| {
+                crate::config::php::open_basedir_missing(c, recommended, facts).is_empty()
+                    && crate::config::php::suspicious_open_basedir(c).is_empty()
+            });
         out.push(SettingState {
             key: d.key.into(),
             area: d.area,
@@ -670,7 +678,7 @@ pub fn states(
             // More than recommended is no reason to change a working system.
             importance: if over_ram {
                 Importance::Advised
-            } else if current_higher {
+            } else if current_higher || complete_paths {
                 Importance::Optional
             } else {
                 importance(d.key)
@@ -888,5 +896,27 @@ mod tests {
         let s = states(&o, &target, &Profile::default(), &f, &BTreeMap::new(), &BTreeMap::new());
         let mem = state(&s, "php.memory_limit");
         assert!(!mem.over_ram && mem.current_higher);
+    }
+
+    #[test]
+    fn a_complete_open_basedir_is_only_tidied() {
+        let mut o = observed();
+        let recommended = Profile::default();
+        let f = facts();
+        let full = crate::config::php::open_basedir(&recommended, &f);
+        // Everything needed, in another order and without /proc entries.
+        let mut parts: Vec<&str> = full.split(':').filter(|x| !x.starts_with("/proc/")).collect();
+        parts.reverse();
+        o.open_basedir = Some(parts.join(":"));
+        let mut target = recommended.clone();
+        target.kept.open_basedir = o.open_basedir.clone().unwrap();
+        let s = states(&o, &target, &recommended, &f, &BTreeMap::new(), &BTreeMap::new());
+        assert_eq!(state(&s, "kept.open_basedir").importance, Importance::Optional);
+        // The data folder missing: advised.
+        let without: Vec<&str> = parts.iter().copied().filter(|x| *x != recommended.paths.data).collect();
+        o.open_basedir = Some(without.join(":"));
+        target.kept.open_basedir = o.open_basedir.clone().unwrap();
+        let s = states(&o, &target, &recommended, &f, &BTreeMap::new(), &BTreeMap::new());
+        assert_eq!(state(&s, "kept.open_basedir").importance, Importance::Advised);
     }
 }

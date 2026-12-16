@@ -1,7 +1,8 @@
 <script lang="ts">
+  import ValueChange from './ValueChange.svelte';
   import type { Importance, SettingState, SettingsReport } from '../api/types';
   import { i18n, t } from '../i18n.svelte';
-  import { label, shown } from '../lib/target';
+  import { label } from '../lib/target';
   import { useState } from '../state.svelte';
   import ImproveDialog from './ImproveDialog.svelte';
 
@@ -91,10 +92,11 @@
               <li>
                 <div class="what">
                   <strong>{label(x.key)}</strong>
-                  <span class="small">
-                    {t('settings-now')}: <code>{shown(x.current ?? x.target, x.key)}</code>
-                    → <code>{shown(x.recommended, x.key)}</code>
-                  </span>
+                  <ValueChange
+                    key={x.key}
+                    current={x.current ?? x.target}
+                    recommended={x.recommended}
+                  />
                   <span class="muted small">{why(x)}</span>
                 </div>
                 <div class="row actions">
@@ -158,9 +160,6 @@
     gap: 2px;
     min-width: 0;
     flex: 1 1 320px;
-  }
-  .what code {
-    word-break: break-all;
   }
   .actions {
     flex: 0 0 auto;

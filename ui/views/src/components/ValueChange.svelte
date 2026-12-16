@@ -1,0 +1,41 @@
+<script lang="ts">
+  import { t } from '../i18n.svelte';
+  import { listChange, shown } from '../lib/target';
+
+  // The current value and the recommendation of one setting, each on a line
+  // of its own; for a list, only what the recommendation adds and removes.
+
+  let {
+    key,
+    current,
+    recommended,
+  }: { key: string; current: string | null | undefined; recommended: string } = $props();
+  const change = $derived(listChange(key, current, recommended));
+</script>
+
+{#if change}
+  {#if change.added.length}
+    <span class="small"
+      >{t('value-added')}: {#each change.added as a, i (a)}{i ? ', ' : ''}<code>{a}</code
+        >{/each}</span
+    >
+  {/if}
+  {#if change.removed.length}
+    <span class="small"
+      >{t('value-removed')}: {#each change.removed as r, i (r)}{i ? ', ' : ''}<code>{r}</code
+        >{/each}</span
+    >
+  {/if}
+  {#if !change.added.length && !change.removed.length}
+    <span class="small">{t('value-order-only')}</span>
+  {/if}
+{:else}
+  <span class="small">{t('settings-now')}: <code>{shown(current, key)}</code></span>
+  <span class="small">{t('settings-recommended')}: <code>{shown(recommended, key)}</code></span>
+{/if}
+
+<style>
+  code {
+    word-break: break-all;
+  }
+</style>

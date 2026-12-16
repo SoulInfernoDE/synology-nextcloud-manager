@@ -14,7 +14,7 @@ export const at = (obj: any, path: string): any =>
 export function put(obj: any, path: string, value: unknown) {
   const parts = path.split('.');
   let node = obj;
-  for (const k of parts.slice(0, -1)) node = node[k];
+  for (const k of parts.slice(0, -1)) node = node[k] ??= {};
   node[parts[parts.length - 1]] = JSON.parse(JSON.stringify(value ?? null));
 }
 
@@ -38,6 +38,36 @@ export function useRecommendation(p: Profile, rec: Profile, key: string, state?:
   } else {
     put(p, key, at(rec, key));
   }
+}
+
+/** Settings whose value is a list, and how the list is written. */
+const LISTS: Record<string, string> = {
+  'kept.open_basedir': ':',
+  'nextcloud.trusted_domains': '\n',
+};
+
+/**
+ * For a list setting, what the recommendation adds and takes away; `null`
+ * for other settings.
+ */
+export function listChange(
+  key: string,
+  current: string | null | undefined,
+  recommended: string | null | undefined,
+): { added: string[]; removed: string[] } | null {
+  const sep = LISTS[key];
+  if (!sep) return null;
+  const parts = (v: string | null | undefined) =>
+    (v ?? '')
+      .split(sep)
+      .map((x) => x.trim().replace(/\/+$/, ''))
+      .filter((x) => x);
+  const now = parts(current);
+  const rec = parts(recommended);
+  return {
+    added: rec.filter((x) => !now.includes(x)),
+    removed: now.filter((x) => !rec.includes(x)),
+  };
 }
 
 /** A stored value as people read it; `key` names the setting. */

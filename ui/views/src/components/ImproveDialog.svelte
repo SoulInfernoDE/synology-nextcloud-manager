@@ -5,6 +5,7 @@
   import { useState } from '../state.svelte';
   import Dialog from './Dialog.svelte';
   import PlanDialog from './PlanDialog.svelte';
+  import ValueChange from './ValueChange.svelte';
 
   // Takes the manager's recommendation for some settings, lets the user
   // change a value before the preview, and shows the plan for exactly that.
@@ -36,7 +37,11 @@
       for (const x of states) {
         useRecommendation(p, report.recommended, x.key, x);
         const v = at(p, x.key);
-        if (typeof v === 'number' || (typeof v === 'string' && !x.key.startsWith('kept.'))) {
+        if (x.key === 'kept.open_basedir') {
+          // Empty means "composed by the manager"; the field shows that list.
+          values[x.key] = x.recommended;
+          kinds[x.key] = 'text';
+        } else if (typeof v === 'number' || (typeof v === 'string' && !x.key.startsWith('kept.'))) {
           values[x.key] = String(v);
           kinds[x.key] = typeof v === 'number' ? 'number' : 'text';
         }
@@ -54,7 +59,9 @@
     try {
       const p = clone(draft);
       for (const [key, v] of Object.entries(values)) {
-        put(p, key, kinds[key] === 'number' ? Number(v) : v.trim());
+        const rec = states.find((x) => x.key === key)?.recommended;
+        if (key === 'kept.open_basedir') put(p, key, v.trim() === rec ? '' : v.trim());
+        else put(p, key, kinds[key] === 'number' ? Number(v) : v.trim());
       }
       const check = await s.api.validate(p);
       issues = check.issues.filter((i) => i.severity !== 'ok');
@@ -80,23 +87,23 @@
         {#each states as x (x.key)}
           <li>
             <strong>{label(x.key)}</strong>
-            <span class="muted small"
-              >{t('settings-now')}: {shown(x.current, x.key)} · {t('settings-recommended')}: {shown(
-                x.recommended,
-                x.key,
-              )}</span
-            >
+            <ValueChange key={x.key} current={x.current} recommended={x.recommended} />
             {#if x.key in values}
               <label class="field">
                 <span>{t('improve-new-value')}</span>
-                <input
-                  type={kinds[x.key]}
-                  min={kinds[x.key] === 'number' ? 0 : undefined}
-                  bind:value={values[x.key]}
-                />
+                {#if kinds[x.key] === 'text' && values[x.key].length > 60}
+                  <textarea rows="4" bind:value={values[x.key]}></textarea>
+                {:else}
+                  <input
+                    type={kinds[x.key]}
+                    min={kinds[x.key] === 'number' ? 0 : undefined}
+                    bind:value={values[x.key]}
+                  />
+                {/if}
               </label>
             {:else}
-              <span class="small">{t('improve-new-value')}: {shown(x.recommended, x.key)}</span>
+              <span class="small wrap">{t('improve-new-value')}: {shown(x.recommended, x.key)}</span
+              >
             {/if}
           </li>
         {/each}
@@ -134,6 +141,14 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+  }
+  .wrap,
+  textarea {
+    word-break: break-all;
+  }
+  textarea {
+    width: 100%;
+    font-family: var(--ncm-mono, monospace);
   }
   .field {
     display: flex;

@@ -454,6 +454,13 @@ export class DemoTransport implements Transport {
           st('php.memory_limit', 'php', '20G', '1G', 'optional', true),
           st('php.opcache_memory_mb', 'php', '128', '256', 'useful'),
           st('nextcloud.loglevel', 'nextcloud', '0', '2', 'optional'),
+          st(
+            'kept.open_basedir',
+            'php',
+            '/proc/meminfo:/tmp:/var/services/web:/volume1/nextcloud-data:/volume1/docker/ncstack/sockets:/volume1/web/nextcloud',
+            '/volume1/web/nextcloud:/volume1/nextcloud-data:/volume1/docker/ncstack/sockets:/tmp:/var/services/tmp:/proc/meminfo:/proc/cpuinfo:/var/services/web',
+            'optional',
+          ),
           st('nextcloud.background_mode', 'background_jobs', 'cron', 'cron', 'advised'),
           st('cache.locking', 'redis', 'true', 'true', 'advised'),
           st('cache.maxmemory_policy', 'redis', 'volatile-lru', 'noeviction', 'advised'),

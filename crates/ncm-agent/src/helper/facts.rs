@@ -56,6 +56,7 @@ pub fn facts() -> SystemFacts {
                         && !n.starts_with("br-")
                         && !n.starts_with("sit")
                         && !n.starts_with("tun")
+                        && real_interface(n)
                 })
                 .collect();
             v.sort();
@@ -114,4 +115,14 @@ fn dsm_zone_group(primary: &str) -> (String, Vec<String>) {
     }
     let zones = ncm_core::tz::group_zones(&label, primary, crate::zones::exists);
     (label, zones)
+}
+
+/// A network interface Nextcloud may report on: a network card, or a
+/// virtual one that is up (such as Open vSwitch's `ovs_eth0`). Open
+/// vSwitch's internal `ovs-system` and entries without a state (such as
+/// `syno_ovs_bonds`) are left out.
+fn real_interface(name: &str) -> bool {
+    let dir = Path::new("/sys/class/net").join(name);
+    let Ok(state) = std::fs::read_to_string(dir.join("operstate")) else { return false };
+    dir.join("device").exists() || state.trim() == "up"
 }

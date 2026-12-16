@@ -139,4 +139,10 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     (OPcache 192 statt 256) plant diesen Wert; ein Wert, den die Prüfungen
     ablehnen, wird vor jeder Vorschau genannt.
 
+18. **Aufgeräumtes `open_basedir`:** Steht ein Socket-Ordner in der Liste,
+    kommen seine Unterordner für MariaDB und Redis nicht dazu;
+    `ovs-system` von Open vSwitch wird nicht aufgenommen; eine vollständige
+    Liste gilt als „nur bei Bedarf“, und die Verbesserung nennt nur die
+    Ordner, die dazukommen und wegfallen.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

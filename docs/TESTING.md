@@ -123,4 +123,9 @@ PHP 8.4 and Container Manager. Scenarios:
     adjusted to another value (OPcache 192 instead of 256) plans that value;
     a value the checks refuse is named before any preview.
 
+18. **A tidy `open_basedir`:** with a socket folder in the list, its
+    subfolders for MariaDB and Redis are not added; Open vSwitch's
+    `ovs-system` is not listed; a complete list counts as "only if needed",
+    and the improvement names only the folders added and removed.
+
 Test addresses use `example.test`; no real system is involved.
