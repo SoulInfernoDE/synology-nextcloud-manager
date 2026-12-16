@@ -4,6 +4,19 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.4.1
+
+- Behoben: Die Empfehlung nannte den Datenbank-Socket in der
+  Ordnerstruktur des Managers (`…/sockets/mysqld/mysqld.sock`) statt des
+  Sockets aus `dbhost`, für den Datenbank-Socket in PHP und für
+  `open_basedir`. Früher gespeicherte Sollwerte lernen den Socket bei der
+  nächsten Prüfung.
+- Behoben: Ein Redis-`session.save_path` in anderer Reihenfolge oder mit
+  `weight=1` galt als abweichend und wäre bei der nächsten Änderung der
+  PHP-Einstellungen umgeschrieben worden. Er wird jetzt nach seiner
+  Bedeutung verglichen und bleibt so, wie er geschrieben ist; der Helfer
+  lässt `weight` zu.
+
 ## 0.4.0
 
 - Übernehmen ändert nichts: Werte, die die Einstellungsseite nicht zeigt

@@ -4,6 +4,17 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.4.1
+
+- Fixed: the recommendation named the database socket in the manager's own
+  folder layout (`…/sockets/mysqld/mysqld.sock`) instead of the one in
+  `dbhost`, for the PHP database socket and for `open_basedir`. Targets
+  saved before learn the socket at the next check.
+- Fixed: a Redis `session.save_path` written in another order or with
+  `weight=1` counted as different and would have been rewritten by the
+  next change of PHP settings. It is now compared by meaning and stays as
+  written; the helper accepts `weight`.
+
 ## 0.4.0
 
 - Adopting an installation changes nothing: values the settings page does
