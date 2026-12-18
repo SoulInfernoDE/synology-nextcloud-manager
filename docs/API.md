@@ -138,6 +138,27 @@ Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password
   data folder and certificate to bring along). A wrong passphrase fails the
   job with `move-passphrase`.
 
+**Fetching from the old NAS.** The new NAS pairs with the old one like a
+device and uses the endpoints above there:
+
+- `POST /api/v1/move/sources` with `{"pairing": "<the pairing code's JSON>"}`
+  (step-up): the agent reads the old NAS's certificate, compares its SHA-256
+  with the code's `pin`, makes a P-256 key of its own and pairs with
+  `purpose: "move"` (at most seven days on the old NAS). `GET` lists the
+  sources, `DELETE /api/v1/move/sources/{id}` (step-up) asks the old NAS to
+  revoke the device (a device may always revoke itself) and removes the key.
+- `GET /api/v1/move/sources/{id}/instances` and
+  `GET /api/v1/move/sources/{id}/instances/{inst}/move-packages` read the old
+  NAS. `POST /api/v1/move/sources/{id}/step-up` passes the old NAS's
+  password (and 2-step code) through; then
+  `POST /api/v1/move/sources/{id}/instances/{inst}/move-packages` makes a
+  package there and `GET /api/v1/move/sources/{id}/jobs/{job}` follows it.
+- `POST /api/v1/move/sources/{id}/fetch` with
+  `{"instance": …, "name": "ncm-move-…", "target_dir": "/volume1/backup"}`
+  (step-up) copies the package in pieces into `target_dir/name` (job
+  `move-fetch`; a stopped copy goes on where it stopped).
+  `GET /api/v1/move/received` lists fetched packages.
+
 A package folder holds `manifest.json` (format, versions, architecture, the
 size and SHA-256 of each part; no names, paths or secrets) and four parts in
 the age format, encrypted with the passphrase (scrypt, work factor 2^18):

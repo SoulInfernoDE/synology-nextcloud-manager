@@ -84,6 +84,9 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | M20 | Package half written | A package that cannot be used | Disk full, dump fails | The folder stays 0700 until it is complete; a failure removes it; the list shows `complete` by the sizes in the manifest | 4 | 3 | 1 | 12 |
 | M3 | Package copied incompletely or changed | Import of a broken or foreign package | Copy stopped, disk error, tampering | The check opens every part, compares size and SHA-256 with the manifest and the manifest with its encrypted copy; age refuses a changed byte | 8 | 2 | 1 | 16 |
 | M22 | Package holds entries that leave the program folder | Root would write outside the webroot on import | Changed package | The check reads the archive by the import's rules and shows refused entries as a problem | 9 | 1 | 1 | 9 |
+| M23 | The new NAS is taken over during a move | Requests to the old NAS as a paired device | Bug or break-in on the new NAS | Seven days at most; every change on the old NAS needs its own password; the old NAS lists and revokes the device; audit log on both sides | 8 | 1 | 3 | 24 |
+| M24 | A machine in between poses as the old NAS | Package or password goes to the wrong place | Changed DNS, a foreign NAS answers | The certificate's SHA-256 from the pairing code is compared, its public key pinned for every request | 9 | 1 | 1 | 9 |
+| M25 | A copy stops halfway | Incomplete package on the new NAS | Network, old NAS switched off | The copy goes on where it stopped (append only at the size there); complete only when every size matches the manifest; the check compares the checksums | 4 | 3 | 1 | 12 |
 | M21 | Dump not consistent | Tables of different moments | Writes during the dump | `--single-transaction`; the final state for the switch is taken in maintenance mode (later version) | 6 | 2 | 3 | 36 |
 
 ## Highest remaining risks

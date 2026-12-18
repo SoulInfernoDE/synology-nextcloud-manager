@@ -17,6 +17,7 @@ thiserror.workspace = true
 sha2.workspace = true
 hex.workspace = true
 similar = "2"
+base64.workspace = true
 regex = "1"
 yaml-rust2 = "0.10"
 

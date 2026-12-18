@@ -296,6 +296,14 @@ export interface MovePackage {
   complete: boolean;
 }
 
+export interface MoveSource {
+  id: string;
+  host: string;
+  user: string;
+  created_at: number;
+  expires_at: number;
+}
+
 export interface MoveCheck {
   key: string;
   state: Severity;

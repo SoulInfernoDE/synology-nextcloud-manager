@@ -37,6 +37,8 @@ pub const OTP: &str = "123456";
 #[derive(Debug, Clone, Default)]
 pub struct Options {
     pub require_otp: bool,
+    /// The agent may pair with another mock over local HTTP (move tests).
+    pub http_sources: bool,
 }
 
 /// The fake system the helper acts on.
@@ -53,6 +55,8 @@ pub struct Nas {
     pub synocommunity: bool,
     /// Move packages written, by folder, with their manifest.
     pub move_packages: BTreeMap<String, Value>,
+    /// Files of package folders (written or fetched), by folder and name.
+    pub package_files: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
 }
 
 impl Nas {
@@ -309,8 +313,15 @@ impl Nas {
             Request::MoveExport { target_dir, kind, .. } => {
                 let name = format!("ncm-move-{}", 1_766_000_000 + self.move_packages.len());
                 let dir = format!("{target_dir}/{name}");
-                let files: Vec<Value> =
-                    ncm_core::movepkg::PARTS.iter().map(|p| json!({ "name": p, "size": 1000, "sha256": "a".repeat(64) })).collect();
+                // Real bytes, one part over 4 MiB, so a copy goes in pieces.
+                let sizes = [1000usize, (5 << 20) + 123, 2000, 300];
+                let mut parts = BTreeMap::new();
+                let mut files = Vec::new();
+                for (i, (p, n)) in ncm_core::movepkg::PARTS.iter().zip(sizes).enumerate() {
+                    let bytes: Vec<u8> = (0..n).map(|k| ((k * 7 + i * 13) % 251) as u8).collect();
+                    files.push(json!({ "name": p, "size": n, "sha256": hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&bytes)) }));
+                    parts.insert((*p).to_string(), bytes);
+                }
                 let manifest = json!({
                     "format": ncm_core::movepkg::FORMAT, "id": "0123456789abcdef", "kind": kind, "created_at": 1_766_000_000u64,
                     "manager_version": "mock", "runtime": "native", "nextcloud_version": "35.0.3", "php_version": "8.4",
@@ -318,16 +329,42 @@ impl Nas {
                     "architecture": "x86_64", "files": files,
                 });
                 self.move_packages.insert(dir.clone(), manifest.clone());
+                parts.insert(ncm_core::movepkg::MANIFEST.to_string(), serde_json::to_vec_pretty(&manifest).unwrap_or_default());
+                self.package_files.insert(dir.clone(), parts);
                 ok(json!({
                     "dir": dir, "name": name, "manifest": manifest, "complete": true,
                     "program": { "files": 25000, "bytes": 900_000_000u64, "links": 121, "skipped": 0 },
                     "inventory": { "folders": 3, "files": 120, "bytes": 5_000_000u64, "samples": 120, "marker": true },
                 }))
             }
-            Request::MovePackageInfo { dir } => match self.move_packages.get(dir) {
-                Some(m) => ok(json!({ "manifest": m, "complete": true, "problem": null })),
-                None => Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() }),
-            },
+            Request::MovePackageInfo { dir } => {
+                let Some(files) = self.package_files.get(dir) else {
+                    return Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() });
+                };
+                let sizes: BTreeMap<&String, usize> = files.iter().map(|(k, v)| (k, v.len())).collect();
+                let manifest: Value =
+                    files.get(ncm_core::movepkg::MANIFEST).and_then(|m| serde_json::from_slice(m).ok()).unwrap_or(Value::Null);
+                let complete = manifest["files"].as_array().is_some_and(|parts| {
+                    parts.iter().all(|f| {
+                        let name = f["name"].as_str().unwrap_or_default();
+                        files.get(name).is_some_and(|b| {
+                            b.len() as u64 == f["size"].as_u64().unwrap_or(0)
+                                && hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b)) == f["sha256"].as_str().unwrap_or_default()
+                        })
+                    })
+                });
+                ok(json!({ "manifest": manifest, "complete": complete, "problem": null, "sizes": sizes }))
+            }
+            Request::MovePackageWrite { dir, file, offset, data } => {
+                use base64::Engine;
+                let bytes = base64::engine::general_purpose::STANDARD.decode(data).unwrap_or_default();
+                let f = self.package_files.entry(dir.clone()).or_default().entry(file.clone()).or_default();
+                if f.len() as u64 != *offset {
+                    return Err(HelperError::Failed { code: "move-offset".into(), log: f.len().to_string() });
+                }
+                f.extend_from_slice(&bytes);
+                ok(json!({ "size": f.len() }))
+            }
             Request::MoveInspect { dir, passphrase } => {
                 if !self.move_packages.contains_key(dir) {
                     return Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() });
@@ -347,15 +384,23 @@ impl Nas {
                     "data_bytes": 77_000_000u64, "data_marker": true, "checks": [],
                 }))
             }
-            Request::MovePackageRead { dir, file, offset, .. } => {
-                if !self.move_packages.contains_key(dir) {
+            Request::MovePackageRead { dir, file, offset, length } => {
+                use base64::Engine;
+                let Some(bytes) = self.package_files.get(dir).and_then(|f| f.get(file)) else {
                     return Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() });
-                }
-                let size = 10u64;
-                ok(json!({ "file": file, "offset": offset, "size": size, "data": "MDEyMzQ1Njc4OQ==", "eof": true }))
+                };
+                let start = usize::try_from(*offset).unwrap_or(usize::MAX).min(bytes.len());
+                let end = start.saturating_add(usize::try_from(*length).unwrap_or(0)).min(bytes.len());
+                ok(json!({
+                    "file": file, "offset": offset, "size": bytes.len(),
+                    "data": base64::engine::general_purpose::STANDARD.encode(&bytes[start..end]), "eof": end >= bytes.len(),
+                }))
             }
             Request::MovePackageDelete { dir } => match self.move_packages.remove(dir) {
-                Some(_) => ok(json!({ "removed": true })),
+                Some(_) => {
+                    self.package_files.remove(dir);
+                    ok(json!({ "removed": true }))
+                }
                 None => Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() }),
             },
             _ => ok(json!({})),
@@ -416,7 +461,9 @@ pub async fn start(options: Options) -> Mock {
     let dir = tempfile::tempdir().expect("temp dir");
     let paths = Paths { var: dir.path().to_path_buf() };
     let nas = Arc::new(Mutex::new(Nas::fresh()));
-    let app = Arc::new(App::new(paths, Box::new(MockHelper(nas.clone())), Box::new(MockPasswords { require_otp: options.require_otp })));
+    let mut app = App::new(paths, Box::new(MockHelper(nas.clone())), Box::new(MockPasswords { require_otp: options.require_otp }));
+    app.allow_http_sources = options.http_sources;
+    let app = Arc::new(app);
     let gateway = Gateway { agent: ncm_agent::server::router(app.clone()), sessions: Arc::new(Mutex::new(BTreeMap::new())), options };
     let router = Router::new()
         .route("/webapi/entry.cgi", post(entry))

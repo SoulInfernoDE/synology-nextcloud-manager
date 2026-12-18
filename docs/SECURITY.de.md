@@ -143,6 +143,20 @@ Datenbank. Was es schützt:
 - Das Lesen von Paketstücken steht im Prüfprotokoll; die Stücke sind die
   verschlüsselten Dateien, so wie sie auf der Platte liegen.
 
+## Änderungen in 0.5.2
+
+Das neue NAS eines Umzugs wird ein gekoppeltes Gerät des alten.
+
+| Punkt | Maßnahme |
+|---|---|
+| Mit wem das neue NAS spricht | Nur mit dem NAS, dessen Zertifikat der Kopplungscode nennt: Sein öffentlicher Schlüssel wird für jede Anfrage gepinnt (`curl --pinnedpubkey`); ein anderer Schlüssel stoppt die Kopplung und jede Anfrage |
+| Wie lange das alte NAS ihm vertraut | Höchstens sieben Tage (`purpose: "move"`), auch bei Benutzung; das neue NAS widerruft sich selbst, wenn das alte NAS vergessen wird |
+| Was es auf dem alten NAS darf | Was ein gekoppeltes Gerät darf: Lesen braucht nichts weiter, jede Änderung (ein Paket erstellen) braucht die eigene Passwortbestätigung des alten NAS, die das neue NAS durchreicht und nicht speichert |
+| Der Geräteschlüssel | Auf dem neuen NAS erzeugt, eine Datei, die nur der Paketbenutzer liest, mit der Quelle entfernt |
+| Was über das Netz geht | Die verschlüsselten Teile und das Manifest; die Passphrase bleibt auf dem NAS, auf dem sie eingegeben wurde |
+| Fortsetzen | Ein angehaltener Auftrag, der ein Umzugspaket kopiert oder erstellt, braucht wieder die Passwortbestätigung (in dieser Version gefunden und behoben) |
+| Helfer-Anfrage `MovePackageWrite` | Hängt ein Stück von höchstens 2 MiB an eine Paketdatei, nur an der Größe, die die Datei hat, ohne Links zu folgen; der Ordner entsteht unter einem vorhandenen Ordner; nur die Dateinamen des Pakets |
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

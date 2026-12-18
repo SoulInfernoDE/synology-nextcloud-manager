@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 /// Major version of the API; part of every path (`/api/v1/...`).
 pub const API_VERSION: u32 = 1;
 /// Minor version: grows when fields or endpoints are added.
-pub const API_MINOR: u32 = 3;
+pub const API_MINOR: u32 = 4;
 
 macro_rules! schema {
     ($($item:item)*) => {
@@ -859,6 +859,38 @@ pub struct MoveInspection {
     pub checks: Vec<MoveCheck>,
 }
 
+/// An old NAS this NAS is paired with for a move
+/// (`GET /api/v1/move/sources`); its key never leaves this NAS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveSource {
+    pub id: String,
+    /// Host name or address of the old NAS.
+    pub host: String,
+    /// The account on the old NAS the pairing belongs to.
+    pub user: String,
+    pub created_at: u64,
+    pub expires_at: u64,
+}
+
+/// Pair with an old NAS (`POST /api/v1/move/sources`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveSourceRequest {
+    /// The pairing code's text (JSON) from the old NAS's window.
+    pub pairing: String,
+}
+
+/// Copy a package from the old NAS to this one
+/// (`POST /api/v1/move/sources/{id}/fetch`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveFetchRequest {
+    /// Installation id on the old NAS.
+    pub instance: String,
+    /// Package name on the old NAS, e.g. `ncm-move-1766000000`.
+    pub name: String,
+    /// Folder on this NAS below which the package gets its folder.
+    pub target_dir: String,
+}
+
 /// A piece of a file of a move package
 /// (`GET /api/v1/instances/{id}/move-packages/{name}/files/{file}?offset=`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -958,6 +990,10 @@ pub struct PairRequest {
     pub name: String,
     /// Public key (P-256, SEC1 uncompressed, base64url).
     pub public_key: String,
+    /// `move` for another NAS that fetches a move package: the pairing
+    /// lasts seven days at most.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

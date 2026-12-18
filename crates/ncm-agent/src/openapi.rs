@@ -87,6 +87,9 @@ fn schemas() -> Map<String, Value> {
     collect::<MoveInspection>(&mut list);
     collect::<MoveCheck>(&mut list);
     collect::<MoveChunk>(&mut list);
+    collect::<MoveSource>(&mut list);
+    collect::<MoveSourceRequest>(&mut list);
+    collect::<MoveFetchRequest>(&mut list);
     let mut map = Map::new();
     for (name, schema) in list {
         map.entry(name).or_insert_with(|| serde_json::to_value(schema).unwrap_or(Value::Null));
@@ -163,6 +166,44 @@ const ROUTES: &[Route] = &[
         false,
     ),
     ("post", "/api/v1/move/passphrase", "A random passphrase for a move package (never stored)", None, "MovePassphrase", false),
+    ("get", "/api/v1/move/received", "Move packages fetched from another NAS", None, "MovePackage[]", false),
+    ("get", "/api/v1/move/sources", "Old NAS this NAS is paired with for a move", None, "MoveSource[]", false),
+    (
+        "post",
+        "/api/v1/move/sources",
+        "Pair with an old NAS by its pairing code (its certificate is pinned, a key of this NAS is made)",
+        Some("MoveSourceRequest"),
+        "MoveSource",
+        true,
+    ),
+    ("delete", "/api/v1/move/sources/{id}", "Forget an old NAS; it is asked to revoke the pairing", None, "object", true),
+    ("get", "/api/v1/move/sources/{id}/instances", "Installations of the old NAS", None, "InstanceSummary[]", false),
+    ("get", "/api/v1/move/sources/{id}/instances/{inst}/move-packages", "Move packages on the old NAS", None, "MovePackage[]", false),
+    (
+        "post",
+        "/api/v1/move/sources/{id}/instances/{inst}/move-packages",
+        "Make a package on the old NAS (its job; needs the old NAS's password confirmation first)",
+        Some("MoveExportRequest"),
+        "Job",
+        false,
+    ),
+    (
+        "post",
+        "/api/v1/move/sources/{id}/step-up",
+        "Confirm the password on the old NAS (passed through, not stored)",
+        Some("StepUpRequest"),
+        "StepUpAnswer",
+        false,
+    ),
+    ("get", "/api/v1/move/sources/{id}/jobs/{job}", "A job on the old NAS", None, "Job", false),
+    (
+        "post",
+        "/api/v1/move/sources/{id}/fetch",
+        "Copy a package from the old NAS to this one (job; resumes where it stopped)",
+        Some("MoveFetchRequest"),
+        "Job",
+        true,
+    ),
     (
         "post",
         "/api/v1/move/inspect",

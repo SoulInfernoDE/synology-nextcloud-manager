@@ -22,6 +22,7 @@ node tools/check-i18n.mjs       # catalogs complete and every key used exists
 | Agent | `crates/ncm-agent/src/**` | Authentication, signatures, replay cache, rate limits, step-up, jobs, state files, OpenAPI document up to date |
 | Diagnostic report | `crates/ncm-agent/src/helper/ops.rs` | The sanitizer of the report script on DSM-like files: shortened names and domains without their ending in descriptions are replaced and the check stays clean |
 | Move package | `crates/ncm-core/src/movepkg.rs`, `crates/ncm-agent/src/helper/movepkg.rs` | Parts open only with the passphrase and are never written over; the program archive leaves out `config.php`, the data folder, `@eaDir` and links that leave the folder, and keeps Nextcloud's relative links; the inventory counts per top folder, finds `.ncdata` or `.ocdata` and samples checksums; the helper refuses targets inside the installation, short passphrases and the final state; the check opens every part, finds a changed byte, a wrong passphrase and archive entries the import refuses, and its summary holds no secret value |
+| Another NAS as source | `crates/ncm-core/src/pairing.rs`, `crates/ncm-agent/src/remote.rs`, `contract.rs::a_new_nas_fetches_a_package_from_the_old_one` | The public key of a real certificate equals what `openssl` gives; addresses other than the gateway over HTTPS are refused; two mock NAS pair (code used once, seven days at most on both sides), the old NAS's password is passed through, a package is made there and copied in pieces byte for byte, appends only at the size there, the source revokes itself; no passphrase or password in jobs, state or audit log |
 | API contract | `crates/ncm-mockdsm/tests/contract.rs` | The real agent against a mock NAS (helper and DSM password check simulated); every answer is validated against `docs/openapi.json` |
 | API fuzzing | `contract.rs::api_fuzzing` | 600 random requests (methods, paths, bodies, headers) against the gateway; no 5xx, every error is an `ApiError` |
 
@@ -158,5 +159,15 @@ PHP 8.4 and Container Manager. Scenarios:
     refused. Checked by the agent on the NAS the package came from, the
     webroot in use is a problem and the address in use a warning, every
     other check fits; the passphrase is in no file of the manager.
+
+22. **Fetching between two NAS:** a second test DSM (a clone of the first)
+    is the new NAS. Driven by a small program that runs the agent's own code
+    as root (only the password confirmations of the HTTP routes left out):
+    the public key of DSM's RSA certificate is pinned and accepted by `curl`,
+    a wrong pin is refused, signed requests pass DSM's nginx and the CGI
+    gateway, 825 MB are copied in 48 seconds in pieces and the copy opens
+    with the passphrase on the new NAS with every file and link. Forgetting
+    the old NAS revokes the device there through the real gateway, without
+    a password.
 
 Test addresses use `example.test`; no real system is involved.

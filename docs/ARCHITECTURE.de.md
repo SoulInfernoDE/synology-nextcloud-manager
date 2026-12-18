@@ -230,6 +230,18 @@ Agent ergänzt die Prüfungen gegen dieses NAS
 (`ncm_core::movepkg::target_checks`). `MovePackageRead` liefert Stücke der
 Paketdateien für eine Kopie auf ein anderes NAS.
 
+**Ein anderes NAS als Quelle** (`remote.rs`). Der statische Agent bringt
+keine TLS-Bibliothek mit (kein C-Code in den Builds), deshalb schickt er
+Anfragen an das alte NAS mit DSMs `curl`: `--proto =https -k
+--pinnedpubkey sha256//…`. `-k` lässt die Prüfung von Zertifizierungsstelle
+und Hostname weg, der gepinnte öffentliche Schlüssel wird trotzdem
+erzwungen; er stammt aus dem Zertifikat, dessen SHA-256 der Kopplungscode
+trägt (`ncm_core::pairing::curl_pin`, ein kleiner DER-Leser). Anfragen
+werden signiert wie bei den Apps. Der Geräteschlüssel liegt in
+`var/move-sources/<id>.key` (0600, Paketbenutzer) und wird mit der Quelle
+entfernt. Geholte Stücke schreibt der Helfer (`MovePackageWrite`), nur
+anhängend an der Größe, die eine Datei hat, in Stücken von 2 MiB.
+
 ## Daten auf dem NAS
 
 | Pfad | Inhalt |

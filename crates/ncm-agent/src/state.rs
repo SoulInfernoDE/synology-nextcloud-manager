@@ -154,6 +154,12 @@ pub struct State {
     /// Move packages the manager wrote.
     #[serde(default)]
     pub move_packages: Vec<StoredMovePackage>,
+    /// Old NAS this NAS is paired with for a move.
+    #[serde(default)]
+    pub move_sources: Vec<crate::remote::StoredSource>,
+    /// Move packages fetched from another NAS.
+    #[serde(default)]
+    pub move_received: Vec<StoredMovePackage>,
 }
 
 /// A move package the manager wrote, by installation.
@@ -211,6 +217,9 @@ pub struct StoredDevice {
     pub device: Device,
     /// Public key, SEC1 bytes base64url.
     pub public_key: String,
+    /// Latest expiry, whatever the use (another NAS paired for a move).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_latest: Option<u64>,
 }
 
 impl DeviceStore {

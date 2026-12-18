@@ -567,15 +567,89 @@ fn read_manifest(dir: BorrowedFd<'_>) -> Result<Manifest, String> {
 /// The manifest of a package and whether every part has its size.
 pub fn info(dir: &str) -> Result<Value, String> {
     let fd = open_package(dir)?;
-    let manifest = read_manifest(fd.as_fd())?;
+    let size = |name: &str| {
+        rustix::fs::statat(&fd, name, AtFlags::SYMLINK_NOFOLLOW)
+            .ok()
+            .filter(|st| rustix::fs::FileType::from_raw_mode(st.st_mode) == rustix::fs::FileType::RegularFile)
+            .map(|st| size_of(&st))
+    };
+    // Sizes of the files there, also while a package is still being fetched.
+    let sizes: BTreeMap<String, u64> = std::iter::once(movepkg::MANIFEST)
+        .chain(movepkg::PARTS.iter().copied())
+        .filter_map(|n| size(n).map(|s| (n.to_string(), s)))
+        .collect();
+    let Ok(manifest) = read_manifest(fd.as_fd()) else {
+        return Ok(json!({ "manifest": null, "complete": false, "problem": "move-manifest-missing", "sizes": sizes }));
+    };
     let problem = movepkg::manifest_problem(&manifest);
-    let complete = problem.is_none()
-        && manifest.files.iter().all(|f| {
-            rustix::fs::statat(&fd, f.name.as_str(), AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|st| {
-                rustix::fs::FileType::from_raw_mode(st.st_mode) == rustix::fs::FileType::RegularFile && size_of(&st) == f.size
-            })
-        });
-    Ok(json!({ "manifest": manifest, "complete": complete, "problem": problem }))
+    let complete = problem.is_none() && manifest.files.iter().all(|f| size(&f.name) == Some(f.size));
+    Ok(json!({ "manifest": manifest, "complete": complete, "problem": problem, "sizes": sizes }))
+}
+
+/// Appends a piece to a file of a package folder that is being fetched
+/// (the folder is made below an existing folder if it is missing). The
+/// file must have exactly `offset` bytes, so nothing is written over.
+pub fn write_chunk(dir: &str, file: &str, offset: u64, data: &str) -> Result<Value, String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "move-data".to_string())?;
+    if bytes.is_empty() || bytes.len() as u64 > movepkg::MAX_WRITE || !movepkg::package_file(file) {
+        return Err("move-data".into());
+    }
+    let path = Path::new(dir);
+    let name = path.file_name().and_then(OsStr::to_str).ok_or("path-refused")?;
+    let parent = std::fs::canonicalize(path.parent().ok_or("path-refused")?).map_err(|e| format!("target-missing: {e}"))?;
+    let real = format!("{}/{name}", parent.to_string_lossy());
+    if !movepkg::valid_package_dir(&real) {
+        return Err("path-refused".into());
+    }
+    let parent_fd = safe_fs::open_dir_nofollow(&parent).map_err(|e| e.to_string())?;
+    let owner = (0, group_administrators());
+    let dir_fd = ensure_package_dir(parent_fd.as_fd(), name, Some(owner))?;
+    let size = append_at(dir_fd.as_fd(), file, offset, &bytes, Some(owner))?;
+    Ok(json!({ "size": size }))
+}
+
+fn ensure_package_dir(parent: BorrowedFd<'_>, name: &str, owner: Option<(u32, u32)>) -> Result<OwnedFd, String> {
+    let created = match rustix::fs::mkdirat(parent, name, Mode::from_raw_mode(0o750)) {
+        Ok(()) => true,
+        Err(rustix::io::Errno::EXIST) => false,
+        Err(e) => return Err(e.to_string()),
+    };
+    let fd = rustix::fs::openat(
+        parent,
+        name,
+        rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|e| format!("path-refused: {e}"))?;
+    if created {
+        safe_fs::set_owner_mode(fd.as_fd(), owner, 0o750).map_err(|e| e.to_string())?;
+    }
+    Ok(fd)
+}
+
+fn append_at(dir: BorrowedFd<'_>, file: &str, offset: u64, bytes: &[u8], owner: Option<(u32, u32)>) -> Result<u64, String> {
+    use rustix::fs::OFlags;
+    let fd =
+        rustix::fs::openat(dir, file, OFlags::WRONLY | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::from_raw_mode(0o640))
+            .map_err(|e| format!("path-refused: {e}"))?;
+    let st = rustix::fs::fstat(&fd).map_err(|e| e.to_string())?;
+    if rustix::fs::FileType::from_raw_mode(st.st_mode) != rustix::fs::FileType::RegularFile || st.st_nlink > 1 {
+        return Err("path-refused".into());
+    }
+    let current = size_of(&st);
+    if current != offset {
+        return Err(format!("move-offset: {current}"));
+    }
+    if current == 0 {
+        safe_fs::set_owner_mode(fd.as_fd(), owner, 0o640).map_err(|e| e.to_string())?;
+    }
+    let mut f = std::fs::File::from(fd);
+    use std::io::{Seek, SeekFrom};
+    f.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
+    f.write_all(bytes).map_err(|e| e.to_string())?;
+    f.sync_data().map_err(|e| e.to_string())?;
+    Ok(offset + bytes.len() as u64)
 }
 
 /// Size and SHA-256 of the bytes read so far, shared with the reader.
@@ -1004,6 +1078,26 @@ mod tests {
         std::fs::write(&path, bytes).unwrap();
         let err = inspect_dir(dir.as_fd(), pass).unwrap_err();
         assert!(err.starts_with("move-part-"), "{err}");
+    }
+
+    #[test]
+    fn fetched_pieces_are_only_appended() {
+        let tmp = tempfile::tempdir().unwrap();
+        let parent = safe_fs::open_dir_nofollow(tmp.path()).unwrap();
+        let dir = ensure_package_dir(parent.as_fd(), "ncm-move-1", None).unwrap();
+        assert_eq!(append_at(dir.as_fd(), movepkg::CONFIG, 0, b"abc", None).unwrap(), 3);
+        assert_eq!(append_at(dir.as_fd(), movepkg::CONFIG, 3, b"def", None).unwrap(), 6);
+        // A repeated or skipped piece is refused and names the size there.
+        assert_eq!(append_at(dir.as_fd(), movepkg::CONFIG, 0, b"xyz", None).unwrap_err(), "move-offset: 6");
+        assert_eq!(append_at(dir.as_fd(), movepkg::CONFIG, 9, b"xyz", None).unwrap_err(), "move-offset: 6");
+        assert_eq!(std::fs::read(tmp.path().join("ncm-move-1").join(movepkg::CONFIG)).unwrap(), b"abcdef");
+        // A link in place of a part is not followed.
+        std::os::unix::fs::symlink("/etc/passwd", tmp.path().join("ncm-move-1").join(movepkg::PROGRAM)).unwrap();
+        assert!(append_at(dir.as_fd(), movepkg::PROGRAM, 0, b"x", None).is_err());
+        // The folder exists now and is taken again.
+        assert!(ensure_package_dir(parent.as_fd(), "ncm-move-1", None).is_ok());
+        std::os::unix::fs::symlink("/etc", tmp.path().join("ncm-move-2")).unwrap();
+        assert!(ensure_package_dir(parent.as_fd(), "ncm-move-2", None).is_err());
     }
 
     #[test]

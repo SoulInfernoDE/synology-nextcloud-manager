@@ -278,6 +278,7 @@ export class DemoTransport implements Transport {
       job.state = 'done';
       if (job.kind === 'move-inspect')
         job.result = demoInspection() as unknown as Record<string, unknown>;
+      if (job.kind === 'move-fetch') job.result = { dir: '/volume1/backup/ncm-move-1766000000' };
       if (job.kind === 'apply')
         this.findings = this.findings.map((f) => ({
           ...f,
@@ -294,6 +295,49 @@ export class DemoTransport implements Transport {
     const [, , , resource, id, action] = path.split('?')[0].split('/');
     if (path === '/api/v1/info') return ok(this.info());
     if (path === '/api/v1/instances' && method === 'GET') return ok(this.summaries());
+    if (path === '/api/v1/move/received') return ok([]);
+    if (path.startsWith('/api/v1/move/sources')) {
+      const source = {
+        id: 'src1',
+        host: 'old-nas.example.com',
+        user: 'admin',
+        created_at: now() - 600,
+        expires_at: now() + 7 * 86400,
+      };
+      const rest = path.split('?')[0].split('/').slice(5);
+      if (rest.length === 0) return ok(method === 'POST' ? source : [source]);
+      if (method === 'DELETE') return ok({ removed: true });
+      if (rest[1] === 'instances' && rest.length === 2)
+        return ok(this.summaries().filter((i) => i.kind === 'native'));
+      if (rest[1] === 'instances' && method === 'POST')
+        return ok({ ...this.startJob('move-export', ['step-move-package']), state: 'done' });
+      if (rest[1] === 'instances')
+        return ok([
+          {
+            name: 'ncm-move-1766000000',
+            dir: '/volume1/backup/ncm-move-1766000000',
+            created_at: now() - 3600,
+            kind: 'trial',
+            size: 8.3e8,
+            nextcloud_version: '35.0.4',
+            exists: true,
+            complete: true,
+          },
+        ]);
+      if (rest[1] === 'step-up') return ok({ until: now() + 300 });
+      if (rest[1] === 'jobs') return ok({ ...this.startJob('move-export', []), state: 'done' });
+      if (rest[1] === 'fetch')
+        return ok(
+          this.startJob('move-fetch', [
+            'step-move-fetch',
+            'step-move-fetch',
+            'step-move-fetch',
+            'step-move-fetch',
+            'step-move-fetch',
+            'step-move-fetch-check',
+          ]),
+        );
+    }
     if (path === '/api/v1/move/inspect')
       return ok(this.startJob('move-inspect', ['step-move-open', 'step-move-compare']));
     if (path === '/api/v1/move/passphrase')

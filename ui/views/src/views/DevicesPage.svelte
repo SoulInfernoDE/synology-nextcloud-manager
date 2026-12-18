@@ -85,6 +85,14 @@
             >
           </div>
         </div>
+        <details>
+          <summary>{t('devices-pair-nas')}</summary>
+          <p class="muted small">{t('devices-pair-nas-text')}</p>
+          <textarea class="code" rows="3" readonly value={offer.qr}></textarea>
+          <button class="btn small" onclick={() => navigator.clipboard.writeText(offer?.qr ?? '')}
+            >{t('action-copy')}</button
+          >
+        </details>
       {:else}
         <div><button class="btn primary" onclick={pair}>{t('devices-pair')}</button></div>
       {/if}

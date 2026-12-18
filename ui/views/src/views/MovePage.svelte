@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Job, MovePackage } from '../api/types';
   import JobProgress from '../components/JobProgress.svelte';
+  import MoveFetch from './MoveFetch.svelte';
   import MoveInspect from './MoveInspect.svelte';
   import { bytes, date, t } from '../i18n.svelte';
   import { useState } from '../state.svelte';
@@ -10,6 +11,8 @@
 
   const s = useState();
   let list = $state<MovePackage[]>([]);
+  let received = $state<MovePackage[]>([]);
+  let inspectDir = $state('');
   let job = $state<Job | null>(null);
   let error = $state<string | null>(null);
   let target = $state('');
@@ -31,9 +34,9 @@
   const running = $derived(!!job && (job.state === 'running' || job.state === 'queued'));
 
   async function load() {
-    if (!s.selected) return;
     try {
-      list = await s.api.movePackages(s.selected);
+      received = await s.api.moveReceived();
+      if (s.selected) list = await s.api.movePackages(s.selected);
     } catch (e) {
       error = s.message(e);
     }
@@ -164,7 +167,36 @@
   {#if job}<section class="card"><JobProgress {job} ondone={() => load()} /></section>{/if}
   {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
 
-  <MoveInspect />
+  <MoveFetch
+    onfetched={(dir) => {
+      inspectDir = dir;
+      load();
+    }}
+  />
+
+  {#if received.length > 0}
+    <section class="card stack">
+      <h2>{t('move-received-title')}</h2>
+      {#each received as p (p.dir)}
+        <div class="row spread">
+          <div>
+            <code>{p.dir}</code>
+            <div class="muted small">
+              {bytes(p.size)} · {t('move-nextcloud', { version: p.nextcloud_version })} ·
+              {#if p.complete}<span class="badge ok">{t('move-complete')}</span>{:else}<span
+                  class="badge critical">{t('move-incomplete')}</span
+                >{/if}
+            </div>
+          </div>
+          <button class="btn small" onclick={() => (inspectDir = p.dir)}
+            >{t('move-received-check')}</button
+          >
+        </div>
+      {/each}
+    </section>
+  {/if}
+
+  <MoveInspect bind:dir={inspectDir} />
 
   <h2>{t('move-list-title')}</h2>
   {#if list.length === 0}<p class="muted">{t('move-empty')}</p>{/if}

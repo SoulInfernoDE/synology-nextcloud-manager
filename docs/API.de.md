@@ -148,6 +148,28 @@ x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
   mitzunehmendes Zertifikat). Eine falsche Passphrase lässt den Auftrag mit
   `move-passphrase` scheitern.
 
+**Vom alten NAS holen.** Das neue NAS koppelt sich wie ein Gerät mit dem
+alten und nutzt dort die Endpunkte oben:
+
+- `POST /api/v1/move/sources` mit `{"pairing": "<JSON des Kopplungscodes>"}`
+  (Step-up): Der Agent liest das Zertifikat des alten NAS, vergleicht seinen
+  SHA-256 mit dem `pin` des Codes, erzeugt einen eigenen P-256-Schlüssel und
+  koppelt mit `purpose: "move"` (auf dem alten NAS höchstens sieben Tage).
+  `GET` listet die Quellen, `DELETE /api/v1/move/sources/{id}` (Step-up)
+  bittet das alte NAS, das Gerät zu widerrufen (ein Gerät darf sich selbst
+  immer widerrufen), und entfernt den Schlüssel.
+- `GET /api/v1/move/sources/{id}/instances` und
+  `GET /api/v1/move/sources/{id}/instances/{inst}/move-packages` lesen das
+  alte NAS. `POST /api/v1/move/sources/{id}/step-up` reicht das Passwort
+  (und den Bestätigungscode) des alten NAS durch; danach erstellt
+  `POST /api/v1/move/sources/{id}/instances/{inst}/move-packages` dort ein
+  Paket, und `GET /api/v1/move/sources/{id}/jobs/{job}` verfolgt es.
+- `POST /api/v1/move/sources/{id}/fetch` mit
+  `{"instance": …, "name": "ncm-move-…", "target_dir": "/volume1/backup"}`
+  (Step-up) kopiert das Paket stückweise nach `target_dir/name` (Auftrag
+  `move-fetch`; eine angehaltene Kopie geht dort weiter, wo sie stand).
+  `GET /api/v1/move/received` listet geholte Pakete.
+
 Ein Paketordner enthält `manifest.json` (Format, Versionen, Architektur,
 Größe und SHA-256 jedes Teils; keine Namen, Pfade oder Geheimnisse) und vier
 Teile im age-Format, verschlüsselt mit der Passphrase (scrypt,

@@ -66,6 +66,9 @@ pub struct App {
     pub passwords: Box<dyn PasswordCheck>,
     /// Address of the API for pairing codes, e.g. `https://nas.example.com:5001/webman/3rdparty/NCManager/api.cgi`.
     pub public_url: Mutex<String>,
+    /// Tests only: an old NAS of a move may be a local HTTP mock without a
+    /// pinned certificate. Always off in the package.
+    pub allow_http_sources: bool,
 }
 
 impl App {
@@ -87,6 +90,7 @@ impl App {
             helper,
             passwords,
             public_url: Mutex::new(String::new()),
+            allow_http_sources: false,
             paths,
         }
     }

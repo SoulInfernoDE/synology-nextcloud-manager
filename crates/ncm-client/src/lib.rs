@@ -229,7 +229,7 @@ impl Client {
             + &api.port().map(|port| format!(":{port}")).unwrap_or_default();
         let pin = (!p.pin.is_empty()).then(|| p.pin.clone());
         let mut client = Self::new(&base, pin, Auth::None)?;
-        let request = PairRequest { code: p.code.clone(), name: name.into(), public_key: signer.public_key() };
+        let request = PairRequest { code: p.code.clone(), name: name.into(), public_key: signer.public_key(), purpose: None };
         let answer = client
             .call("POST", ncm_api::paths::PAIR, Some(serde_json::to_value(&request).map_err(|e| Error::Protocol(e.to_string()))?))
             .await?;

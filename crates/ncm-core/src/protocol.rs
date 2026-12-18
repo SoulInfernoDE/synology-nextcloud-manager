@@ -333,6 +333,16 @@ pub enum Request {
         dir: String,
         passphrase: String,
     },
+    /// Append a piece to a file of a move package fetched from another NAS;
+    /// `offset` must be the file's current size. The folder is made if it
+    /// is missing.
+    MovePackageWrite {
+        dir: String,
+        file: String,
+        offset: u64,
+        /// The bytes, base64.
+        data: String,
+    },
     /// A piece of a file of a move package (encrypted parts or manifest).
     MovePackageRead {
         dir: String,
@@ -543,6 +553,16 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             }
             if !crate::movepkg::valid_passphrase(passphrase) {
                 return Err(Refused::Content("passphrase".into()));
+            }
+            Ok(())
+        }
+        Request::MovePackageWrite { dir, file, data, .. } => {
+            if !crate::movepkg::valid_package_dir(dir) || !crate::movepkg::package_file(file) {
+                return Err(Refused::Path(format!("{dir}/{file}")));
+            }
+            // Base64 of at most one write piece.
+            if data.is_empty() || data.len() as u64 > crate::movepkg::MAX_WRITE.div_ceil(3) * 4 {
+                return Err(Refused::Content("data".into()));
             }
             Ok(())
         }
@@ -836,6 +856,11 @@ mod tests {
         for (file, length) in [("program.tar.age", 0), ("program.tar.age", (4 << 20) + 1), ("../etc/shadow", 10), ("other.age", 10)] {
             assert!(precheck(&read(file, length)).is_err(), "{file} {length}");
         }
+        let write = |file: &str, data: String| Request::MovePackageWrite { dir: dir.clone(), file: file.into(), offset: 0, data };
+        assert!(precheck(&write("config.age", "QUJD".into())).is_ok());
+        assert!(precheck(&write("config.age", String::new())).is_err());
+        assert!(precheck(&write("config.php", "QUJD".into())).is_err());
+        assert!(precheck(&write("config.age", "A".repeat(3 << 20))).is_err());
     }
 
     #[test]

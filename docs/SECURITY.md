@@ -142,6 +142,20 @@ database. What protects it:
 - Reading pieces of a package is in the audit log; the pieces are the
   encrypted files as they lie on the disk.
 
+## Changes in 0.5.2
+
+The new NAS of a move becomes a paired device of the old one.
+
+| Point | Measure |
+|---|---|
+| Who the new NAS talks to | Only the NAS whose certificate the pairing code names: its public key is pinned for every request (`curl --pinnedpubkey`); a different key stops the pairing and every request |
+| How long the old NAS trusts it | At most seven days (`purpose: "move"`), also while it is used; the new NAS revokes itself when the old NAS is forgotten |
+| What it may do on the old NAS | What a paired device may: reading needs nothing more, every change (making a package) needs the old NAS's own password confirmation, which the new NAS passes through and does not store |
+| The device key | Made on the new NAS, a file only the package user reads, removed with the source |
+| What crosses the network | The encrypted parts and the manifest; the passphrase stays on the NAS where it was typed in |
+| Resuming | A stopped job that copies or makes a move package needs the password confirmation again (found and fixed in this version) |
+| Helper request `MovePackageWrite` | Appends a piece of at most 2 MiB to a package file, only at the size the file has, without following links; the folder is made below an existing folder; only the package's file names |
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

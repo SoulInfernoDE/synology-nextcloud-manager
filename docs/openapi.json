@@ -1407,6 +1407,29 @@
         ],
         "type": "object"
       },
+      "MoveFetchRequest": {
+        "description": "Copy a package from the old NAS to this one\n(`POST /api/v1/move/sources/{id}/fetch`).",
+        "properties": {
+          "instance": {
+            "description": "Installation id on the old NAS.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Package name on the old NAS, e.g. `ncm-move-1766000000`.",
+            "type": "string"
+          },
+          "target_dir": {
+            "description": "Folder on this NAS below which the package gets its folder.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance",
+          "name",
+          "target_dir"
+        ],
+        "type": "object"
+      },
       "MoveInspectRequest": {
         "description": "Check a move package on this NAS (`POST /api/v1/move/inspect`).",
         "properties": {
@@ -1681,6 +1704,53 @@
         },
         "required": [
           "passphrase"
+        ],
+        "type": "object"
+      },
+      "MoveSource": {
+        "description": "An old NAS this NAS is paired with for a move\n(`GET /api/v1/move/sources`); its key never leaves this NAS.",
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "host": {
+            "description": "Host name or address of the old NAS.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "user": {
+            "description": "The account on the old NAS the pairing belongs to.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "host",
+          "user",
+          "created_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "MoveSourceRequest": {
+        "description": "Pair with an old NAS (`POST /api/v1/move/sources`).",
+        "properties": {
+          "pairing": {
+            "description": "The pairing code's text (JSON) from the old NAS's window.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pairing"
         ],
         "type": "object"
       },
@@ -2142,6 +2212,13 @@
           "public_key": {
             "description": "Public key (P-256, SEC1 uncompressed, base64url).",
             "type": "string"
+          },
+          "purpose": {
+            "description": "`move` for another NAS that fetches a move package: the pairing\nlasts seven days at most.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3756,7 +3833,7 @@
       "name": "GPL-3.0-or-later"
     },
     "title": "Manager for Nextcloud API",
-    "version": "1.3"
+    "version": "1.4"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5201,6 +5278,421 @@
           }
         },
         "summary": "A random passphrase for a move package (never stored)"
+      }
+    },
+    "/api/v1/move/received": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MovePackage"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move packages fetched from another NAS"
+      }
+    },
+    "/api/v1/move/sources": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MoveSource"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Old NAS this NAS is paired with for a move"
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveSource"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Pair with an old NAS by its pairing code (its certificate is pinned, a key of this NAS is made)",
+        "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/move/sources/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Forget an old NAS; it is asked to revoke the pairing",
+        "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/move/sources/{id}/fetch": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveFetchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Copy a package from the old NAS to this one (job; resumes where it stopped)",
+        "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/move/sources/{id}/instances": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InstanceSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Installations of the old NAS"
+      }
+    },
+    "/api/v1/move/sources/{id}/instances/{inst}/move-packages": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "inst",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MovePackage"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move packages on the old NAS"
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "inst",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Make a package on the old NAS (its job; needs the old NAS's password confirmation first)"
+      }
+    },
+    "/api/v1/move/sources/{id}/jobs/{job}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A job on the old NAS"
+      }
+    },
+    "/api/v1/move/sources/{id}/step-up": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepUpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Confirm the password on the old NAS (passed through, not stored)"
       }
     },
     "/api/v1/package-sources/synocommunity": {

@@ -37,6 +37,9 @@ pub mod gateway {
     pub const URL: &str = "x-ncm-gw-url";
 }
 
+/// Longest pairing of another NAS for a move (seven days).
+pub const MOVE_DEVICE_SECONDS: u64 = 7 * 86400;
+
 /// Largest request body.
 pub const MAX_BODY: usize = 1 << 20;
 
@@ -92,6 +95,14 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/instances/{id}/move-packages/{name}/files/{file}", get(move_package_file))
         .route("/api/v1/move/passphrase", post(move_passphrase))
         .route("/api/v1/move/inspect", post(move_inspect))
+        .route("/api/v1/move/received", get(move_received))
+        .route("/api/v1/move/sources", get(move_sources).post(move_source_add))
+        .route("/api/v1/move/sources/{id}", axum::routing::delete(move_source_remove))
+        .route("/api/v1/move/sources/{id}/instances", get(move_source_instances))
+        .route("/api/v1/move/sources/{id}/instances/{inst}/move-packages", get(move_source_packages).post(move_source_export))
+        .route("/api/v1/move/sources/{id}/step-up", post(move_source_step_up))
+        .route("/api/v1/move/sources/{id}/jobs/{job}", get(move_source_job))
+        .route("/api/v1/move/sources/{id}/fetch", post(move_source_fetch))
         .route("/api/v1/install", post(install))
         .route("/api/v1/jobs", get(job_list))
         .route("/api/v1/jobs/{id}", get(job))
@@ -233,7 +244,7 @@ fn touch_device(app: &App, d: &StoredDevice, now: u64) {
     let mut store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(x) = store.devices.iter_mut().find(|x| x.device.id == d.device.id) {
         x.device.last_used = Some(now);
-        x.device.expires_at = now + lifetime;
+        x.device.expires_at = x.expires_latest.map_or(now + lifetime, |latest| latest.min(now + lifetime));
     }
     let _ = store.save(&app.paths.devices());
 }
@@ -729,6 +740,159 @@ async fn move_inspect(
     start(&app, &caller, Spec::MoveInspect { dir: dir.clone(), passphrase: req.passphrase }, "move-inspect", &dir)
 }
 
+// ------------------------------------------------------- move sources
+
+fn remote_failure(e: ApiError) -> Failure {
+    let status = match e.code.as_str() {
+        "not-found" => StatusCode::NOT_FOUND,
+        "invalid" => StatusCode::BAD_REQUEST,
+        c if c.starts_with("move-source-step-up") => StatusCode::FORBIDDEN,
+        _ => StatusCode::BAD_GATEWAY,
+    };
+    Failure(status, e)
+}
+
+/// A request to a paired old NAS on a worker thread.
+async fn remote_call(app: &Arc<App>, id: &str, method: &'static str, path: String, body: Option<Value>) -> Result<Value, Failure> {
+    if !ncm_core::pairing::valid_remote_id(id) {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let app = Arc::clone(app);
+    let id = id.to_string();
+    tokio::task::spawn_blocking(move || crate::remote::Remote::open(&app, &id)?.json(method, &path, body.as_ref(), 120))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
+        .map_err(remote_failure)
+}
+
+async fn move_sources(State(app): State<Arc<App>>) -> R<Vec<ncm_api::MoveSource>> {
+    Ok(Json(app.store.read(|s| s.move_sources.iter().map(crate::remote::StoredSource::summary).collect())))
+}
+
+/// Pairs this NAS with an old NAS (its pairing code); needs step-up.
+async fn move_source_add(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Json(req): Json<ncm_api::MoveSourceRequest>,
+) -> R<ncm_api::MoveSource> {
+    require_step_up(&app, &caller)?;
+    if req.pairing.len() > 4096 {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let name: String = format!("Move to {}", std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim())
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " -_.()".contains(*c))
+        .take(64)
+        .collect();
+    let app2 = Arc::clone(&app);
+    let source = tokio::task::spawn_blocking(move || crate::remote::pair(&app2, &req.pairing, &name))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
+        .map_err(|e| {
+            let status = if e.code == "move-source-code" { StatusCode::BAD_REQUEST } else { StatusCode::BAD_GATEWAY };
+            Failure(status, e)
+        })?;
+    app.store.write(|s| s.move_sources.push(source.clone()));
+    record(&app, &caller, "move-source-add", &source.host, "ok");
+    Ok(Json(source.summary()))
+}
+
+async fn move_source_remove(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<Value> {
+    require_step_up(&app, &caller)?;
+    let host = app
+        .store
+        .read(|s| s.move_sources.iter().find(|x| x.id == id).map(|x| x.host.clone()))
+        .ok_or_else(|| fail(StatusCode::NOT_FOUND, "not-found"))?;
+    let app2 = Arc::clone(&app);
+    let id2 = id.clone();
+    let revoked = tokio::task::spawn_blocking(move || crate::remote::remove(&app2, &id2))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
+        .map_err(remote_failure)?;
+    record(&app, &caller, "move-source-remove", &host, if revoked { "ok" } else { "not revoked on the old NAS" });
+    Ok(Json(json!({ "removed": true, "revoked": revoked })))
+}
+
+async fn move_source_instances(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<Value> {
+    remote_call(&app, &id, "GET", "/api/v1/instances".into(), None).await.map(Json)
+}
+
+async fn move_source_packages(State(app): State<Arc<App>>, Path((id, inst)): Path<(String, String)>) -> R<Value> {
+    if !ncm_core::pairing::valid_remote_id(&inst) {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    remote_call(&app, &id, "GET", format!("/api/v1/instances/{inst}/move-packages"), None).await.map(Json)
+}
+
+/// The old NAS's password check: passed through, never stored.
+async fn move_source_step_up(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(req): Json<StepUpRequest>,
+) -> R<Value> {
+    if req.password.is_empty() || req.password.len() > 512 {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let body = serde_json::to_value(&req).map_err(|_| fail(StatusCode::BAD_REQUEST, "invalid"))?;
+    let answer = remote_call(&app, &id, "POST", "/api/v1/auth/step-up".into(), Some(body)).await;
+    record(&app, &caller, "move-source-step-up", &id, if answer.is_ok() { "ok" } else { "failed" });
+    answer.map(Json)
+}
+
+/// Makes a package on the old NAS (its job); the old NAS asks for its own
+/// password confirmation.
+async fn move_source_export(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path((id, inst)): Path<(String, String)>,
+    Json(req): Json<ncm_api::MoveExportRequest>,
+) -> R<Value> {
+    if !ncm_core::pairing::valid_remote_id(&inst) || !ncm_core::movepkg::valid_passphrase(&req.passphrase) {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let body = serde_json::to_value(&req).map_err(|_| fail(StatusCode::BAD_REQUEST, "invalid"))?;
+    let answer = remote_call(&app, &id, "POST", format!("/api/v1/instances/{inst}/move-packages"), Some(body)).await;
+    record(&app, &caller, "move-source-export", &format!("{id} {inst}"), if answer.is_ok() { "ok" } else { "failed" });
+    answer.map(Json)
+}
+
+async fn move_source_job(State(app): State<Arc<App>>, Path((id, job)): Path<(String, String)>) -> R<Value> {
+    if !ncm_core::pairing::valid_remote_id(&job) {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    remote_call(&app, &id, "GET", format!("/api/v1/jobs/{job}"), None).await.map(Json)
+}
+
+/// Copies a package from the old NAS to a folder here (job); needs step-up.
+async fn move_source_fetch(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(req): Json<ncm_api::MoveFetchRequest>,
+) -> R<ncm_api::Job> {
+    require_step_up(&app, &caller)?;
+    if !app.store.read(|s| s.move_sources.iter().any(|x| x.id == id)) {
+        return Err(fail(StatusCode::NOT_FOUND, "not-found"));
+    }
+    let target = req.target_dir.trim_end_matches('/').to_string();
+    let ok = ncm_core::pairing::valid_remote_id(&req.instance)
+        && ncm_core::movepkg::valid_dir_name(&req.name)
+        && ncm_core::movepkg::valid_package_dir(&format!("{target}/{}", req.name));
+    if !ok {
+        return Err(fail(StatusCode::BAD_REQUEST, "move-target-invalid"));
+    }
+    let spec = Spec::MoveFetch { source: id.clone(), instance: req.instance, name: req.name.clone(), target_dir: target.clone() };
+    start(&app, &caller, spec, "move-fetch", &format!("{target}/{}", req.name))
+}
+
+async fn move_received(State(app): State<Arc<App>>) -> R<Vec<ncm_api::MovePackage>> {
+    let list = tokio::task::spawn_blocking(move || crate::engine::received_packages(&app))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    Ok(Json(list))
+}
+
 /// A random passphrase for a move package: shown once, never stored.
 async fn move_passphrase() -> R<ncm_api::MovePassphrase> {
     use rand_core::RngCore;
@@ -784,7 +948,17 @@ async fn job_resume(State(app): State<Arc<App>>, Extension(caller): Extension<Ca
         return Err(fail(StatusCode::CONFLICT, "busy"));
     }
     let spec = jobs::load_spec(&app.paths, &id).ok_or_else(|| fail(StatusCode::NOT_FOUND, "job-missing"))?;
-    if matches!(spec, Spec::Apply { .. } | Spec::Update { .. } | Spec::Install { .. } | Spec::Restore { .. }) {
+    // Every job that changes the NAS needs the password again to go on.
+    let changes = matches!(
+        spec,
+        Spec::Apply { .. }
+            | Spec::Update { .. }
+            | Spec::Install { .. }
+            | Spec::Restore { .. }
+            | Spec::MoveExport { .. }
+            | Spec::MoveFetch { .. }
+    );
+    if changes {
         require_step_up(&app, &caller)?;
         if busy(&app) {
             return Err(fail(StatusCode::CONFLICT, "busy"));
@@ -852,7 +1026,12 @@ async fn pair(State(app): State<Arc<App>>, headers: HeaderMap, Json(req): Json<P
         app.attempts.fail(&key, now);
         return Err(fail(StatusCode::UNAUTHORIZED, "pairing-code"));
     };
-    let lifetime = u64::from(app.store.read(|s| s.settings.device_lifetime_days)) * 86400;
+    let mut lifetime = u64::from(app.store.read(|s| s.settings.device_lifetime_days)) * 86400;
+    // Another NAS that fetches a move package needs days, not months.
+    let for_move = req.purpose.as_deref() == Some("move");
+    if for_move {
+        lifetime = lifetime.min(MOVE_DEVICE_SECONDS);
+    }
     let device = Device {
         id: crate::auth::random_token(12),
         name: name.trim().into(),
@@ -863,7 +1042,11 @@ async fn pair(State(app): State<Arc<App>>, headers: HeaderMap, Json(req): Json<P
     };
     {
         let mut store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        store.devices.push(StoredDevice { device: device.clone(), public_key: req.public_key.clone() });
+        store.devices.push(StoredDevice {
+            device: device.clone(),
+            public_key: req.public_key.clone(),
+            expires_latest: for_move.then_some(device.expires_at),
+        });
         let _ = store.save(&app.paths.devices());
     }
     let caller = Caller {
@@ -879,7 +1062,11 @@ async fn pair(State(app): State<Arc<App>>, headers: HeaderMap, Json(req): Json<P
 }
 
 async fn revoke(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<Value> {
-    require_step_up(&app, &caller)?;
+    // A device may always give up its own pairing (a move's new NAS at the end).
+    let itself = caller.mode == AuthMode::Device && caller.key == format!("device:{id}");
+    if !itself {
+        require_step_up(&app, &caller)?;
+    }
     let removed = {
         let mut store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let before = store.devices.len();

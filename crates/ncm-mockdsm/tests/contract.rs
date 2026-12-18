@@ -43,7 +43,7 @@ async fn wait_job(client: &Client, id: &str) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn sign_in_rules() {
-    let mock = start(Options { require_otp: true }).await;
+    let mock = start(Options { require_otp: true, ..Options::default() }).await;
     let base = mock.base();
     assert!(matches!(Client::sign_in(&base, None, ADMIN, "wrong", None).await, Err(Error::SignIn(400))));
     assert!(matches!(Client::sign_in(&base, None, ADMIN, ADMIN_PASSWORD, None).await, Err(Error::CodeNeeded)));
@@ -471,17 +471,16 @@ async fn a_move_package_is_made_listed_and_removed() {
     let list = c.call("GET", &path, None).await.unwrap().body;
     conforms_list("MovePackage", &list);
     assert_eq!(list.as_array().unwrap().len(), 1);
-    assert_eq!(
-        (list[0]["complete"].as_bool(), list[0]["kind"].as_str(), list[0]["size"].as_u64()),
-        (Some(true), Some("trial"), Some(4000))
-    );
+    assert_eq!((list[0]["complete"].as_bool(), list[0]["kind"].as_str()), (Some(true), Some("trial")));
+    assert!(list[0]["size"].as_u64().unwrap() > 5 << 20);
 
     // Pieces of the package files for another NAS; nothing else is read.
     let name = list[0]["name"].as_str().unwrap().to_string();
     let chunk = c.call("GET", &format!("{path}/{name}/files/manifest.json?offset=0"), None).await.unwrap();
     assert_eq!(chunk.status, 200, "{chunk:?}");
     conforms("MoveChunk", &chunk.body);
-    assert_eq!((chunk.body["size"].as_u64(), chunk.body["eof"].as_bool()), (Some(10), Some(true)));
+    assert_eq!(chunk.body["eof"].as_bool(), Some(true));
+    assert!(chunk.body["size"].as_u64().unwrap() > 100);
     for bad in ["config.php", "..", "other.age"] {
         let refused = c.call("GET", &format!("{path}/{name}/files/{bad}"), None).await.unwrap();
         assert_ne!(refused.status, 200, "{bad}");
@@ -530,6 +529,140 @@ async fn a_move_package_is_made_listed_and_removed() {
     assert!(c.call("GET", &path, None).await.unwrap().body.as_array().unwrap().is_empty());
     assert_eq!(c.call("DELETE", &format!("{path}/{name}"), None).await.unwrap().status, 404);
     assert!(mock.nas.lock().unwrap().move_packages.is_empty());
+}
+
+/// The new NAS pairs with the old one like a device, makes a package there
+/// with the old NAS's own password confirmation, and copies it in pieces.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_nas_fetches_a_package_from_the_old_one() {
+    let old = start(Options::default()).await;
+    let new = start(Options { http_sources: true, ..Options::default() }).await;
+    old.app.store.write(|s| s.settings.remote_access = true);
+    new.app.store.write(|s| s.settings.remote_access = true);
+    let o = admin(&old.base()).await;
+    let n = admin(&new.base()).await;
+    let job = o.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&o, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let inst = o.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+
+    // The old NAS makes a pairing code (its own window, its own password).
+    assert_eq!(o.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let offer = o.call("POST", "/api/v1/devices/pairing", None).await.unwrap();
+    assert_eq!(offer.status, 200, "{offer:?}");
+    let code = offer.body["code"].as_str().unwrap();
+    let pairing = json!({ "v": 1, "url": format!("{}{}", old.base(), ncm_core::pairing::GATEWAY), "pin": "", "code": code }).to_string();
+
+    // The new NAS pairs; that needs its own password confirmation.
+    let refused = n.call("POST", "/api/v1/move/sources", Some(json!({ "pairing": pairing }))).await.unwrap();
+    assert_eq!(refused.status, 403);
+    assert_eq!(n.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let bad = n.call("POST", "/api/v1/move/sources", Some(json!({ "pairing": "{\"v\":1}" }))).await.unwrap();
+    assert_eq!((bad.status, bad.body["code"].as_str()), (400, Some("move-source-code")));
+    let source = n.call("POST", "/api/v1/move/sources", Some(json!({ "pairing": pairing }))).await.unwrap();
+    assert_eq!(source.status, 200, "{source:?}");
+    conforms("MoveSource", &source.body);
+    let sid = source.body["id"].as_str().unwrap().to_string();
+    // The pairing of a move lasts seven days at most, on both sides.
+    let now = ncm_core::now();
+    assert!(source.body["expires_at"].as_u64().unwrap() <= now + 7 * 86400 + 60);
+    let devices = o.call("GET", "/api/v1/devices", None).await.unwrap().body;
+    assert_eq!(devices.as_array().unwrap().len(), 1);
+    assert!(devices[0]["expires_at"].as_u64().unwrap() <= now + 7 * 86400 + 60);
+    // The code is used up.
+    let again = n.call("POST", "/api/v1/move/sources", Some(json!({ "pairing": pairing }))).await.unwrap();
+    assert_ne!(again.status, 200);
+    let list = n.call("GET", "/api/v1/move/sources", None).await.unwrap().body;
+    conforms_list("MoveSource", &list);
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // What the old NAS has, read through the pairing.
+    let instances = n.call("GET", &format!("/api/v1/move/sources/{sid}/instances"), None).await.unwrap();
+    assert_eq!(instances.status, 200, "{instances:?}");
+    assert_eq!(instances.body[0]["id"].as_str(), Some(inst.as_str()));
+    let path = format!("/api/v1/move/sources/{sid}/instances/{inst}/move-packages");
+    assert!(n.call("GET", &path, None).await.unwrap().body.as_array().unwrap().is_empty());
+
+    // A package on the old NAS needs the old NAS's password, passed through.
+    let pass = ncm_core::movepkg::passphrase_from(&[7; 30]);
+    let export = json!({ "target_dir": "/volume1/backup", "passphrase": pass });
+    let refused = n.call("POST", &path, Some(export.clone())).await.unwrap();
+    assert_eq!((refused.status, refused.body["code"].as_str()), (403, Some("move-source-step-up-required")), "{refused:?}");
+    let wrong = n.call("POST", &format!("/api/v1/move/sources/{sid}/step-up"), Some(json!({ "password": "wrong" }))).await.unwrap();
+    assert_ne!(wrong.status, 200);
+    let up = n.call("POST", &format!("/api/v1/move/sources/{sid}/step-up"), Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+    assert_eq!(up.status, 200, "{up:?}");
+    let remote_job = n.call("POST", &path, Some(export)).await.unwrap();
+    assert_eq!(remote_job.status, 200, "{remote_job:?}");
+    let rid = remote_job.body["id"].as_str().unwrap().to_string();
+    let mut state = String::new();
+    for _ in 0..100 {
+        let j = n.call("GET", &format!("/api/v1/move/sources/{sid}/jobs/{rid}"), None).await.unwrap().body;
+        state = j["state"].as_str().unwrap_or_default().to_string();
+        if state == "done" || state == "failed" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(state, "done");
+    let packages = n.call("GET", &path, None).await.unwrap().body;
+    let name = packages[0]["name"].as_str().unwrap().to_string();
+
+    // Copy it to this NAS: pieces of up to 4 MiB, written in pieces of 2 MiB.
+    let fetch = json!({ "instance": inst, "name": name, "target_dir": "/volume2/move" });
+    let bad = n
+        .call(
+            "POST",
+            &format!("/api/v1/move/sources/{sid}/fetch"),
+            Some(json!({ "instance": inst, "name": "../x", "target_dir": "/volume2/move" })),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad.status, 400);
+    let job = n.call("POST", &format!("/api/v1/move/sources/{sid}/fetch"), Some(fetch)).await.unwrap();
+    assert_eq!(job.status, 200, "{job:?}");
+    let done = wait_job(&n, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let dir = format!("/volume2/move/{name}");
+    assert_eq!(done["result"]["dir"].as_str(), Some(dir.as_str()));
+    let source_files = old.nas.lock().unwrap().package_files.values().next().cloned().unwrap();
+    let copied = new.nas.lock().unwrap().package_files.get(&dir).cloned().unwrap();
+    assert_eq!(copied, source_files, "the copy is the same, byte for byte");
+    let writes =
+        new.nas.lock().unwrap().requests.iter().filter(|r| matches!(r, ncm_core::protocol::Request::MovePackageWrite { .. })).count();
+    assert!(writes >= 7, "the big part went in pieces: {writes}");
+    for r in new.nas.lock().unwrap().requests.iter() {
+        ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
+    }
+    let received = n.call("GET", "/api/v1/move/received", None).await.unwrap().body;
+    conforms_list("MovePackage", &received);
+    assert_eq!((received[0]["dir"].as_str(), received[0]["complete"].as_bool()), (Some(dir.as_str()), Some(true)));
+    // The passphrase stays out of this NAS's jobs and state.
+    for entry in std::fs::read_dir(new.app.paths.jobs()).unwrap() {
+        assert!(!std::fs::read_to_string(entry.unwrap().path()).unwrap().contains(&pass));
+    }
+    assert!(!std::fs::read_to_string(new.app.paths.state()).unwrap().contains(&pass));
+
+    // Forgetting the old NAS revokes the pairing there, without its password:
+    // a second pairing that never confirmed a password goes at once.
+    let offer = o.call("POST", "/api/v1/devices/pairing", None).await.unwrap();
+    let second = json!({ "v": 1, "url": format!("{}{}", old.base(), ncm_core::pairing::GATEWAY), "pin": "", "code": offer.body["code"] })
+        .to_string();
+    let added = n.call("POST", "/api/v1/move/sources", Some(json!({ "pairing": second }))).await.unwrap();
+    assert_eq!(added.status, 200, "{added:?}");
+    assert_eq!(o.call("GET", "/api/v1/devices", None).await.unwrap().body.as_array().unwrap().len(), 2);
+    let gone = n.call("DELETE", &format!("/api/v1/move/sources/{}", added.body["id"].as_str().unwrap()), None).await.unwrap();
+    assert_eq!((gone.status, gone.body["revoked"].as_bool()), (200, Some(true)), "{gone:?}");
+    assert_eq!(o.call("GET", "/api/v1/devices", None).await.unwrap().body.as_array().unwrap().len(), 1);
+    let gone = n.call("DELETE", &format!("/api/v1/move/sources/{sid}"), None).await.unwrap();
+    assert_eq!((gone.status, gone.body["revoked"].as_bool()), (200, Some(true)), "{gone:?}");
+    assert!(n.call("GET", "/api/v1/move/sources", None).await.unwrap().body.as_array().unwrap().is_empty());
+    assert!(o.call("GET", "/api/v1/devices", None).await.unwrap().body.as_array().unwrap().is_empty());
+    assert!(!new.app.paths.var.join("move-sources").join(format!("{sid}.key")).exists());
+    let audit = n.call("GET", "/api/v1/audit", None).await.unwrap().body.to_string();
+    for action in ["move-source-add", "move-source-step-up", "move-source-export", "move-fetch", "move-source-remove"] {
+        assert!(audit.contains(action), "{action}");
+    }
+    assert!(!audit.contains(ADMIN_PASSWORD));
 }
 
 /// A PHP profile shared with another website: a PHP change says so, and
@@ -696,8 +829,9 @@ async fn devices_sign_their_requests() {
     // Devices cannot make pairing codes or switch remote access on.
     let refused = device.call("POST", "/api/v1/devices/pairing", None).await.unwrap();
     assert_eq!(refused.status, 403);
-    // Revoking and changing settings need the password again.
-    let refused = device.call("DELETE", &format!("/api/v1/devices/{}", answer.device_id), None).await.unwrap();
+    // Revoking another device and changing settings need the password again;
+    // giving up its own pairing does not (tested at the end).
+    let refused = device.call("DELETE", "/api/v1/devices/another-device", None).await.unwrap();
     assert_eq!((refused.status, refused.body["code"].as_str()), (403, Some("step-up-required")));
     let settings = device.call("GET", "/api/v1/settings", None).await.unwrap().body;
     let mut changed = settings.clone();
@@ -709,7 +843,9 @@ async fn devices_sign_their_requests() {
     // Revoked devices are out.
     let devices = c.call("GET", "/api/v1/devices", None).await.unwrap().body;
     conforms_list("Device", &devices);
-    c.call("DELETE", &format!("/api/v1/devices/{}", answer.device_id), None).await.unwrap();
+    // A device gives up its own pairing without the password.
+    let own = device.call("DELETE", &format!("/api/v1/devices/{}", answer.device_id), None).await.unwrap();
+    assert_eq!((own.status, own.body["removed"].as_bool()), (200, Some(true)), "{own:?}");
     let after = device.call("GET", "/api/v1/info", None).await.unwrap();
     assert_eq!((after.status, after.body["code"].as_str()), (401, Some("auth-unknown-device")));
 }

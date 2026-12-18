@@ -22,6 +22,7 @@ node tools/check-i18n.mjs       # catalogs complete and every key used exists
 | Agent | `crates/ncm-agent/src/**` | Authentifizierung, Signaturen, Zwischenspeicher gegen Wiederholungen, Ratenbegrenzung, Passwortbestätigung, Aufträge, Zustandsdateien, aktuelles OpenAPI-Dokument |
 | Diagnosebericht | `crates/ncm-agent/src/helper/ops.rs` | Der Anonymisierer des Berichtsskripts auf DSM-ähnlichen Dateien: verkürzte Namen und Domains ohne Endung in Beschreibungen werden ersetzt, die Prüfung bleibt sauber |
 | Umzugspaket | `crates/ncm-core/src/movepkg.rs`, `crates/ncm-agent/src/helper/movepkg.rs` | Teile öffnen sich nur mit der Passphrase und werden nie überschrieben; das Programm-Archiv lässt `config.php`, den Datenordner, `@eaDir` und Links, die den Ordner verlassen, weg und behält die relativen Links von Nextcloud; der Bestand zählt je Ordner oben, findet `.ncdata` oder `.ocdata` und nimmt Prüfsummen von Stichproben; der Helfer lehnt Ziele in der Installation, kurze Passphrasen und den Endstand ab; die Prüfung öffnet jeden Teil, findet ein verändertes Byte, eine falsche Passphrase und Archiv-Einträge, die der Import ablehnt, und ihre Zusammenfassung enthält keinen geheimen Wert |
+| Anderes NAS als Quelle | `crates/ncm-core/src/pairing.rs`, `crates/ncm-agent/src/remote.rs`, `contract.rs::a_new_nas_fetches_a_package_from_the_old_one` | Der öffentliche Schlüssel eines echten Zertifikats gleicht dem, was `openssl` liefert; andere Adressen als das Gateway über HTTPS werden abgelehnt; zwei Mock-NAS koppeln sich (Code einmal verwendbar, höchstens sieben Tage auf beiden Seiten), das Passwort des alten NAS wird durchgereicht, dort ein Paket erstellt und stückweise Byte für Byte kopiert, nur an der vorhandenen Größe angehängt, die Quelle widerruft sich selbst; keine Passphrase und kein Passwort in Aufträgen, Zustand oder Prüfprotokoll |
 | API-Vertrag | `crates/ncm-mockdsm/tests/contract.rs` | Der echte Agent gegen ein nachgebildetes NAS (Helfer und DSM-Passwortprüfung simuliert); jede Antwort wird gegen `docs/openapi.json` geprüft |
 | API-Fuzzing | `contract.rs::api_fuzzing` | 600 zufällige Anfragen (Methoden, Pfade, Inhalte, Header) gegen das Gateway; kein 5xx, jeder Fehler ist ein `ApiError` |
 
@@ -178,5 +179,16 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     dem NAS geprüft, von dem das Paket stammt, ist der belegte Webroot ein
     Problem und die belegte Adresse ein Hinweis, alles andere passt; die
     Passphrase steht in keiner Datei des Managers.
+
+22. **Holen zwischen zwei NAS:** Ein zweites Test-DSM (ein Klon des ersten)
+    ist das neue NAS. Gesteuert von einem kleinen Programm, das den Code des
+    Agenten als root ausführt (nur die Passwortbestätigungen der
+    HTTP-Routen bleiben außen vor): Der öffentliche Schlüssel des
+    RSA-Zertifikats von DSM wird gepinnt und von `curl` angenommen, ein
+    falscher Pin abgewiesen, signierte Anfragen passieren DSMs nginx und
+    das CGI-Gateway, 825 MB werden in 48 Sekunden stückweise kopiert, und
+    die Kopie öffnet sich auf dem neuen NAS mit der Passphrase mit jeder
+    Datei und jedem Link. Das Vergessen des alten NAS widerruft das Gerät
+    dort über das echte Gateway, ohne Passwort.
 
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

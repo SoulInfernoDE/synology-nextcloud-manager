@@ -106,6 +106,33 @@ export class Api {
   movePassphrase = () => this.call<{ passphrase: string }>('POST', '/api/v1/move/passphrase');
   moveInspect = (dir: string, passphrase: string) =>
     this.call<T.Job>('POST', '/api/v1/move/inspect', { dir, passphrase });
+  moveReceived = () => this.call<T.MovePackage[]>('GET', '/api/v1/move/received');
+  moveSources = () => this.call<T.MoveSource[]>('GET', '/api/v1/move/sources');
+  moveSourceAdd = (pairing: string) =>
+    this.call<T.MoveSource>('POST', '/api/v1/move/sources', { pairing });
+  moveSourceRemove = (id: string) => this.call<unknown>('DELETE', `/api/v1/move/sources/${id}`);
+  moveSourceInstances = (id: string) =>
+    this.call<T.InstanceSummary[]>('GET', `/api/v1/move/sources/${id}/instances`);
+  moveSourcePackages = (id: string, instance: string) =>
+    this.call<T.MovePackage[]>(
+      'GET',
+      `/api/v1/move/sources/${id}/instances/${instance}/move-packages`,
+    );
+  moveSourceStepUp = (id: string, password: string, otp: string | null) =>
+    this.call<unknown>('POST', `/api/v1/move/sources/${id}/step-up`, { password, otp });
+  moveSourceExport = (id: string, instance: string, targetDir: string, passphrase: string) =>
+    this.call<T.Job>('POST', `/api/v1/move/sources/${id}/instances/${instance}/move-packages`, {
+      target_dir: targetDir,
+      passphrase,
+    });
+  moveSourceJob = (id: string, job: string) =>
+    this.call<T.Job>('GET', `/api/v1/move/sources/${id}/jobs/${job}`);
+  moveFetch = (id: string, instance: string, name: string, targetDir: string) =>
+    this.call<T.Job>('POST', `/api/v1/move/sources/${id}/fetch`, {
+      instance,
+      name,
+      target_dir: targetDir,
+    });
   install = (req: {
     profile: T.Profile;
     admin_user: string;

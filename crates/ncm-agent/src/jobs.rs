@@ -56,6 +56,13 @@ pub enum Spec {
         #[serde(default)]
         passphrase: String,
     },
+    /// Copy a move package from a paired old NAS; resumes where it stopped.
+    MoveFetch {
+        source: String,
+        instance: String,
+        name: String,
+        target_dir: String,
+    },
 }
 
 impl Spec {
@@ -71,6 +78,7 @@ impl Spec {
             Self::Drift => "drift",
             Self::MoveExport { .. } => "move-export",
             Self::MoveInspect { .. } => "move-inspect",
+            Self::MoveFetch { .. } => "move-fetch",
         }
     }
 

@@ -354,6 +354,7 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::MovePackageDelete { dir } => result(movepkg::delete(&dir)),
         Request::MoveInspect { dir, passphrase } => result(movepkg::inspect(&dir, &passphrase)),
         Request::MovePackageRead { dir, file, offset, length } => result(movepkg::read_chunk(&dir, &file, offset, length)),
+        Request::MovePackageWrite { dir, file, offset, data } => result(movepkg::write_chunk(&dir, &file, offset, &data)),
     }
 }
 

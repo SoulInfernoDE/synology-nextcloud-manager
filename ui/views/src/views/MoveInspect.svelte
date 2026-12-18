@@ -4,8 +4,9 @@
   import { bytes, date, t } from '../i18n.svelte';
   import { useState } from '../state.svelte';
 
+  let { dir = $bindable('') }: { dir?: string } = $props();
+
   const s = useState();
-  let dir = $state('');
   let passphrase = $state('');
   let job = $state<Job | null>(null);
   let report = $state<MoveInspection | null>(null);

@@ -610,6 +610,7 @@ pub fn run_job(run: &Run) -> Outcome {
         Spec::Drift => drift(run),
         Spec::MoveExport { instance, target_dir, passphrase } => move_export(run, &instance, &target_dir, &passphrase),
         Spec::MoveInspect { dir, passphrase } => move_inspect(run, &dir, &passphrase),
+        Spec::MoveFetch { source, instance, name, target_dir } => move_fetch(run, &source, &instance, &name, &target_dir),
     }
 }
 
@@ -692,10 +693,105 @@ fn move_inspect(run: &Run, dir: &str, passphrase: &str) -> Outcome {
     serde_json::to_value(&inspection).map(Some).map_err(|_| ApiError::new("internal", "error-generic"))
 }
 
-/// The move packages of an installation as they are on disk now.
-pub fn move_packages(app: &App, instance: &str) -> Vec<ncm_api::MovePackage> {
-    let stored: Vec<crate::state::StoredMovePackage> =
-        app.store.read(|s| s.move_packages.iter().filter(|p| p.instance == instance).cloned().collect());
+/// Copies a package from a paired old NAS, piece by piece, into a folder of
+/// the same name below `target_dir`. A stopped copy goes on where it
+/// stopped: the helper appends only at the size a file has.
+fn move_fetch(run: &Run, source: &str, instance: &str, name: &str, target_dir: &str) -> Outcome {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    use ncm_core::movepkg;
+    if !ncm_core::pairing::valid_remote_id(instance) || !movepkg::valid_dir_name(name) {
+        return Err(ApiError::new("invalid", "error-invalid"));
+    }
+    let dir = format!("{target_dir}/{name}");
+    if !movepkg::valid_package_dir(&dir) {
+        return Err(ApiError::new("move-target-invalid", "error-move-target-invalid"));
+    }
+    let remote = crate::remote::Remote::open(&run.app, source)?;
+    let files: Vec<&str> = std::iter::once(movepkg::MANIFEST).chain(movepkg::PARTS.iter().copied()).collect();
+    let mut keys: Vec<ncm_api::JobStep> = files
+        .iter()
+        .map(|f| {
+            let mut s = step("step-move-fetch");
+            s.args.insert("file".into(), (*f).to_string());
+            s
+        })
+        .collect();
+    keys.push(step("step-move-fetch-check"));
+    if run.job().map(|j| j.steps.len()) != Some(keys.len()) {
+        run.set_steps(keys);
+    }
+    let sizes = |app: &App| -> serde_json::Map<String, Value> {
+        app.ask(&Request::MovePackageInfo { dir: dir.clone() })
+            .ok()
+            .and_then(|v| v.get("sizes").and_then(Value::as_object).cloned())
+            .unwrap_or_default()
+    };
+    let mut total = 0u64;
+    for (i, file) in files.iter().enumerate() {
+        if run.job().and_then(|j| j.steps.get(i).map(|s| s.state)) == Some(StepState::Done) {
+            continue;
+        }
+        run.start_step(i);
+        let mut offset = sizes(&run.app).get(*file).and_then(Value::as_u64).unwrap_or(0);
+        loop {
+            if run.cancelled() {
+                return Err(ApiError::new("job-cancelled", "error-job-cancelled"));
+            }
+            let path = format!("/api/v1/instances/{instance}/move-packages/{name}/files/{file}?offset={offset}");
+            let chunk: ncm_api::MoveChunk = match remote
+                .json("GET", &path, None, 300)
+                .and_then(|v| serde_json::from_value(v).map_err(|_| ApiError::new("move-source-protocol", "error-move-source-protocol")))
+            {
+                Ok(c) => c,
+                Err(e) => {
+                    run.end_step(i, StepState::Failed, &e.code);
+                    return Err(e);
+                }
+            };
+            let bytes = STANDARD.decode(&chunk.data).map_err(|_| ApiError::new("move-source-protocol", "error-move-source-protocol"))?;
+            if chunk.offset != offset || bytes.len() as u64 > movepkg::MAX_CHUNK || (bytes.is_empty() && !chunk.eof) {
+                return Err(ApiError::new("move-source-protocol", "error-move-source-protocol"));
+            }
+            for piece in bytes.chunks(usize::try_from(movepkg::MAX_WRITE).unwrap_or(1 << 20)) {
+                let request =
+                    Request::MovePackageWrite { dir: dir.clone(), file: (*file).to_string(), offset, data: STANDARD.encode(piece) };
+                if let Err(e) = run.app.ask(&request) {
+                    run.end_step(i, StepState::Failed, &format!("{}: {}", e.code(), e.log()));
+                    return Err(helper_error(&e));
+                }
+                offset += piece.len() as u64;
+            }
+            if chunk.eof {
+                break;
+            }
+        }
+        total += offset;
+        run.end_step(i, StepState::Done, &format!("{offset} bytes"));
+    }
+    let last = files.len();
+    run.start_step(last);
+    let info = run.app.ask(&Request::MovePackageInfo { dir: dir.clone() }).map_err(|e| helper_error(&e))?;
+    if info.get("complete").and_then(Value::as_bool) != Some(true) {
+        run.end_step(last, StepState::Failed, "incomplete");
+        return Err(ApiError::new("move-part-changed", "error-move-part-changed"));
+    }
+    run.end_step(last, StepState::Done, "complete");
+    let created_at = info.pointer("/manifest/created_at").and_then(Value::as_u64).unwrap_or_else(ncm_core::now);
+    run.app.store.write(|s| {
+        s.move_received.retain(|p| p.dir != dir);
+        s.move_received.push(crate::state::StoredMovePackage {
+            instance: format!("{source}:{instance}"),
+            name: name.to_string(),
+            dir: dir.clone(),
+            created_at,
+        });
+    });
+    Ok(Some(json!({ "dir": dir, "bytes": total })))
+}
+
+/// Move packages as they are on disk now.
+fn packages_on_disk(app: &App, stored: Vec<crate::state::StoredMovePackage>) -> Vec<ncm_api::MovePackage> {
     let mut list: Vec<ncm_api::MovePackage> = stored
         .into_iter()
         .map(|p| {
@@ -719,6 +815,19 @@ pub fn move_packages(app: &App, instance: &str) -> Vec<ncm_api::MovePackage> {
         .collect();
     list.sort_by_key(|p| std::cmp::Reverse(p.created_at));
     list
+}
+
+/// Packages fetched from another NAS.
+pub fn received_packages(app: &App) -> Vec<ncm_api::MovePackage> {
+    let stored = app.store.read(|s| s.move_received.clone());
+    packages_on_disk(app, stored)
+}
+
+/// The move packages of an installation as they are on disk now.
+pub fn move_packages(app: &App, instance: &str) -> Vec<ncm_api::MovePackage> {
+    let stored: Vec<crate::state::StoredMovePackage> =
+        app.store.read(|s| s.move_packages.iter().filter(|p| p.instance == instance).cloned().collect());
+    packages_on_disk(app, stored)
 }
 
 fn discover(run: &Run, roots: &[String]) -> Outcome {

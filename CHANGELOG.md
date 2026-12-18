@@ -4,6 +4,26 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.5.2
+
+- New: **fetch a move package from the old NAS** (page "Move to a new NAS",
+  "Fetch from the old NAS"). The new NAS pairs with the old one with a
+  pairing code from the old NAS's window (Devices and remote access, "For
+  another NAS (move)"), like an app: the old NAS's certificate is pinned
+  and the new NAS gets a key of its own.
+- Through the pairing the new NAS lists the old NAS's installations and
+  packages, makes a new package there (the old NAS asks for its own
+  password, which is passed through and not stored) and copies a package
+  in pieces into a folder of its own; a stopped copy goes on where it
+  stopped. Fetched packages are listed and can be checked right away.
+- The pairing of a move lasts seven days at most and ends on both sides
+  when the old NAS is forgotten on the new one; a device may always revoke
+  its own pairing.
+
+- Fixed: a stopped job that copies or makes a move package went on
+  without the password confirmation; it needs it now, like every other
+  change.
+
 ## 0.5.1
 
 - New: **check a move package on the new NAS** (page "Move to a new NAS").

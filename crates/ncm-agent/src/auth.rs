@@ -281,6 +281,7 @@ mod tests {
                     expires_at,
                 },
                 public_key: public,
+                expires_latest: None,
             }],
         }
     }

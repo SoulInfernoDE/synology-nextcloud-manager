@@ -310,6 +310,9 @@ pub fn dump_server_version(head: &str) -> String {
 /// Largest piece of a package file read at once.
 pub const MAX_CHUNK: u64 = 4 << 20;
 
+/// Largest piece written at once (its base64 fits a helper request).
+pub const MAX_WRITE: u64 = 2 << 20;
+
 /// A file of a package folder that may be read.
 pub fn package_file(name: &str) -> bool {
     name == MANIFEST || PARTS.contains(&name)

@@ -4,6 +4,27 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.5.2
+
+- Neu: **Umzugspaket vom alten NAS holen** (Seite „Umzug auf ein neues
+  NAS“, „Vom alten NAS holen“). Das neue NAS koppelt sich mit einem
+  Kopplungscode aus dem Fenster des alten NAS (Geräte und Fernzugriff, „Für
+  ein anderes NAS (Umzug)“) wie eine App: Das Zertifikat des alten NAS wird
+  gepinnt, und das neue NAS bekommt einen eigenen Schlüssel.
+- Über die Kopplung listet das neue NAS die Installationen und Pakete des
+  alten, lässt dort ein neues Paket erstellen (das alte NAS fragt nach
+  seinem eigenen Passwort, das durchgereicht und nicht gespeichert wird)
+  und kopiert ein Paket stückweise in einen eigenen Ordner; eine
+  angehaltene Kopie geht dort weiter, wo sie stand. Geholte Pakete werden
+  aufgelistet und lassen sich gleich prüfen.
+- Die Kopplung für einen Umzug gilt höchstens sieben Tage und endet auf
+  beiden Seiten, wenn das alte NAS auf dem neuen vergessen wird; ein Gerät
+  darf seine eigene Kopplung immer widerrufen.
+
+- Behoben: Ein angehaltener Auftrag, der ein Umzugspaket kopiert oder
+  erstellt, ließ sich ohne Passwortbestätigung fortsetzen; jetzt braucht er
+  sie wie jede andere Änderung.
+
 ## 0.5.1
 
 - Neu: **Umzugspaket auf dem neuen NAS prüfen** (Seite „Umzug auf ein neues
