@@ -27,6 +27,11 @@ three static agent builds, the SPK, the desktop apps on Linux, Windows and
 macOS, and the Android APK. The publish job needs
 `docs/release-notes/<tag>.md` and signs the checksums.
 
+GitHub sometimes finds no hosted runner for a job (macOS above all) and
+cancels it. `.github/workflows/retry-runner.yml` then reruns the failed jobs
+of that Release run, at most three times, but only when no failed job ever
+got a runner; a real build error is left for a person to look at.
+
 Secrets of the repository:
 
 | Secret | Use |

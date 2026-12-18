@@ -1,0 +1,37 @@
+name: Retry missing runners
+
+# GitHub sometimes finds no hosted runner for a job (macOS above all) and
+# cancels it after a while; the release then stops without a build error.
+# When a Release run failed only because jobs never got a runner, its failed
+# jobs run again, at most three times. Real build errors are left alone.
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    name: Retry jobs without a runner
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun when only runners were missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")]')
+          started=$(jq '[.[] | select((.steps | length) > 0 or (.runner_name // "") != "")] | length' <<<"$jobs")
+          missing=$(jq '[.[] | select((.steps | length) == 0 and (.runner_name // "") == "")] | length' <<<"$jobs")
+          echo "jobs without a runner: $missing, failed jobs that ran: $started"
+          if [ "$started" -eq 0 ] && [ "$missing" -gt 0 ]; then
+            gh run rerun "$RUN" --failed -R "$REPO"
+          fi

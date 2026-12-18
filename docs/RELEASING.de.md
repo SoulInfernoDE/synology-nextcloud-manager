@@ -28,6 +28,12 @@ Prüfungen, die drei statischen Builds des Agenten, das SPK, die Desktop-Apps
 unter Linux, Windows und macOS und das Android-APK. Der Veröffentlichungsjob
 braucht `docs/release-notes/<tag>.md` und signiert die Prüfsummen.
 
+GitHub findet für einen Job manchmal keinen Rechner (vor allem für macOS)
+und bricht ihn ab. `.github/workflows/retry-runner.yml` startet dann die
+fehlgeschlagenen Jobs dieses Release-Laufs neu, höchstens dreimal, aber nur,
+wenn kein fehlgeschlagener Job je einen Rechner bekam; einen echten
+Build-Fehler sieht sich ein Mensch an.
+
 Geheimnisse des Repositorys:
 
 | Geheimnis | Verwendung |
