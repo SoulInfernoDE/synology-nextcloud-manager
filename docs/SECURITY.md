@@ -169,6 +169,17 @@ The new NAS of a move becomes a paired device of the old one.
 - The PHP profile drops the fields Web Station sets itself (`uuid`,
   `enable`, owner) and gets this NAS's backend number.
 
+## Changes in 0.5.4
+
+| Helper request | What it does | What stays refused |
+|---|---|---|
+| `MoveExport` with `kind: final` | switches maintenance mode on and the DSM tasks that run the installation's `cron.php` off, then writes the package; on a failure both are switched back | as before |
+| `MoveBack` | maintenance mode off and those tasks on again | other installations' tasks |
+
+While an installation counts as moved, the agent refuses every change to
+it until it is brought back, so the old NAS cannot go on serving by
+accident while the new one is live.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

@@ -4,6 +4,23 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.5.4
+
+- New: **the final state and the switch**. On the old NAS, "Final state
+  for the switch" switches maintenance mode on and the installation's
+  background job tasks off before the package is made (both come back if
+  it fails). The installation then counts as moved: the manager changes
+  nothing on it and shows when it moved.
+- On the new NAS the final state is set up like a trial, but the data
+  folder must match the package exactly (counts per folder and sample
+  checksums); then it goes online with its background job task. Point the
+  address at the new NAS afterwards.
+- The way back: "Bring it back here" on the old NAS switches maintenance
+  mode off and the background jobs on again, with a warning that the new
+  NAS's changes are not there.
+- Making the final state on the old NAS works through the pairing from the
+  new NAS too.
+
 ## 0.5.3
 
 - New: **trial import on the new NAS** (page "Move to a new NAS", after

@@ -608,16 +608,19 @@ pub fn run_job(run: &Run) -> Outcome {
             }
         }
         Spec::Drift => drift(run),
-        Spec::MoveExport { instance, target_dir, passphrase } => move_export(run, &instance, &target_dir, &passphrase),
+        Spec::MoveExport { instance, target_dir, passphrase, final_state } => {
+            move_export(run, &instance, &target_dir, &passphrase, final_state)
+        }
         Spec::MoveInspect { dir, passphrase } => move_inspect(run, &dir, &passphrase),
         Spec::MoveFetch { source, instance, name, target_dir } => move_fetch(run, &source, &instance, &name, &target_dir),
         Spec::MoveImport { dir, passphrase } => move_import(run, &dir, &passphrase),
     }
 }
 
-/// Writes a move package (trial): the installation keeps running and
-/// nothing on it changes.
-fn move_export(run: &Run, instance: &str, target_dir: &str, passphrase: &str) -> Outcome {
+/// Writes a move package. A trial leaves the installation running and
+/// unchanged; the final state switches maintenance mode on and the
+/// background job tasks off first, and the installation counts as moved.
+fn move_export(run: &Run, instance: &str, target_dir: &str, passphrase: &str, final_state: bool) -> Outcome {
     // A resumed job has no passphrase: it is never stored.
     if passphrase.is_empty() {
         return Err(ApiError::new("move-passphrase-missing", "error-move-passphrase-missing"));
@@ -636,7 +639,7 @@ fn move_export(run: &Run, instance: &str, target_dir: &str, passphrase: &str) ->
         instance: record.reference(),
         target_dir: target_dir.to_string(),
         passphrase: passphrase.to_string(),
-        kind: ncm_core::movepkg::PackageKind::Trial,
+        kind: if final_state { ncm_core::movepkg::PackageKind::Final } else { ncm_core::movepkg::PackageKind::Trial },
         project,
         profile: record.profile.clone().map(Box::new),
     };
@@ -655,6 +658,9 @@ fn move_export(run: &Run, instance: &str, target_dir: &str, passphrase: &str) ->
             dir: dir.clone(),
             created_at,
         });
+        if final_state && let Some(r) = s.instances.get_mut(instance) {
+            r.moved_at = Some(created_at);
+        }
     });
     Ok(Some(json!({
         "dir": dir,
@@ -910,6 +916,7 @@ fn move_import(run: &Run, dir: &str, passphrase: &str) -> Outcome {
             kept_choices: Default::default(),
             kept_known: true,
             target_before_save: None,
+            moved_at: None,
         });
         record.adopted = true;
         record.profile = Some(p.clone());
@@ -1096,6 +1103,7 @@ fn discover(run: &Run, roots: &[String]) -> Outcome {
                 kept_choices: Default::default(),
                 kept_known: false,
                 target_before_save: None,
+                moved_at: None,
             });
             if !f.instance.php.is_empty() {
                 entry.php.clone_from(&f.instance.php);
@@ -1557,6 +1565,7 @@ fn install(run: &Run, r: &InstallRequest) -> Outcome {
                 // A new installation has nothing to keep.
                 kept_known: true,
                 target_before_save: None,
+                moved_at: None,
             },
         );
     });

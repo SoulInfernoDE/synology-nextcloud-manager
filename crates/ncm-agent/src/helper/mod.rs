@@ -355,6 +355,13 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::MovePackageDelete { dir } => result(movepkg::delete(&dir)),
         Request::MoveInspect { dir, passphrase } => result(movepkg::inspect(&dir, &passphrase)),
         Request::MoveImport { dir, passphrase, part } => result(moveimport::import(&dir, &passphrase, part)),
+        Request::MoveBack { instance } => {
+            let off = observe::occ(&instance, &["maintenance:mode".to_string(), "--off".to_string()], 300);
+            if !off.ok() {
+                return Response::fail("occ-failed", ncm_core::secrets::mask_and_shorten(&files::mask(&off.text()), 2000));
+            }
+            result(tasks::set_webroot_cron(&instance.path, true).map(|names| json!({ "started_tasks": names })))
+        }
         Request::MovePackageRead { dir, file, offset, length } => result(movepkg::read_chunk(&dir, &file, offset, length)),
         Request::MovePackageWrite { dir, file, offset, data } => result(movepkg::write_chunk(&dir, &file, offset, &data)),
     }

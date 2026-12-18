@@ -89,6 +89,10 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | M25 | A copy stops halfway | Incomplete package on the new NAS | Network, old NAS switched off | The copy goes on where it stopped (append only at the size there); complete only when every size matches the manifest; the check compares the checksums | 4 | 3 | 1 | 12 |
 | M19 | The import writes over something of this NAS | Another website, profile or database broken | Same name, folder or database | Nothing existing is written over; only what an earlier import of the same webroot made (helper's own record) is replaced; secrets of another value stop the import | 8 | 2 | 1 | 16 |
 | M26 | A trial is mistaken for the live installation | Users work on the new NAS while the old one still serves | Trial left online | A trial stays in maintenance mode and gets no background job task | 7 | 2 | 2 | 28 |
+| M1 | Both NAS serve at the same time | Data drifts apart | Maintenance mode switched off on the old NAS, DNS half switched | The final state switches maintenance mode on and the tasks off; the installation counts as moved and the manager changes nothing on it until the way back, which warns about the new NAS's changes | 9 | 2 | 3 | 54 |
+| M2 | Data folder incomplete at the switch | Files missing that the database knows | Last copy forgotten or stopped | The final import compares counts per folder and sample checksums and stops on any difference | 9 | 3 | 2 | 54 |
+| M15 | A trial is taken for the final state | The last changes are missing | Mix-up | The kind is in the encrypted manifest; only a final state goes online, a trial stays in maintenance mode | 8 | 2 | 1 | 16 |
+| M16 | Background jobs run on both NAS | Double mails, jobs on the wrong data | Task left on | The final state stops the old NAS's tasks; the new NAS's task is made only with the final import | 5 | 2 | 2 | 20 |
 | M21 | Dump not consistent | Tables of different moments | Writes during the dump | `--single-transaction`; the final state for the switch is taken in maintenance mode (later version) | 6 | 2 | 3 | 36 |
 
 ## Highest remaining risks

@@ -452,8 +452,29 @@ pub fn export(r: &ExportRequest<'_>) -> Result<Value, String> {
         return Err("path-refused".into());
     }
     let parent = safe_fs::open_dir_nofollow(Path::new(&target)).map_err(|e| format!("target: {e}"))?;
+    // The final state: no one writes while the package is made, and the
+    // background jobs stop for good on this NAS.
+    let mut stopped = Vec::new();
+    if r.kind == PackageKind::Final {
+        let on = observe::occ(i, &["maintenance:mode".to_string(), "--on".to_string()], 300);
+        if !on.ok() {
+            return Err(format!("maintenance-failed: {}", ncm_core::secrets::mask_and_shorten(&files::mask(&on.text()), 300)));
+        }
+        stopped = tasks::set_webroot_cron(&i.path, false)?;
+    }
+    let undo = |stopped: &[String]| {
+        if r.kind == PackageKind::Final {
+            let _ = observe::occ(i, &["maintenance:mode".to_string(), "--off".to_string()], 300);
+            if !stopped.is_empty() {
+                let _ = tasks::set_webroot_cron(&i.path, true);
+            }
+        }
+    };
     let name = movepkg::dir_name(ncm_core::now());
-    rustix::fs::mkdirat(&parent, name.as_str(), Mode::from_raw_mode(0o700)).map_err(|e| format!("move-package-exists: {e}"))?;
+    if let Err(e) = rustix::fs::mkdirat(&parent, name.as_str(), Mode::from_raw_mode(0o700)) {
+        undo(&stopped);
+        return Err(format!("move-package-exists: {e}"));
+    }
     let result = (|| {
         let dir: OwnedFd = rustix::fs::openat(
             &parent,
@@ -479,10 +500,13 @@ pub fn export(r: &ExportRequest<'_>) -> Result<Value, String> {
                 "complete": info["complete"],
                 "program": { "files": program.files, "bytes": program.bytes, "links": program.links, "skipped": program.skipped },
                 "inventory": inv,
+                "stopped_tasks": stopped,
             }))
         }
         Err(e) => {
             let _ = safe_fs::remove_tree_at(parent.as_fd(), &std::ffi::CString::new(name).unwrap_or_default(), 0);
+            // A final state that failed gives the installation back.
+            undo(&stopped);
             Err(e)
         }
     }

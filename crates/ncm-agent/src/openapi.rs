@@ -159,6 +159,14 @@ const ROUTES: &[Route] = &[
     ),
     ("delete", "/api/v1/instances/{id}/move-packages/{name}", "Remove a move package", None, "object", true),
     (
+        "post",
+        "/api/v1/instances/{id}/move-back",
+        "After a final state: maintenance mode off and the background job tasks on again here; the installation is not moved any more",
+        None,
+        "object",
+        true,
+    ),
+    (
         "get",
         "/api/v1/instances/{id}/move-packages/{name}/files/{file}",
         "A piece of a package file (`?offset=`; up to 4 MiB, base64): the encrypted parts and the manifest",

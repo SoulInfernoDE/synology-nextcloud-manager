@@ -159,6 +159,15 @@ device and uses the endpoints above there:
   `move-fetch`; a stopped copy goes on where it stopped).
   `GET /api/v1/move/received` lists fetched packages.
 
+**The final state and the switch.** `POST
+/api/v1/instances/{id}/move-packages` with `"final_state": true` switches
+maintenance mode on and the installation's background job tasks off before
+the package is made (both are switched back if it fails). The installation
+then counts as moved (`moved_at` in its summary): plans, updates, undo and a
+second final state are refused with `move-instance-moved`.
+`POST /api/v1/instances/{id}/move-back` (step-up) is the way back:
+maintenance mode off, the tasks on again, not moved any more.
+
 **Setting up from a package.** `POST /api/v1/move/import` with
 `{"dir": …, "passphrase": …}` (step-up, job `move-import`) sets the
 installation up from a checked package with the same folders and address:

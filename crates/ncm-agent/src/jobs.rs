@@ -49,6 +49,8 @@ pub enum Spec {
         target_dir: String,
         #[serde(default)]
         passphrase: String,
+        #[serde(default)]
+        final_state: bool,
     },
     /// Check a move package on this NAS; the passphrase is not stored.
     MoveInspect {
@@ -110,9 +112,12 @@ impl Spec {
                 r.admin_password = String::new();
                 Self::Install { request: r }
             }
-            Self::MoveExport { instance, target_dir, .. } => {
-                Self::MoveExport { instance: instance.clone(), target_dir: target_dir.clone(), passphrase: String::new() }
-            }
+            Self::MoveExport { instance, target_dir, final_state, .. } => Self::MoveExport {
+                instance: instance.clone(),
+                target_dir: target_dir.clone(),
+                passphrase: String::new(),
+                final_state: *final_state,
+            },
             Self::MoveInspect { dir, .. } => Self::MoveInspect { dir: dir.clone(), passphrase: String::new() },
             Self::MoveImport { dir, .. } => Self::MoveImport { dir: dir.clone(), passphrase: String::new() },
             other => other.clone(),

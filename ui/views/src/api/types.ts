@@ -80,6 +80,7 @@ export interface InstanceSummary {
   health: Health;
   counts: FindingCounts;
   checked_at: number | null;
+  moved_at?: number | null;
 }
 
 export interface Finding {

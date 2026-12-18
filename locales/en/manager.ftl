@@ -487,6 +487,18 @@ error-move-database-import = Importing the database failed.
 error-move-database-kind = Only MariaDB databases are imported for now.
 error-move-database-socket = The database is not reached through a socket of the manager's container.
 error-move-database-empty = The database of an earlier import could not be emptied.
+move-final = Final state for the switch
+move-final-text = Switches maintenance mode on and the background job tasks off on this installation before the package is made, so nothing changes any more. Copy the data folder's last changes after that, then set the final state up on the new NAS.
+move-final-confirm = Switch maintenance mode on now? Users cannot work until the new NAS is online or you bring the installation back here.
+move-moved-title = Moved on { $date }
+move-moved-text = The final state of this installation was made: it stays in maintenance mode here, its background jobs are off, and the manager changes nothing on it. If the move does not go ahead, bring it back; changes made on the new NAS since are not here.
+move-back = Bring it back here
+move-back-confirm = Switch maintenance mode off and the background jobs on again here? Do this only if the new NAS is not used, or its changes would be lost.
+audit-move-export-final = Made the final state of a move
+audit-move-back = Brought an installation back after a move
+error-move-instance-moved = This installation moved to another NAS. Bring it back here first.
+error-move-instance-not-moved = This installation has not moved.
+error-maintenance-failed = Maintenance mode could not be switched on.
 move-delete-hint = A package holds every password of the installation and its whole database. Delete it once the move is done.
 
 ## Diagnostics

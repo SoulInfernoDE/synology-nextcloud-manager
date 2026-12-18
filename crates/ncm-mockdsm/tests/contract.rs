@@ -767,6 +767,79 @@ async fn a_trial_import_warns_on_different_data() {
     assert_eq!(data_step["state"], "skipped");
 }
 
+/// The final state: maintenance mode and the tasks stop on the old NAS, the
+/// installation counts as moved (no changes there until it is brought
+/// back), and its import needs the same data and goes online.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_final_state_moves_the_installation() {
+    use ncm_core::protocol::Request;
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let pass = ncm_core::movepkg::passphrase_from(&[5; 30]);
+    let body = json!({ "target_dir": "/volume1/backup", "passphrase": pass, "final_state": true });
+    let made = c.call("POST", &format!("/api/v1/instances/{id}/move-packages"), Some(body.clone())).await.unwrap();
+    assert_eq!(made.status, 200, "{made:?}");
+    let done = wait_job(&c, made.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let dir = done["result"]["dir"].as_str().unwrap().to_string();
+    let export = mock
+        .nas
+        .lock()
+        .unwrap()
+        .requests
+        .iter()
+        .rev()
+        .find_map(|r| if let Request::MoveExport { kind, .. } = r { Some(*kind) } else { None });
+    assert_eq!(export, Some(ncm_core::movepkg::PackageKind::Final));
+
+    // Moved: shown, and no change, update or second final state here.
+    let summary = c.call("GET", "/api/v1/instances", None).await.unwrap().body;
+    let me = summary.as_array().unwrap().iter().find(|i| i["id"] == id.as_str()).unwrap().clone();
+    conforms("InstanceSummary", &me);
+    assert!(me["moved_at"].as_u64().is_some(), "{me}");
+    let again = c.call("POST", &format!("/api/v1/instances/{id}/move-packages"), Some(body)).await.unwrap();
+    assert_eq!((again.status, again.body["code"].as_str()), (409, Some("move-instance-moved")));
+    let plan = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({ "findings": [] }))).await.unwrap();
+    let applied = c.call("POST", &format!("/api/v1/instances/{id}/apply"), Some(json!({ "plan": plan.body["id"] }))).await.unwrap();
+    assert_eq!((applied.status, applied.body["code"].as_str()), (409, Some("move-instance-moved")), "{applied:?}");
+    let update = c
+        .call("POST", &format!("/api/v1/instances/{id}/update"), Some(json!({ "target_major": null, "backup_database": true })))
+        .await
+        .unwrap();
+    assert_eq!(update.status, 409);
+    let audit = c.call("GET", "/api/v1/audit", None).await.unwrap().body.to_string();
+    assert!(audit.contains("move-export-final"));
+
+    // The final import needs the same data, then goes online with its task.
+    mock.nas.lock().unwrap().data_differs = true;
+    let job = c.call("POST", "/api/v1/move/import", Some(json!({ "dir": dir, "passphrase": pass }))).await.unwrap();
+    let failed = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!((failed["state"].as_str(), failed["error"]["code"].as_str()), (Some("failed"), Some("move-data-differs")), "{failed}");
+    mock.nas.lock().unwrap().data_differs = false;
+    let job = c.call("POST", "/api/v1/move/import", Some(json!({ "dir": dir, "passphrase": pass }))).await.unwrap();
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!((done["state"].as_str(), done["result"]["final"].as_bool()), (Some("done"), Some(true)), "{done}");
+    let requests = mock.nas.lock().unwrap().requests.clone();
+    let occ: Vec<Vec<String>> =
+        requests.iter().filter_map(|r| if let Request::Occ { args, .. } = r { Some(args.clone()) } else { None }).collect();
+    assert!(occ.iter().any(|a| a == &["maintenance:mode", "--off"]), "{occ:?}");
+    assert!(requests.iter().any(|r| matches!(r, Request::CronTask { .. })));
+
+    // The way back on the old NAS: needs the password, then changes are allowed again.
+    let back = c.call("POST", &format!("/api/v1/instances/{id}/move-back"), None).await.unwrap();
+    assert_eq!(back.status, 200, "{back:?}");
+    let summary = c.call("GET", "/api/v1/instances", None).await.unwrap().body;
+    let me = summary.as_array().unwrap().iter().find(|i| i["id"] == id.as_str()).unwrap().clone();
+    assert!(me.get("moved_at").is_none() || me["moved_at"].is_null(), "{me}");
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/move-back"), None).await.unwrap().status, 409);
+}
+
 /// A PHP profile shared with another website: a PHP change says so, and
 /// the installation can get a profile of its own first; the target follows
 /// its name, and the next change leaves the shared one alone.

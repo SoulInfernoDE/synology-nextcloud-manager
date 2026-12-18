@@ -198,6 +198,11 @@ pub struct InstanceSummary {
     pub counts: FindingCounts,
     /// Unix time of the last check.
     pub checked_at: Option<u64>,
+    /// The installation moved to another NAS (final state made): it stays in
+    /// maintenance mode here and the manager changes nothing until it is
+    /// brought back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_at: Option<u64>,
 }
 
 /// Traffic light.
@@ -781,6 +786,10 @@ pub struct MoveExportRequest {
     pub target_dir: String,
     /// Passphrase for the encrypted parts; neither stored nor logged.
     pub passphrase: String,
+    /// The final state: maintenance mode on and the background job tasks
+    /// off before the package is made; the installation counts as moved.
+    #[serde(default)]
+    pub final_state: bool,
 }
 
 /// A generated passphrase (`POST /api/v1/move/passphrase`); shown once,

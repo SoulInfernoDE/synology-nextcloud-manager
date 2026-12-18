@@ -487,6 +487,18 @@ error-move-database-import = Der Import der Datenbank ist fehlgeschlagen.
 error-move-database-kind = Vorerst werden nur MariaDB-Datenbanken importiert.
 error-move-database-socket = Die Datenbank wird nicht über einen Socket des Manager-Containers erreicht.
 error-move-database-empty = Die Datenbank eines früheren Imports ließ sich nicht leeren.
+move-final = Endstand für den Umstieg
+move-final-text = Schaltet bei dieser Installation den Wartungsmodus an und die Aufgaben für Hintergrundjobs aus, bevor das Paket entsteht, sodass sich nichts mehr ändert. Kopieren Sie danach die letzten Änderungen des Datenordners und richten Sie dann den Endstand auf dem neuen NAS ein.
+move-final-confirm = Jetzt den Wartungsmodus einschalten? Nutzer können nicht arbeiten, bis das neue NAS online ist oder Sie die Installation hierher zurückholen.
+move-moved-title = Umgezogen am { $date }
+move-moved-text = Der Endstand dieser Installation wurde erstellt: Sie bleibt hier im Wartungsmodus, ihre Hintergrundjobs sind aus, und der Manager ändert nichts an ihr. Wenn der Umzug nicht stattfindet, holen Sie sie zurück; Änderungen auf dem neuen NAS seitdem sind hier nicht vorhanden.
+move-back = Hierher zurückholen
+move-back-confirm = Hier den Wartungsmodus aus- und die Hintergrundjobs wieder einschalten? Tun Sie das nur, wenn das neue NAS nicht genutzt wird, sonst gehen dessen Änderungen verloren.
+audit-move-export-final = Endstand eines Umzugs erstellt
+audit-move-back = Installation nach einem Umzug zurückgeholt
+error-move-instance-moved = Diese Installation ist auf ein anderes NAS umgezogen. Holen Sie sie zuerst hierher zurück.
+error-move-instance-not-moved = Diese Installation ist nicht umgezogen.
+error-maintenance-failed = Der Wartungsmodus ließ sich nicht einschalten.
 move-delete-hint = Ein Paket enthält alle Passwörter der Installation und ihre ganze Datenbank. Löschen Sie es, wenn der Umzug erledigt ist.
 
 ## Diagnose

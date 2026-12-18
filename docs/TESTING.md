@@ -23,7 +23,7 @@ node tools/check-i18n.mjs       # catalogs complete and every key used exists
 | Diagnostic report | `crates/ncm-agent/src/helper/ops.rs` | The sanitizer of the report script on DSM-like files: shortened names and domains without their ending in descriptions are replaced and the check stays clean |
 | Move package | `crates/ncm-core/src/movepkg.rs`, `crates/ncm-agent/src/helper/movepkg.rs` | Parts open only with the passphrase and are never written over; the program archive leaves out `config.php`, the data folder, `@eaDir` and links that leave the folder, and keeps Nextcloud's relative links; the inventory counts per top folder, finds `.ncdata` or `.ocdata` and samples checksums; the helper refuses targets inside the installation, short passphrases and the final state; the check opens every part, finds a changed byte, a wrong passphrase and archive entries the import refuses, and its summary holds no secret value |
 | Another NAS as source | `crates/ncm-core/src/pairing.rs`, `crates/ncm-agent/src/remote.rs`, `contract.rs::a_new_nas_fetches_a_package_from_the_old_one` | The public key of a real certificate equals what `openssl` gives; addresses other than the gateway over HTTPS are refused; two mock NAS pair (code used once, seven days at most on both sides), the old NAS's password is passed through, a package is made there and copied in pieces byte for byte, appends only at the size there, the source revokes itself; no passphrase or password in jobs, state or audit log |
-| Import | `crates/ncm-agent/src/helper/moveimport.rs`, `contract.rs::a_trial_import_*` | Programs unpack by the rules with their links; `..`, absolute links, links out, special files, hard links and `config.php` stop the import; a planted link in the webroot is not followed and nothing is written over; the job runs every part in order, a trial stays in maintenance mode without a task and is adopted, and may run again |
+| Import | `crates/ncm-agent/src/helper/moveimport.rs`, `contract.rs::a_trial_import_*` | Programs unpack by the rules with their links; `..`, absolute links, links out, special files, hard links and `config.php` stop the import; a planted link in the webroot is not followed and nothing is written over; the job runs every part in order, a trial stays in maintenance mode without a task and is adopted, and may run again; the final state stops maintenance and tasks on the old NAS, marks it moved (changes refused), its import needs equal data and goes online with its task, and the way back needs the password |
 | API contract | `crates/ncm-mockdsm/tests/contract.rs` | The real agent against a mock NAS (helper and DSM password check simulated); every answer is validated against `docs/openapi.json` |
 | API fuzzing | `contract.rs::api_fuzzing` | 600 random requests (methods, paths, bodies, headers) against the gateway; no 5xx, every error is an `ApiError` |
 
@@ -181,5 +181,13 @@ PHP 8.4 and Container Manager. Scenarios:
     `config/config.php` 404, WebDAV 401, and Nextcloud's integrity check is
     clean. A second import over the first replaces program, configuration
     and database and finds the service in place.
+
+24. **The switch between two NAS:** the final state on the first DSM
+    switches maintenance mode on and its `cron.php` task off. After the data
+    folder is copied over again, the final import on the second DSM finds it
+    equal, goes online and makes its task: maintenance mode off,
+    `status.php` and the login 200, `config/config.php` 404, WebDAV 401, a
+    clean integrity check, `cron.php` runs. The way back on the first DSM
+    switches maintenance mode off and the task on again.
 
 Test addresses use `example.test`; no real system is involved.

@@ -74,9 +74,11 @@ einer Schaltfläche zum Rückgängigmachen danach.
   alten koppeln (wie eine App, Zertifikat gepinnt) und das Paket selbst
   holen. Auf dem neuen NAS prüft der
   Manager das Paket (jeder Teil geöffnet und verglichen) und was diesem NAS
-  noch fehlt, und richtet die Installation daraus als Probe im
-  Wartungsmodus ein, mit denselben Ordnern, derselben Adresse und denselben
-  Geheimnissen.
+  noch fehlt, und richtet die Installation daraus mit denselben
+  Ordnern, derselben Adresse und denselben Geheimnissen ein: zuerst als
+  Probe im Wartungsmodus, dann aus dem Endstand, der das alte NAS anhält
+  (Wartungsmodus, Hintergrundjobs aus) und auf dem neuen online geht; das
+  alte NAS lässt sich zurückholen.
 - **Diagnosebericht** mit unkenntlich gemachten Namen, Adressen und
   Geheimnissen, bereit zum Anhängen an einen Forumsbeitrag.
 - **Apps für Desktop und Android** (Linux, Windows, macOS, Android), die sich

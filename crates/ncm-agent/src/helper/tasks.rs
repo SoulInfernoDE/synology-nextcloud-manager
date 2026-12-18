@@ -161,6 +161,18 @@ fn cron_target(command: &str) -> Option<String> {
     words.last().filter(|w| w.starts_with('/') && w.ends_with("/cron.php")).map(|w| format!("native:{w}"))
 }
 
+/// Switches the DSM tasks that run `cron.php` of a webroot on or off;
+/// answers their names. Used around a move's final state.
+pub fn set_webroot_cron(webroot: &str, enable: bool) -> Result<Vec<String>, String> {
+    let needle = format!("{webroot}/cron.php");
+    let mut names = Vec::new();
+    for t in all().iter().filter(|t| t.command.contains(&needle) && t.enabled != enable) {
+        webapi("SYNO.Core.TaskScheduler", "set_enable", 2, &[("status", json!([{ "id": t.id, "real_owner": "root", "enable": enable }]))])?;
+        names.push(t.name.clone());
+    }
+    Ok(names)
+}
+
 /// Switches off the manager's background job task (other modes than cron).
 /// It stays in the Task Scheduler, so switching back re-enables it.
 pub fn disable_cron(name: &str) -> Result<(), String> {

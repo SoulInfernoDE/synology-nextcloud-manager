@@ -385,8 +385,10 @@ impl Nas {
                 if passphrase.starts_with("wrong") {
                     return Err(HelperError::Failed { code: "move-passphrase".into(), log: String::new() });
                 }
+                let kind =
+                    self.move_packages.get(dir).and_then(|m| m["kind"].as_str().map(str::to_string)).unwrap_or_else(|| "trial".into());
                 ok(json!({
-                    "kind": "trial", "created_at": 1_766_000_000u64, "manager_version": "mock", "nextcloud_version": "35.0.3",
+                    "kind": kind, "created_at": 1_766_000_000u64, "manager_version": "mock", "nextcloud_version": "35.0.3",
                     "php_version": "8.4", "database": "mysql", "database_version": "11.8.9-MariaDB", "dsm_version": "7.3.2-86009",
                     "architecture": "x86_64", "size": 4000, "hostname": "cloud.example.test", "webroot": "/volume1/web/moved",
                     "data": "/volume1/moved-data", "project": "/volume1/docker/moved", "backend": "apache", "php_profile": "NC",
@@ -401,6 +403,10 @@ impl Nas {
                         ..Default::default()
                     },
                 }))
+            }
+            Request::MoveBack { .. } => {
+                self.observed.maintenance = false;
+                ok(json!({ "started_tasks": ["Nextcloud cron (mock)"] }))
             }
             Request::MoveImport { dir, part, .. } => {
                 if !self.package_files.contains_key(dir) {

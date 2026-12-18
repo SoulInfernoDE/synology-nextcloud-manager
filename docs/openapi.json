@@ -1014,6 +1014,15 @@
           "maintenance": {
             "type": "boolean"
           },
+          "moved_at": {
+            "description": "The installation moved to another NAS (final state made): it stays in\nmaintenance mode here and the manager changes nothing until it is\nbrought back.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -1392,6 +1401,10 @@
       "MoveExportRequest": {
         "description": "Make a move package (`POST /api/v1/instances/{id}/move-packages`).",
         "properties": {
+          "final_state": {
+            "description": "The final state: maintenance mode on and the background job tasks\noff before the package is made; the installation counts as moved.",
+            "type": "boolean"
+          },
           "passphrase": {
             "description": "Passphrase for the encrypted parts; neither stored nor logged.",
             "type": "string"
@@ -4629,6 +4642,44 @@
           }
         },
         "summary": "Keep the current value of a setting; it is not offered as an improvement again until the recommendation changes"
+      }
+    },
+    "/api/v1/instances/{id}/move-back": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "After a final state: maintenance mode off and the background job tasks on again here; the installation is not moved any more",
+        "x-ncm-step-up": true
       }
     },
     "/api/v1/instances/{id}/move-packages": {

@@ -4,6 +4,23 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.5.4
+
+- Neu: **Endstand und Umschalten**. Auf dem alten NAS schaltet „Endstand
+  für den Umstieg“ den Wartungsmodus an und die Aufgaben für
+  Hintergrundjobs der Installation aus, bevor das Paket entsteht (beides
+  kommt bei einem Fehler zurück). Die Installation gilt dann als umgezogen:
+  Der Manager ändert nichts mehr an ihr und zeigt, wann sie umgezogen ist.
+- Auf dem neuen NAS wird der Endstand wie eine Probe eingerichtet, aber der
+  Datenordner muss genau zum Paket passen (Zählwerte je Ordner und
+  Stichproben-Prüfsummen); dann geht er mit seiner Aufgabe für
+  Hintergrundjobs online. Leiten Sie danach die Adresse auf das neue NAS.
+- Der Rückweg: „Hierher zurückholen“ auf dem alten NAS schaltet den
+  Wartungsmodus aus und die Hintergrundjobs wieder an, mit dem Hinweis,
+  dass die Änderungen des neuen NAS dort fehlen.
+- Den Endstand auf dem alten NAS kann man auch über die Kopplung vom neuen
+  NAS aus erstellen.
+
 ## 0.5.3
 
 - Neu: **Probe-Import auf dem neuen NAS** (Seite „Umzug auf ein neues NAS“,

@@ -67,8 +67,10 @@ preview of every change, a backup before it and an undo button after it.
   fetch the package itself. On
   the new NAS the manager checks the package (every part opened and
   compared) and what that NAS still needs, and sets the installation up
-  from it as a trial in maintenance mode, with the same folders, address
-  and secrets.
+  from it with the same folders, address and secrets: first as a trial in
+  maintenance mode, then from the final state, which stops the old NAS
+  (maintenance mode, background jobs off) and goes online on the new one;
+  the old NAS can be brought back.
 - **Diagnostic report** with masked names, addresses and secrets, ready to
   attach to a forum post.
 - **Desktop and Android apps** (Linux, Windows, macOS, Android) that pair with

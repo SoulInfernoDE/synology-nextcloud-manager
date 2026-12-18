@@ -22,6 +22,8 @@
   let ownRepeat = $state('');
   let noted = $state(false);
   let copied = $state(false);
+  let finalState = $state(false);
+  const moved = $derived(!!s.current?.moved_at);
 
   const native = $derived(s.current?.kind === 'native');
   const passphrase = $derived(own ? ownPass : generated);
@@ -70,12 +72,25 @@
     if (!(await s.ensureStepUp())) return;
     error = null;
     try {
-      job = await s.api.moveExport(s.selected, target.trim(), passphrase);
+      if (finalState && !confirm(t('move-final-confirm'))) return;
+      job = await s.api.moveExport(s.selected, target.trim(), passphrase, finalState);
+      finalState = false;
       // The passphrase stays with the user only.
       generated = '';
       ownPass = '';
       ownRepeat = '';
       noted = false;
+    } catch (e) {
+      error = s.message(e);
+    }
+  }
+
+  async function back() {
+    if (!s.selected || !confirm(t('move-back-confirm'))) return;
+    if (!(await s.ensureStepUp())) return;
+    try {
+      await s.api.moveBack(s.selected);
+      await s.refresh();
     } catch (e) {
       error = s.message(e);
     }
@@ -112,6 +127,13 @@
     <p class="notice">{t('move-native-only')}</p>
   {:else}
     <section class="card stack">
+      {#if moved}
+        <div class="notice warn stack">
+          <strong>{t('move-moved-title', { date: date(s.current?.moved_at ?? 0) })}</strong>
+          <span>{t('move-moved-text')}</span>
+          <div><button class="btn" onclick={back}>{t('move-back')}</button></div>
+        </div>
+      {/if}
       <h2>{t('move-create-title')}</h2>
       <label class="field"
         >{t('move-target')}
@@ -149,6 +171,14 @@
         </div>
         {#if generated}<p><code class="passphrase">{generated}</code></p>{/if}
       {/if}
+      <label class="check"
+        ><input type="checkbox" bind:checked={finalState} disabled={moved} />
+        <span
+          ><strong>{t('move-final')}</strong><br /><span class="muted small"
+            >{t('move-final-text')}</span
+          ></span
+        ></label
+      >
       <p class="notice warn">{t('move-passphrase-warning')}</p>
       <label class="check"
         ><input type="checkbox" bind:checked={noted} disabled={!passOk} />

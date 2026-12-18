@@ -22,6 +22,7 @@
   let passphrase = $state('');
   let noted = $state(false);
   let remoteJob = $state<Job | null>(null);
+  let remoteFinal = $state(false);
   // The copy to this NAS.
   let localTarget = $state('');
   let fetchJob = $state<Job | null>(null);
@@ -111,12 +112,15 @@
       await s.api.moveSourceStepUp(source.id, remotePassword, remoteCode || null);
       remotePassword = '';
       remoteCode = '';
+      if (remoteFinal && !confirm(t('move-final-confirm'))) return;
       remoteJob = await s.api.moveSourceExport(
         source.id,
         instance,
         remoteTarget.trim(),
         passphrase,
+        remoteFinal,
       );
+      remoteFinal = false;
       passphrase = '';
       noted = false;
       for (;;) {
@@ -244,6 +248,14 @@
           <label class="check"
             ><input type="checkbox" bind:checked={noted} disabled={!passphrase} />
             {t('move-passphrase-noted')}</label
+          >
+          <label class="check"
+            ><input type="checkbox" bind:checked={remoteFinal} />
+            <span
+              ><strong>{t('move-final')}</strong><br /><span class="muted small"
+                >{t('move-final-text')}</span
+              ></span
+            ></label
           >
           <label class="field"
             >{t('move-fetch-remote-password')}<input

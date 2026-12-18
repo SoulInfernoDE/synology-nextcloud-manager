@@ -96,11 +96,13 @@ export class Api {
     this.call<T.Job>('POST', `/api/v1/instances/${id}/restore`, { backup });
   movePackages = (id: string) =>
     this.call<T.MovePackage[]>('GET', `/api/v1/instances/${id}/move-packages`);
-  moveExport = (id: string, targetDir: string, passphrase: string) =>
+  moveExport = (id: string, targetDir: string, passphrase: string, finalState = false) =>
     this.call<T.Job>('POST', `/api/v1/instances/${id}/move-packages`, {
       target_dir: targetDir,
       passphrase,
+      final_state: finalState,
     });
+  moveBack = (id: string) => this.call<unknown>('POST', `/api/v1/instances/${id}/move-back`);
   deleteMovePackage = (id: string, name: string) =>
     this.call<unknown>('DELETE', `/api/v1/instances/${id}/move-packages/${name}`);
   movePassphrase = () => this.call<{ passphrase: string }>('POST', '/api/v1/move/passphrase');
@@ -122,10 +124,17 @@ export class Api {
     );
   moveSourceStepUp = (id: string, password: string, otp: string | null) =>
     this.call<unknown>('POST', `/api/v1/move/sources/${id}/step-up`, { password, otp });
-  moveSourceExport = (id: string, instance: string, targetDir: string, passphrase: string) =>
+  moveSourceExport = (
+    id: string,
+    instance: string,
+    targetDir: string,
+    passphrase: string,
+    finalState = false,
+  ) =>
     this.call<T.Job>('POST', `/api/v1/move/sources/${id}/instances/${instance}/move-packages`, {
       target_dir: targetDir,
       passphrase,
+      final_state: finalState,
     });
   moveSourceJob = (id: string, job: string) =>
     this.call<T.Job>('GET', `/api/v1/move/sources/${id}/jobs/${job}`);

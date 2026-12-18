@@ -172,6 +172,17 @@ Das neue NAS eines Umzugs wird ein gekoppeltes Gerät des alten.
 - Das PHP-Profil verliert die Felder, die Web Station selbst setzt
   (`uuid`, `enable`, Besitzer), und bekommt die Backend-Nummer dieses NAS.
 
+## Änderungen in 0.5.4
+
+| Helfer-Anfrage | Was sie tut | Was weiter abgelehnt wird |
+|---|---|---|
+| `MoveExport` mit `kind: final` | schaltet den Wartungsmodus an und die DSM-Aufgaben aus, die `cron.php` der Installation starten, und schreibt dann das Paket; bei einem Fehler wird beides zurückgeschaltet | wie bisher |
+| `MoveBack` | Wartungsmodus aus und diese Aufgaben wieder an | Aufgaben anderer Installationen |
+
+Solange eine Installation als umgezogen gilt, lehnt der Agent jede Änderung
+an ihr ab, bis sie zurückgeholt wird, damit das alte NAS nicht versehentlich
+weiter bedient, während das neue live ist.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

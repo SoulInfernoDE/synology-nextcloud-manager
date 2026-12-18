@@ -170,6 +170,15 @@ alten und nutzt dort die Endpunkte oben:
   `move-fetch`; eine angehaltene Kopie geht dort weiter, wo sie stand).
   `GET /api/v1/move/received` listet geholte Pakete.
 
+**Endstand und Umschalten.** `POST /api/v1/instances/{id}/move-packages`
+mit `"final_state": true` schaltet den Wartungsmodus an und die Aufgaben für
+Hintergrundjobs der Installation aus, bevor das Paket entsteht (beides wird
+bei einem Fehler zurückgeschaltet). Die Installation gilt dann als
+umgezogen (`moved_at` in ihrer Zusammenfassung): Pläne, Updates, Rückgängig
+und ein zweiter Endstand werden mit `move-instance-moved` abgelehnt.
+`POST /api/v1/instances/{id}/move-back` (Step-up) ist der Rückweg:
+Wartungsmodus aus, Aufgaben wieder an, nicht mehr umgezogen.
+
 **Einrichten aus einem Paket.** `POST /api/v1/move/import` mit
 `{"dir": …, "passphrase": …}` (Step-up, Auftrag `move-import`) richtet die
 Installation aus einem geprüften Paket mit denselben Ordnern und derselben

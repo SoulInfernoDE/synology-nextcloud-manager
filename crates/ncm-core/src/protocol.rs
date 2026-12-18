@@ -342,6 +342,11 @@ pub enum Request {
         #[serde(default)]
         profile: Option<Box<ncm_api::Profile>>,
     },
+    /// Back on the old NAS after a move's final state: maintenance mode off
+    /// and the installation's background job tasks on again.
+    MoveBack {
+        instance: InstanceRef,
+    },
     /// The clear manifest of a move package and whether its parts are there.
     MovePackageInfo {
         dir: String,
@@ -574,10 +579,7 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             if !crate::movepkg::valid_passphrase(passphrase) {
                 return Err(Refused::Content("passphrase".into()));
             }
-            // The final state (maintenance mode, cron off) comes with the switch.
-            if *kind != crate::movepkg::PackageKind::Trial {
-                return Err(Refused::Command("move-final".into()));
-            }
+            let _ = kind;
             Ok(())
         }
         Request::MoveImport { dir, passphrase, .. } | Request::MoveInspect { dir, passphrase } => {
@@ -608,6 +610,7 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             }
             Ok(())
         }
+        Request::MoveBack { instance } => check_instance(instance),
         Request::MovePackageInfo { dir } | Request::MovePackageDelete { dir } => {
             if crate::movepkg::valid_package_dir(dir) {
                 Ok(())
@@ -872,7 +875,6 @@ mod tests {
             ("/volume1/@appstore", pass, PackageKind::Trial, ""),
             ("/volume1", pass, PackageKind::Trial, ""),
             ("/etc", pass, PackageKind::Trial, ""),
-            ("/volume1/backup", pass, PackageKind::Final, ""),
             ("/volume1/backup", pass, PackageKind::Trial, "/etc/x"),
         ] {
             assert!(precheck(&export(target, p, kind, project)).is_err(), "{target} {p} {kind:?} {project}");

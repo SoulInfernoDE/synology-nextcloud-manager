@@ -92,6 +92,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/instances/{id}/restore", post(restore))
         .route("/api/v1/instances/{id}/move-packages", get(move_packages).post(move_export))
         .route("/api/v1/instances/{id}/move-packages/{name}", axum::routing::delete(move_package_delete))
+        .route("/api/v1/instances/{id}/move-back", post(move_back))
         .route("/api/v1/instances/{id}/move-packages/{name}/files/{file}", get(move_package_file))
         .route("/api/v1/move/passphrase", post(move_passphrase))
         .route("/api/v1/move/inspect", post(move_inspect))
@@ -555,6 +556,7 @@ async fn apply(
     }
     // Always, whatever the stored plan says: every change reaches root.
     require_step_up(&app, &caller)?;
+    not_moved(&app, &id)?;
     start(&app, &caller, Spec::Apply { instance: id.clone(), plan: req.plan.clone() }, "apply", &format!("{id} {}", req.plan))
 }
 
@@ -573,6 +575,7 @@ async fn update(
         return Err(fail(StatusCode::BAD_REQUEST, "not-adopted"));
     }
     require_step_up(&app, &caller)?;
+    not_moved(&app, &id)?;
     start(&app, &caller, Spec::Update { instance: id.clone(), request: req }, "update", &id)
 }
 
@@ -616,6 +619,7 @@ async fn restore(
 ) -> R<ncm_api::Job> {
     known(&app, &id)?;
     require_step_up(&app, &caller)?;
+    not_moved(&app, &id)?;
     if !req.backup.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || req.backup.len() > 64 {
         return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
     }
@@ -651,13 +655,52 @@ async fn move_export(
     if !ncm_core::movepkg::valid_passphrase(&req.passphrase) {
         return Err(fail(StatusCode::BAD_REQUEST, "move-passphrase-invalid"));
     }
-    start(
-        &app,
-        &caller,
-        Spec::MoveExport { instance: id.clone(), target_dir: target.clone(), passphrase: req.passphrase },
-        "move-export",
-        &format!("{id} {target}"),
-    )
+    if req.final_state && r.moved_at.is_some() {
+        return Err(fail(StatusCode::CONFLICT, "move-instance-moved"));
+    }
+    let action = if req.final_state { "move-export-final" } else { "move-export" };
+    let spec =
+        Spec::MoveExport { instance: id.clone(), target_dir: target.clone(), passphrase: req.passphrase, final_state: req.final_state };
+    start(&app, &caller, spec, action, &format!("{id} {target}"))
+}
+
+/// Changes refused while the installation counts as moved.
+fn not_moved(app: &App, id: &str) -> Result<(), Failure> {
+    if app.store.read(|s| s.instances.get(id).is_some_and(|r| r.moved_at.is_some())) {
+        return Err(fail(StatusCode::CONFLICT, "move-instance-moved"));
+    }
+    Ok(())
+}
+
+/// The way back on the old NAS after a final state: maintenance mode off,
+/// the background job tasks on again; the installation is not moved any
+/// more. Needs step-up.
+async fn move_back(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<Value> {
+    let r = known(&app, &id)?;
+    require_step_up(&app, &caller)?;
+    if r.moved_at.is_none() {
+        return Err(fail(StatusCode::CONFLICT, "move-instance-not-moved"));
+    }
+    let app2 = Arc::clone(&app);
+    let reference = r.reference();
+    let answer = tokio::task::spawn_blocking(move || app2.ask(&ncm_core::protocol::Request::MoveBack { instance: reference }))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    match answer {
+        Ok(v) => {
+            app.store.write(|s| {
+                if let Some(x) = s.instances.get_mut(&id) {
+                    x.moved_at = None;
+                }
+            });
+            record(&app, &caller, "move-back", &id, "ok");
+            Ok(Json(v))
+        }
+        Err(e) => {
+            record(&app, &caller, "move-back", &id, "failed");
+            Err(Failure::from(crate::engine::helper_error(&e)))
+        }
+    }
 }
 
 async fn move_package_delete(

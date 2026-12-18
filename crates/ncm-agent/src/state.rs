@@ -99,6 +99,9 @@ pub struct InstanceRecord {
     /// Targets saved before 0.4.0 get it once at the next check.
     #[serde(default)]
     pub kept_known: bool,
+    /// When the final state of a move was made here.
+    #[serde(default)]
+    pub moved_at: Option<u64>,
 }
 
 impl InstanceRecord {
@@ -118,6 +121,7 @@ impl InstanceRecord {
             health: counts.health(),
             counts,
             checked_at: self.checked_at,
+            moved_at: self.moved_at,
         }
     }
 
