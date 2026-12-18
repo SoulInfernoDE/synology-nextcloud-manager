@@ -190,4 +190,12 @@ PHP 8.4 and Container Manager. Scenarios:
     clean integrity check, `cron.php` runs. The way back on the first DSM
     switches maintenance mode off and the task on again.
 
+25. **Own database containers:** the production-like installation of the
+    test DSM (native, MariaDB and Redis in a Compose project not made by the
+    manager, data folder inside that project) moves to the second DSM, where
+    the project was started with an empty database folder. The check names
+    the own project, the import starts no compose file and fills the
+    database; afterwards users, apps, web answers and the integrity check
+    equal the old NAS.
+
 Test addresses use `example.test`; no real system is involved.

@@ -61,6 +61,9 @@ pub struct Nas {
     pub imported: Vec<ncm_core::protocol::MoveImportPart>,
     /// The data folder here differs from the package's inventory.
     pub data_differs: bool,
+    /// Database and Redis of the packaged installation are a Compose
+    /// project of the user's own.
+    pub foreign_project: bool,
 }
 
 impl Nas {
@@ -393,7 +396,9 @@ impl Nas {
                     "architecture": "x86_64", "size": 4000, "hostname": "cloud.example.test", "webroot": "/volume1/web/moved",
                     "data": "/volume1/moved-data", "project": "/volume1/docker/moved", "backend": "apache", "php_profile": "NC",
                     "hsts": true, "trusted_domains": ["cloud.example.test"], "secrets": ["db_password", "redis_password"],
-                    "config_files": ["config.php"], "project_files": ["compose.yaml", ".env"], "blocks": ["apache_user_conf"],
+                    "config_files": ["config.php"],
+                    "project_files": if self.foreign_project { json!([]) } else { json!(["compose.yaml", ".env"]) },
+                    "blocks": ["apache_user_conf"],
                     "cron_tasks": ["Nextcloud cron"], "apps": 51, "program_files": 28759, "program_bytes": 800_000_000u64,
                     "program_links": 121, "program_refused": 0, "database_bytes": 600_000, "data_folders": 3, "data_files": 81,
                     "data_bytes": 77_000_000u64, "data_marker": true, "checks": [],

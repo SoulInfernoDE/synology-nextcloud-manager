@@ -799,7 +799,14 @@ fn move_import(run: &Run, dir: &str, passphrase: &str) -> Outcome {
         php: p.runtime.php_version.clone(),
     };
     let mut containers = Vec::new();
-    if !p.paths.project.is_empty() {
+    // The manager's own project only: containers of a project of the user's
+    // own are brought and started by the user (the database step waits for
+    // them and needs their database empty).
+    let own_project = !inspection.project_files.is_empty();
+    if !own_project {
+        containers.push(Request::Ping);
+    }
+    if own_project && !p.paths.project.is_empty() {
         containers.push(Request::EnsureFolder { path: p.paths.project.clone(), uid: 0, gid: 0, mode: 0o755 });
         containers.push(part(Part::Project));
         if p.database.kind == DatabaseKind::MariadbContainer {
@@ -834,7 +841,7 @@ fn move_import(run: &Run, dir: &str, passphrase: &str) -> Outcome {
             containers.push(Request::EnsureFolder { path: p.paths.backups.clone(), uid: 0, gid: 0, mode: 0o700 });
         }
         containers.push(Request::Compose { project: p.paths.project.clone(), action: ComposeAction::Up });
-    } else if !p.paths.backups.is_empty() {
+    } else if own_project && !p.paths.backups.is_empty() {
         containers.push(Request::EnsureFolder { path: p.paths.backups.clone(), uid: 0, gid: 0, mode: 0o700 });
     }
     let groups: Vec<(usize, Vec<Request>)> = vec![

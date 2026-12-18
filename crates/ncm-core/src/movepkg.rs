@@ -434,8 +434,19 @@ pub fn target_checks(i: &ncm_api::MoveInspection, facts: &ncm_api::SystemFacts, 
     if i.backend == "apache" {
         out.push(check("move-check-apache", if facts.apache24 { Ok } else { Critical }, &[]));
     }
-    if !i.project_files.is_empty() {
+    // Database and Redis in a Compose project of the user's own: the
+    // manager does not start foreign compose files as root; the user brings
+    // the project (without its database folder) and starts it first.
+    let own_containers = i.project_files.is_empty()
+        && i.profile.as_ref().is_some_and(|p| {
+            p.database.kind == ncm_api::DatabaseKind::MariadbContainer || p.cache.kind == ncm_api::CacheKind::RedisContainer
+        });
+    if !i.project_files.is_empty() || own_containers {
         out.push(check("move-check-container-manager", if facts.container_manager { Ok } else { Critical }, &[]));
+    }
+    if own_containers {
+        let project = i.profile.as_ref().map(|p| p.paths.project.clone()).unwrap_or_default();
+        out.push(check("move-check-own-containers", Warning, &[("path", project)]));
     }
     let mut paths: Vec<&str> = vec![i.webroot.as_str(), i.data.as_str()];
     if !i.project.is_empty() {
@@ -652,6 +663,18 @@ $CONFIG = array (
         let checks = target_checks(&inspection(), &facts(), &[]);
         assert!(checks.iter().all(|c| c.state <= ncm_api::Severity::Info), "{:?}", states(&checks));
         assert_eq!(checks.iter().filter(|c| c.key == "move-check-volume").count(), 3);
+    }
+
+    #[test]
+    fn own_containers_are_named() {
+        let mut i = inspection();
+        i.project_files.clear();
+        i.profile = Some(Box::new(ncm_api::Profile::default()));
+        let s = states(&target_checks(&i, &facts(), &[]));
+        assert!(s.contains(&("move-check-own-containers".to_string(), ncm_api::Severity::Warning)), "{s:?}");
+        assert!(s.contains(&("move-check-container-manager".to_string(), ncm_api::Severity::Ok)), "{s:?}");
+        i.project_files = vec!["compose.yaml".into()];
+        assert!(!states(&target_checks(&i, &facts(), &[])).iter().any(|(k, _)| k == "move-check-own-containers"));
     }
 
     #[test]

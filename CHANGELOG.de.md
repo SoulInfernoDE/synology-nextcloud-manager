@@ -4,6 +4,16 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.5.5
+
+- Neu: Umzug einer Installation, deren **Datenbank und Redis in einem
+  eigenen Compose-Projekt** laufen (nicht in einem des Managers), wie bei
+  vielen von Hand eingerichteten Systemen. Die Prüfung nennt dieses
+  Projekt; bringen Sie es ohne seinen Datenbank-Ordner auf das neue NAS und
+  starten Sie es mit leerer Datenbank. Der Import füllt dann die Datenbank
+  über den Socket, den config.php nennt, und startet selbst keine
+  Compose-Datei, sodass nichts aus einem Paket als root läuft.
+
 ## 0.5.4
 
 - Neu: **Endstand und Umschalten**. Auf dem alten NAS schaltet „Endstand

@@ -213,4 +213,12 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Rückweg auf dem ersten DSM schaltet den Wartungsmodus aus und die
     Aufgabe wieder an.
 
+25. **Eigene Datenbank-Container:** Die produktionsähnliche Installation des
+    Test-DSM (nativ, MariaDB und Redis in einem nicht vom Manager angelegten
+    Compose-Projekt, Datenordner in diesem Projekt) zieht auf das zweite DSM,
+    wo das Projekt mit leerem Datenbank-Ordner gestartet wurde. Die Prüfung
+    nennt das eigene Projekt, der Import startet keine Compose-Datei und
+    füllt die Datenbank; danach gleichen Benutzer, Apps, Web-Antworten und
+    Integritätsprüfung dem alten NAS.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

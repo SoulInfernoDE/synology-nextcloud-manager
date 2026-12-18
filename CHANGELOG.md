@@ -4,6 +4,15 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.5.5
+
+- New: moving an installation whose **database and Redis run in a Compose
+  project of your own** (not one the manager made), as on many hand-made
+  setups. The check names that project; bring it to the new NAS without its
+  database folder and start it with an empty database. The import then
+  fills the database through the socket config.php names and starts no
+  compose file itself, so nothing from a package runs as root.
+
 ## 0.5.4
 
 - New: **the final state and the switch**. On the old NAS, "Final state

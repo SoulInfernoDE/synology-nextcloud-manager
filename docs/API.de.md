@@ -187,7 +187,11 @@ Abweichungen nur, ein Endstand muss passen), dann Geheimnisse,
 Projektdateien und Container des Managers, das PHP-Profil, die
 PHP-Einstellungen der Kommandozeile und die Blöcke des Managers, der
 Programmordner, `config/*.php`, die Datenbank, Dienst und Portal von Web
-Station, gehärtete Rechte. Eine Probe bleibt im Wartungsmodus ohne Aufgabe
+Station, gehärtete Rechte. Datenbank und Redis in einem eigenen
+Compose-Projekt des Nutzers startet der Manager nicht (Prüfung
+`move-check-own-containers`): Der Nutzer bringt dieses Projekt ohne seinen
+Datenbank-Ordner mit und startet es; der Datenbank-Schritt wartet darauf und
+braucht die Datenbank leer. Eine Probe bleibt im Wartungsmodus ohne Aufgabe
 für Hintergrundjobs; ein Endstand geht mit seiner Aufgabe online. Die
 Installation wird mit dem Soll des Pakets übernommen. Ein Import darf über
 einen früheren laufen: Ersetzt werden nur Webroot, PHP-Profil und

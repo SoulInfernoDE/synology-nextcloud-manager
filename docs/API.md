@@ -175,7 +175,11 @@ the data folder must already be here (a trial only reports differences, a
 final state must match), then the manager's secrets, project files and
 containers, the PHP profile, PHP's command line settings and the manager's
 blocks, the program folder, `config/*.php`, the database, Web Station's
-service and portal, hardened permissions. A trial stays in maintenance mode
+service and portal, hardened permissions. Database and Redis in a Compose
+project of the user's own are not started by the manager (check
+`move-check-own-containers`): the user brings that project without its
+database folder and starts it; the database step waits for it and needs the
+database empty. A trial stays in maintenance mode
 without a background job task; a final state goes online with its task. The
 installation is adopted with the package's target. An import may run again
 over an earlier one: only the webroot, the PHP profile and the database that

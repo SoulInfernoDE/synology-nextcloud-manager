@@ -183,6 +183,14 @@ Solange eine Installation als umgezogen gilt, lehnt der Agent jede Änderung
 an ihr ab, bis sie zurückgeholt wird, damit das alte NAS nicht versehentlich
 weiter bedient, während das neue live ist.
 
+## Änderungen in 0.5.5
+
+Ein eigenes Compose-Projekt des Nutzers (Datenbank und Redis nicht im
+Projekt des Managers) wird nie aus einem Paket gestartet: Seine
+Compose-Datei könnte beliebiges als root ausführen. Der Nutzer bringt es
+mit und startet es; der Import füllt nur seine leere Datenbank über den
+Socket, den `config.php` nennt.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

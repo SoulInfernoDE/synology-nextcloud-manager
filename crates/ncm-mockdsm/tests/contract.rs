@@ -840,6 +840,44 @@ async fn the_final_state_moves_the_installation() {
     assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/move-back"), None).await.unwrap().status, 409);
 }
 
+/// Database and Redis in a Compose project of the user's own: the import
+/// names it, starts no compose file and leaves its folders alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn own_containers_are_left_to_the_user() {
+    use ncm_core::protocol::{MoveImportPart as Part, Request};
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    mock.nas.lock().unwrap().foreign_project = true;
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let pass = ncm_core::movepkg::passphrase_from(&[6; 30]);
+    let made = c
+        .call(
+            "POST",
+            &format!("/api/v1/instances/{id}/move-packages"),
+            Some(json!({ "target_dir": "/volume1/backup", "passphrase": pass })),
+        )
+        .await
+        .unwrap();
+    let dir = wait_job(&c, made.body["id"].as_str().unwrap()).await["result"]["dir"].as_str().unwrap().to_string();
+    let inspect = c.call("POST", "/api/v1/move/inspect", Some(json!({ "dir": dir, "passphrase": pass }))).await.unwrap();
+    let report = wait_job(&c, inspect.body["id"].as_str().unwrap()).await;
+    let checks: Vec<(&str, &str)> =
+        report["result"]["checks"].as_array().unwrap().iter().map(|c| (c["key"].as_str().unwrap(), c["state"].as_str().unwrap())).collect();
+    assert!(checks.contains(&("move-check-own-containers", "warning")), "{checks:?}");
+    let before = mock.nas.lock().unwrap().requests.len();
+    let job = c.call("POST", "/api/v1/move/import", Some(json!({ "dir": dir, "passphrase": pass }))).await.unwrap();
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let requests = mock.nas.lock().unwrap().requests[before..].to_vec();
+    assert!(!requests.iter().any(|r| matches!(r, Request::Compose { .. } | Request::EnsureFolder { .. })), "{requests:?}");
+    assert!(!mock.nas.lock().unwrap().imported.contains(&Part::Project));
+    assert!(mock.nas.lock().unwrap().imported.contains(&Part::Database));
+}
+
 /// A PHP profile shared with another website: a PHP change says so, and
 /// the installation can get a profile of its own first; the target follows
 /// its name, and the next change leaves the shared one alone.

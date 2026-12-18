@@ -180,6 +180,13 @@ While an installation counts as moved, the agent refuses every change to
 it until it is brought back, so the old NAS cannot go on serving by
 accident while the new one is live.
 
+## Changes in 0.5.5
+
+A Compose project of the user's own (database and Redis not in the
+manager's project) is never started from a package: its compose file could
+run anything as root. The user brings and starts it; the import only fills
+its empty database through the socket that `config.php` names.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two
