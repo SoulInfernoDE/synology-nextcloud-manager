@@ -13,6 +13,7 @@
     clone,
     shown,
     useRecommendation as applyRecommendation,
+    put,
   } from '../lib/target';
   import { t } from '../i18n.svelte';
   import { useState } from '../state.svelte';
@@ -191,6 +192,32 @@
     if (key === 'nextcloud.trusted_domains')
       domains = ((at(rec, key) as string[]) ?? []).join('\n');
   }
+  // The target back to what the installation has now, for one setting or
+  // all that are not applied: for an old target the installation never had.
+  function useCurrent(key: string) {
+    const x = byKey[key];
+    if (!x || x.current === null || x.current === undefined || key.startsWith('kept.')) return;
+    const old = at(p, key);
+    if (key === 'nextcloud.trusted_domains') {
+      domains = x.current;
+      return;
+    }
+    if (typeof old === 'number') {
+      const n = Number(x.current);
+      if (Number.isFinite(n)) put(p, key, n);
+    } else if (typeof old === 'boolean') {
+      put(p, key, x.current === 'true');
+    } else if (typeof old === 'string') {
+      put(p, key, x.current);
+    }
+  }
+  function useCurrentAll() {
+    for (const x of report?.settings ?? []) if (!x.applied) useCurrent(x.key);
+  }
+  const pendingCount = $derived(
+    (report?.settings ?? []).filter((x) => !x.applied && !x.key.startsWith('kept.')).length,
+  );
+
   function useRecommendations(area: SettingsArea) {
     for (const x of report?.settings ?? [])
       if (x.area === area && x.own_choice) useRecommendation(x.key);
@@ -233,6 +260,12 @@
     {/if}
   </div>
   <p class="muted">{t('settings-page-text')}</p>
+  {#if pendingCount > 0}
+    <div class="notice warn row spread">
+      <span>{t('settings-not-applied', { count: pendingCount })}</span>
+      <button class="btn small" onclick={useCurrentAll}>{t('settings-use-current-all')}</button>
+    </div>
+  {/if}
 
   {#if !s.current?.adopted || !s.detail?.profile}
     <p class="notice">{t('expert-not-adopted')}</p>
@@ -533,6 +566,19 @@
             />{@render meta('php.max_execution_time')}</label
           >
           <label class="field"
+            >{t('settings-php-input-time')}<input
+              type="number"
+              min="-1"
+              bind:value={p.php.max_input_time}
+            />{@render meta('php.max_input_time')}</label
+          >
+          <label class="field"
+            >{t('settings-php-apcu')}<input
+              bind:value={p.php.apcu_shm_size}
+              placeholder="128M"
+            />{@render meta('php.apcu_shm_size')}</label
+          >
+          <label class="field"
             >{t('settings-php-opcache')}<input
               type="number"
               min="64"
@@ -817,7 +863,18 @@
   {#if x}
     <span class="meta small">
       <span class="muted">{t('settings-now')}: <code>{shown(x.current, key)}</code></span>
-      {#if !x.applied}<span class="badge warning">{t('settings-pending')}</span>{/if}
+      {#if !x.applied}<span class="badge warning">{t('settings-pending')}</span>
+        {#if x.current !== null && x.current !== undefined && !key.startsWith('kept.')}
+          <button
+            type="button"
+            class="btn ghost small"
+            onclick={(e) => {
+              e.preventDefault();
+              useCurrent(key);
+            }}>{t('settings-use-current')}</button
+          >
+        {/if}
+      {/if}
       {#if x.own_choice}
         <span class="badge info">{t('settings-own-choice')}</span>
         <span class="muted"

@@ -370,6 +370,45 @@ async fn settings_page_switches_redis_and_undoes_it() {
     assert!(!pw.body.to_string().contains("s3cret"));
 }
 
+/// A single improvement plans only its own value, even when the target
+/// differs in others too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_single_improvement_plans_only_its_value() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    let mut p = c.call("GET", &format!("/api/v1/instances/{id}/profile"), None).await.unwrap().body;
+    p["php"]["memory_limit"] = json!("2G");
+    p["php"]["opcache_memory_mb"] = json!(333);
+    for k in ["memory_limit", "opcache.memory_consumption"] {
+        p["kept"]["php_ini"].as_object_mut().unwrap().remove(k);
+    }
+    let diff = |plan: &Value| {
+        plan["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["diff"].as_str().unwrap_or_default().to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let whole = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({"profile": p, "areas": ["php"]}))).await.unwrap();
+    assert_eq!(whole.status, 200, "{}", whole.body);
+    assert!(diff(&whole.body).contains("+opcache.memory_consumption = 333"), "{}", diff(&whole.body));
+    let single = c
+        .call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({"profile": p, "areas": ["php"], "only": ["php.memory_limit"]})))
+        .await
+        .unwrap();
+    assert_eq!(single.status, 200, "{}", single.body);
+    conforms("Plan", &single.body);
+    let d = diff(&single.body);
+    assert!(d.contains("+memory_limit = 2G") && !d.contains("opcache.memory_consumption = 333"), "{d}");
+}
+
 /// A PHP profile shared with another website: a PHP change says so, and
 /// the installation can get a profile of its own first; the target follows
 /// its name, and the next change leaves the shared one alone.

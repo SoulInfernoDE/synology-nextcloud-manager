@@ -128,4 +128,10 @@ PHP 8.4 and Container Manager. Scenarios:
     `ovs-system` is not listed; a complete list counts as "only if needed",
     and the improvement names only the folders added and removed.
 
+19. **A single improvement on an old target:** with a target holding APCu
+    128M and `max_input_time` 3600 while the profile has 513M and -1, fixing
+    `memory_limit` plans only `memory_limit`; the settings page shows the two
+    as not applied and "set the target to the current state" makes them
+    match. A time zone the profile does not set is not added.
+
 Test addresses use `example.test`; no real system is involved.

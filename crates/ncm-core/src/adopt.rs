@@ -295,13 +295,19 @@ pub fn kept_as_found(target: &Profile, o: &Observed, facts: &SystemFacts) -> ncm
     p.kept = ncm_api::Kept::default();
     let p = &mut p;
     if p.runtime.kind == RuntimeKind::Native {
+        // What the Web Station profile sets; PHP's defaults (such as the
+        // package's time zone) count as not set.
+        let in_profile = |k: &str| match o.web_profile.as_ref().and_then(|w| w.get("php_settings")) {
+            Some(settings) => settings.get(k).is_some(),
+            None => o.php_fpm.contains_key(k),
+        };
         // PHP values without a field of their own.
         for (k, generated) in php::fpm_settings(p) {
             // A value of its own field was read above; only a missing one is kept.
-            if php::FIELD_KEYS.contains(&k.as_str()) && o.php_fpm.contains_key(&k) {
+            if php::FIELD_KEYS.contains(&k.as_str()) && in_profile(&k) {
                 continue;
             }
-            let found = o.php_fpm.get(&k).cloned().unwrap_or_default();
+            let found = if in_profile(&k) { o.php_fpm.get(&k).cloned().unwrap_or_default() } else { String::new() };
             if found.trim_matches('"') != generated.trim_matches('"') {
                 p.kept.php_ini.insert(k, found);
             }

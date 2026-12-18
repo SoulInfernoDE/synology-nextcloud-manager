@@ -2119,6 +2119,13 @@
             },
             "type": "array"
           },
+          "only": {
+            "description": "A single improvement: the setting keys it takes from `profile`; only\ntheir values change, everything else stays as it is on the NAS.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "own_php_profile": {
             "description": "Give the installation a PHP profile of its own (a copy of the one it\nshares with other websites); nothing else is planned.",
             "type": "boolean"

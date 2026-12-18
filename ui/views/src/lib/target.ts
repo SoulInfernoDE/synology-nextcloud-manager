@@ -88,6 +88,8 @@ const LABELS: Record<string, string> = {
   'php.upload_max_filesize': 'settings-php-upload',
   'php.post_max_size': 'settings-php-post',
   'php.max_execution_time': 'settings-php-time',
+  'php.max_input_time': 'settings-php-input-time',
+  'php.apcu_shm_size': 'settings-php-apcu',
   'php.opcache_memory_mb': 'settings-php-opcache',
   'php.opcache_interned_strings_mb': 'settings-php-interned',
   'php.timezone': 'settings-php-timezone',

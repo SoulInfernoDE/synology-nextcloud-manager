@@ -815,6 +815,8 @@ settings-php-upload = Largest upload
 settings-php-upload-hint = The desktop and phone apps upload in chunks, so this mainly limits uploads in the browser.
 settings-php-post = Largest request
 settings-php-time = Longest run time (seconds)
+settings-php-input-time = Longest time to receive a request (seconds, -1 = no limit)
+settings-php-apcu = Memory of the local cache APCu
 settings-php-opcache = Memory for compiled PHP (MB)
 settings-php-interned = Memory for PHP strings (MB)
 settings-php-timezone = Time zone
@@ -920,6 +922,8 @@ settings-now = Now
 settings-pending = Not applied
 settings-own-choice = Your choice
 settings-recommended = Recommended
+settings-use-current = Take the current value
+settings-use-current-all = Set the target to the current state
 settings-use-recommendation = Use the recommendation
 settings-use-recommendations = Use the recommendations
 settings-recommendation-changed = The recommendation changed

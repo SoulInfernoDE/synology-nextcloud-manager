@@ -76,7 +76,7 @@
 </script>
 
 {#if target}
-  <PlanDialog findings={[]} profile={target.profile} areas={target.areas} {onclose} />
+  <PlanDialog findings={[]} profile={target.profile} areas={target.areas} only={keys} {onclose} />
 {:else}
   <Dialog title={t('improve-title')} {onclose}>
     {#if error}<p class="notice bad" role="alert">{error}</p>{/if}

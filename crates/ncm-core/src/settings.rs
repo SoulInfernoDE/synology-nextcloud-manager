@@ -121,6 +121,24 @@ const DEFS: &[Def] = &[
         current: |o, _, _| fpm(o, "max_execution_time"),
     },
     Def {
+        key: "php.max_input_time",
+        area: SettingsArea::Php,
+        native_only: true,
+        unset: Some("php:max_input_time"),
+        cmp: Cmp::Number,
+        target: |p, _| Some(p.php.max_input_time.to_string()),
+        current: |o, _, _| fpm(o, "max_input_time"),
+    },
+    Def {
+        key: "php.apcu_shm_size",
+        area: SettingsArea::Php,
+        native_only: true,
+        unset: Some("php:apc.shm_size"),
+        cmp: Cmp::Size,
+        target: |p, _| Some(p.php.apcu_shm_size.clone()),
+        current: |o, _, _| fpm(o, "apc.shm_size"),
+    },
+    Def {
         key: "php.opcache_memory_mb",
         area: SettingsArea::Php,
         native_only: true,
@@ -522,6 +540,64 @@ const DEFS: &[Def] = &[
     },
 ];
 
+/// What a single improvement may change, from the setting keys it takes;
+/// the rest of the installation stays as it is, even where the stored
+/// target says otherwise (the settings page applies those).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Limit {
+    /// PHP values of the Web Station profile.
+    pub ini: Vec<String>,
+    /// The profile's `open_basedir`.
+    pub open_basedir: bool,
+    /// Nextcloud system values (first part of the key).
+    pub nextcloud: Vec<String>,
+    /// Nextcloud's background job mode.
+    pub background: bool,
+}
+
+/// The [`Limit`] of the settings `keys`; `stored` is the target before.
+pub fn limit(keys: &[String], stored: &Profile) -> Limit {
+    let mut l = Limit::default();
+    for key in keys {
+        if let Some(d) = DEFS.iter().find(|d| d.key == key.as_str())
+            && let Some(u) = d.unset
+        {
+            match u.strip_prefix("php:") {
+                Some(ini) => l.ini.push(ini.to_string()),
+                None if !u.starts_with("app:") => l.nextcloud.push(u.to_string()),
+                None => {}
+            }
+        }
+        match key.as_str() {
+            "nextcloud.trusted_domains" => l.nextcloud.push("trusted_domains".into()),
+            "nextcloud.background_mode" | "cron.interval_minutes" => l.background = true,
+            "kept.open_basedir" => l.open_basedir = true,
+            // The manager's values for everything kept as found.
+            "kept.php_ini" => l.ini.extend(crate::config::php::managed_ini(stored)),
+            "kept.nextcloud_unset" => {
+                l.nextcloud.extend(stored.kept.nextcloud_unset.iter().filter(|k| !k.starts_with("app:")).cloned());
+            }
+            k if k.starts_with("cache.") || k == "php.sessions_in_redis" => l.ini.extend(
+                [
+                    "session.save_handler",
+                    "session.save_path",
+                    "redis.session.locking_enabled",
+                    "redis.session.lock_retries",
+                    "redis.session.lock_wait_time",
+                ]
+                .map(String::from),
+            ),
+            k if k.starts_with("database.") => l.ini.extend(["mysqli.default_socket", "pdo_mysql.default_socket"].map(String::from)),
+            _ => {}
+        }
+    }
+    l.ini.sort();
+    l.ini.dedup();
+    l.nextcloud.sort();
+    l.nextcloud.dedup();
+    l
+}
+
 /// A value an adoption kept unset: a Nextcloud key, or `php:<ini key>`.
 fn is_unset(p: &Profile, key: &str) -> bool {
     match key.strip_prefix("php:") {
@@ -596,6 +672,8 @@ fn larger(cmp: Cmp, current: &str, recommended: &str) -> bool {
         // PHP's -1 and Redis' 0 mean "no limit".
         Cmp::Size if v == "-1" || v == "0" => Some(f64::INFINITY),
         Cmp::Size => parse_size(v).map(|b| b as f64),
+        // PHP's -1 for a time means "no limit" too.
+        Cmp::Number if v == "-1" => Some(f64::INFINITY),
         Cmp::Number => v.parse::<f64>().ok(),
         _ => None,
     };

@@ -596,6 +596,10 @@ pub struct PlanRequest {
     /// shares with other websites); nothing else is planned.
     #[serde(default)]
     pub own_php_profile: bool,
+    /// A single improvement: the setting keys it takes from `profile`; only
+    /// their values change, everything else stays as it is on the NAS.
+    #[serde(default)]
+    pub only: Vec<String>,
 }
 
 /// A group of settings the settings page changes as one plan.

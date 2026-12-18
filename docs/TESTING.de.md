@@ -145,4 +145,11 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Liste gilt als „nur bei Bedarf“, und die Verbesserung nennt nur die
     Ordner, die dazukommen und wegfallen.
 
+19. **Einzelne Verbesserung bei altem Soll:** Mit einem Soll von APCu 128M
+    und `max_input_time` 3600, während das Profil 513M und -1 hat, plant das
+    Beheben von `memory_limit` nur `memory_limit`; die Einstellungsseite
+    zeigt die beiden als nicht angewendet, und „Soll auf den aktuellen Stand
+    setzen“ gleicht sie an. Eine Zeitzone, die das Profil nicht setzt, kommt
+    nicht hinzu.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

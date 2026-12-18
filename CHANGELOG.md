@@ -4,6 +4,23 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.4.5
+
+- Fixed: a single improvement ("Fix" on a finding, "Show and apply") planned
+  the whole area against the stored target. A target from before 0.4.0
+  still held template values the installation never had (such as APCu 128M
+  or `max_input_time` 3600), and they went along unnoticed. A single
+  improvement now changes only its own values; the rest stays as it is on
+  the NAS, and the helper keeps it too.
+- Fixed: a PHP value the Web Station profile does not set (such as the
+  time zone the PHP package brings) was written into the profile since
+  0.4.3. It now stays unset when PHP's default already equals the target;
+  the next check corrects older targets on its own, without a change on
+  the NAS. An empty profile description stays empty.
+- The settings page shows how many values are not applied and can set the
+  target to the current state, for one value or for all; APCu memory and
+  `max_input_time` have fields of their own (-1 = no limit).
+
 ## 0.4.4
 
 - The `open_basedir` recommendation is shorter: a folder below another one

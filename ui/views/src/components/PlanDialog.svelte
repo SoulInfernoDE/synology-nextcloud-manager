@@ -10,11 +10,14 @@
     findings,
     profile,
     areas,
+    only,
     onclose,
   }: {
     findings: string[];
     profile?: Record<string, unknown>;
     areas?: SettingsArea[];
+    /** A single improvement: only these settings change. */
+    only?: string[];
     onclose: () => void;
   } = $props();
   const s = useState();
@@ -32,7 +35,7 @@
     if (!s.selected) return;
     plan = null;
     s.api
-      .plan(s.selected, findings, profile, areas, own)
+      .plan(s.selected, findings, profile, areas, own, own ? undefined : only)
       .then((p) => (plan = p))
       .catch((e) => (error = s.message(e)));
   });

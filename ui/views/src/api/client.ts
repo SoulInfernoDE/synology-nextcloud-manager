@@ -67,12 +67,14 @@ export class Api {
     profile?: T.Profile,
     areas?: T.SettingsArea[],
     ownPhpProfile = false,
+    only?: string[],
   ) =>
     this.call<T.Plan>('POST', `/api/v1/instances/${id}/plan`, {
       findings,
       profile: profile ?? null,
       areas: areas ?? [],
       own_php_profile: ownPhpProfile,
+      only: only ?? [],
     });
   redis = () => this.call<T.RedisSources>('GET', '/api/v1/redis');
   settingsReport = (id: string) =>

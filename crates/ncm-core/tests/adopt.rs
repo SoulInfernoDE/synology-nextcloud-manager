@@ -456,3 +456,66 @@ fn a_shared_profile_is_named_and_can_be_split() {
             if service == "svc" && name == "NC-nextcloud"
     ));
 }
+
+/// A target from before 0.4.0 still holds template values the installation
+/// never had (APCu 128M, `max_input_time` 3600). A single improvement then
+/// changes only its own value; the old differences stay for the settings
+/// page. A time zone the profile does not set stays unset.
+#[test]
+fn a_single_improvement_changes_only_its_value() {
+    let mut o = prod();
+    o.php_fpm.insert("max_input_time".into(), "-1".into());
+    o.php_fpm.insert("memory_limit".into(), "200G".into());
+    let mut settings: serde_json::Map<String, serde_json::Value> = o.php_fpm.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+    // The package's time zone is in effect, the profile does not set it.
+    settings.remove("date.timezone");
+    o.web_profile = Some(json!({
+        "profile_name": "NextCloud",
+        "profile_desc": "",
+        "enable_cache": true,
+        "display_errors": false,
+        "enable_xdebug": false,
+        "custom_open_basedir": true,
+        "open_basedir": o.open_basedir,
+        "fpm_settings": o.fpm,
+        "extensions": o.php_extensions_fpm.iter().filter(|e| php::profile_extension(e)).collect::<Vec<_>>(),
+        "php_settings": settings,
+    }));
+    let mut fresh = adopt::profile_from(&o, InstanceKind::Native, &facts());
+    adopt::own_redis(&mut fresh, &o);
+    // Adopting now changes nothing, the time zone included.
+    let steps = plan_all(&o, &fresh);
+    assert!(steps.is_empty(), "an adopted installation would change:\n{}", steps.join("\n"));
+    assert_eq!(fresh.kept.php_ini.get("date.timezone").map(String::as_str), Some(""), "{:?}", fresh.kept.php_ini);
+
+    // An older target with template values.
+    let mut stored = fresh.clone();
+    stored.php.apcu_shm_size = "128M".into();
+    stored.php.max_input_time = 3600;
+    // The improvement: memory_limit 2G.
+    let mut p = stored.clone();
+    p.php.memory_limit = "2G".into();
+    p.kept.php_ini.remove("memory_limit");
+    let i = ncm_core::protocol::InstanceRef {
+        kind: InstanceKind::Native,
+        path: o.webroot.clone(),
+        container: String::new(),
+        php: "8.4".into(),
+    };
+    let lines = |s: &plan::Surroundings| {
+        let (steps, _) = plan::build(&[Fix::SettingsPhp], &p, &o, &facts(), &i, s, "plan1");
+        steps
+            .iter()
+            .flat_map(|st| st.change.diff.lines().map(str::to_string).collect::<Vec<_>>())
+            .filter(|l| (l.starts_with('+') || l.starts_with('-')) && !l.starts_with("+++") && !l.starts_with("---"))
+            .collect::<Vec<_>>()
+    };
+    // The whole PHP area brings the old template values along.
+    let whole = lines(&surroundings(&o, &p));
+    assert!(whole.iter().any(|l| l.contains("apc.shm_size")), "{whole:?}");
+    // The single improvement does not.
+    let mut s = surroundings(&o, &p);
+    s.limit = Some(ncm_core::settings::limit(&["php.memory_limit".to_string()], &stored));
+    let single = lines(&s);
+    assert_eq!(single, vec!["-memory_limit = 200G".to_string(), "+memory_limit = 2G".to_string()], "{single:?}");
+}

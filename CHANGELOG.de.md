@@ -4,6 +4,25 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.4.5
+
+- Behoben: Eine einzelne Verbesserung („Beheben“ bei einer Prüfung,
+  „Anzeigen und anwenden“) plante den ganzen Bereich gegen das gespeicherte
+  Soll. Ein Soll aus der Zeit vor 0.4.0 enthielt noch Vorlagenwerte, die die
+  Installation nie hatte (etwa APCu 128M oder `max_input_time` 3600), und
+  diese gingen unbemerkt mit. Eine einzelne Verbesserung ändert jetzt nur
+  ihre eigenen Werte; der Rest bleibt, wie er auf dem NAS ist, und auch der
+  Helfer lässt ihn so.
+- Behoben: Ein PHP-Wert, den das Web-Station-Profil nicht setzt (etwa die
+  Zeitzone, die das PHP-Paket mitbringt), wurde seit 0.4.3 ins Profil
+  geschrieben. Er bleibt jetzt ungesetzt, wenn PHPs Vorgabe schon dem Soll
+  entspricht; die nächste Prüfung korrigiert ältere Sollwerte von selbst,
+  ohne Änderung am NAS. Eine leere Profilbeschreibung bleibt leer.
+- Die Einstellungsseite zeigt, wie viele Werte nicht angewendet sind, und
+  kann das Soll auf den aktuellen Stand setzen, für einen Wert oder für
+  alle; APCu-Speicher und `max_input_time` haben eigene Felder (-1 =
+  unbegrenzt).
+
 ## 0.4.4
 
 - Die `open_basedir`-Empfehlung ist kürzer: Ein Ordner unterhalb eines

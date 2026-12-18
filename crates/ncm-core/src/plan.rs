@@ -44,6 +44,9 @@ pub struct Surroundings {
     /// Roots of other Web Station services that use the same PHP profile.
     #[serde(default)]
     pub profile_shared_with: Vec<String>,
+    /// A single improvement: only these values change.
+    #[serde(default)]
+    pub limit: Option<crate::settings::Limit>,
 }
 
 /// The Web Station profile as it is now: as stored when the observation
@@ -532,12 +535,16 @@ fn php_profile(b: &mut Builder<'_>) {
 /// A change of the Web Station profile: only the manager's values; the
 /// helper keeps every other value as Web Station has it.
 fn push_php_profile(b: &mut Builder<'_>, new: serde_json::Value, before: String, after: String) {
+    let managed = php::managed_ini(b.p);
+    push_php_profile_with(b, new, before, after, managed);
+}
+
+fn push_php_profile_with(b: &mut Builder<'_>, new: serde_json::Value, before: String, after: String, managed: Vec<String>) {
     if !b.s.profile_shared_with.is_empty() && !b.warnings.iter().any(|w| w == "plan-php-profile-shared") {
         b.warnings.push("plan-php-profile-shared".into());
     }
     let name = new.get("profile_name").and_then(serde_json::Value::as_str).unwrap_or(&b.p.runtime.php_profile).to_string();
     let target = format!("php-profile:{name}");
-    let managed = php::managed_ini(b.p);
     b.push(
         "change-php-profile",
         &target,
@@ -608,6 +615,44 @@ fn php_values(b: &mut Builder<'_>) {
         }
     }
     let mut new = php::onto_current(b.p, Some(&current), new);
+    let mut managed = php::managed_ini(b.p);
+    // A single improvement: its own values from the target, everything
+    // else as the profile has it now.
+    if let Some(l) = b.s.limit.clone() {
+        let mut only = current.clone();
+        for key in ["uuid", "backend", "profile_name"] {
+            if let Some(v) = new.get(key) {
+                only[key] = v.clone();
+            }
+        }
+        if let (Some(serde_json::Value::Object(cur)), Some(serde_json::Value::Object(wanted))) =
+            (only.get_mut("php_settings"), new.get("php_settings"))
+        {
+            for k in &l.ini {
+                match wanted.get(k) {
+                    Some(v) => {
+                        cur.insert(k.clone(), v.clone());
+                    }
+                    None => {
+                        cur.remove(k);
+                    }
+                }
+            }
+        }
+        if l.open_basedir {
+            only["open_basedir"] = new["open_basedir"].clone();
+            only["custom_open_basedir"] = serde_json::json!(true);
+        }
+        if let (Some(serde_json::Value::Array(have)), Some(serde_json::Value::Array(list))) =
+            (new.get("extensions"), only.get_mut("extensions"))
+            && have.iter().any(|e| e == "redis")
+            && !list.iter().any(|e| e == "redis")
+        {
+            list.push(serde_json::json!("redis"));
+        }
+        new = only;
+        managed = l.ini.clone();
+    }
     php::keep_session_path(&mut new, Some(&current));
     // The observation masks the session password; compare without it.
     let before = without_session_secret(&pretty_profile(&comparable(&current)));
@@ -615,7 +660,7 @@ fn php_values(b: &mut Builder<'_>) {
     if before == after {
         return;
     }
-    push_php_profile(b, new, before, after);
+    push_php_profile_with(b, new, before, after, managed);
 }
 
 /// The Nextcloud values the settings page shows, nothing else: region,
@@ -631,8 +676,12 @@ fn settings_config(b: &mut Builder<'_>) {
         "cache_path",
         "logtimezone",
     ];
-    let wanted: Vec<_> =
-        nextcloud::wanted_system(b.p).into_iter().filter(|(k, _, _)| KEYS.contains(&k[0].as_str()) || k[0] == "trusted_domains").collect();
+    // A single improvement plans only its own keys.
+    let allowed = |key: &str| b.s.limit.as_ref().is_none_or(|l| l.nextcloud.iter().any(|k| k == key));
+    let wanted: Vec<_> = nextcloud::wanted_system(b.p)
+        .into_iter()
+        .filter(|(k, _, _)| (KEYS.contains(&k[0].as_str()) || k[0] == "trusted_domains") && allowed(&k[0]))
+        .collect();
     let differences = nextcloud::system_differences(&wanted, &b.o.system_config);
     for (key, value, kind) in &wanted {
         let joined = key.join(".");
@@ -651,18 +700,20 @@ fn settings_config(b: &mut Builder<'_>) {
         ("default_phone_region", b.p.nextcloud.default_phone_region.is_empty()),
         ("logtimezone", b.p.nextcloud.log_timezone.is_empty()),
     ] {
-        if empty && b.o.system_config.contains_key(key) {
+        if empty && allowed(key) && b.o.system_config.contains_key(key) {
             b.occ("change-nc-system", vec!["config:system:delete".into(), key.into()]);
         }
     }
     let count = nextcloud::trusted_domains(b.p).len();
-    if let Some(serde_json::Value::Array(current)) = b.o.system_config.get("trusted_domains") {
+    if allowed("trusted_domains")
+        && let Some(serde_json::Value::Array(current)) = b.o.system_config.get("trusted_domains")
+    {
         for i in (count..current.len()).rev() {
             b.occ("change-nc-system", vec!["config:system:delete".into(), "trusted_domains".into(), i.to_string()]);
         }
     }
     let mode = nextcloud::background_mode(b.p);
-    if b.o.background_mode.as_deref() != Some(mode) {
+    if b.s.limit.as_ref().is_none_or(|l| l.background) && b.o.background_mode.as_deref() != Some(mode) {
         b.occ("change-nc-cron", vec![format!("background:{mode}")]);
     }
 }

@@ -182,6 +182,23 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
         profile.runtime.php_profile = name;
         corrected = true;
     }
+    // A PHP value the Web Station profile does not set, where PHP's default
+    // already equals the target (such as the package's time zone): it stays
+    // unset instead of being written into the profile.
+    if record.profile.is_some()
+        && profile.runtime.kind == ncm_api::RuntimeKind::Native
+        && let Some(settings) = observed.web_profile.as_ref().and_then(|w| w.get("php_settings")).and_then(Value::as_object)
+    {
+        for (key, value) in ncm_core::config::php::fpm_settings(&profile) {
+            if !settings.contains_key(&key)
+                && !profile.kept.php_ini.contains_key(&key)
+                && observed.php_fpm.get(&key).is_some_and(|now| now.trim_matches('"') == value.trim_matches('"'))
+            {
+                profile.kept.php_ini.insert(key, String::new());
+                corrected = true;
+            }
+        }
+    }
     // A target saved before 0.4.1 does not know the database socket that
     // `dbhost` names (its host is the default `localhost`); it is
     // structure, not a value the user chose.
@@ -291,6 +308,7 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
         redis_package: false,
         redis_foreign: false,
         profile_shared_with: Vec::new(),
+        limit: None,
     };
     if record.kind == InstanceKind::Native {
         s.php_profile = Some(plan::current_php_profile(o, p));
@@ -384,7 +402,12 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
             return Err(ApiError::new("invalid-profile", "error-invalid-profile"));
         }
     }
-    let surroundings = surroundings(app, &record, &observed, &profile);
+    let mut surroundings = surroundings(app, &record, &observed, &profile);
+    // A single improvement changes only its own values.
+    if !request.only.is_empty() {
+        let stored = record.profile.clone().unwrap_or_else(|| profile.clone());
+        surroundings.limit = Some(ncm_core::settings::limit(&request.only, &stored));
+    }
     // Never treat a container of the user's own as the manager's.
     if surroundings.redis_foreign {
         ncm_core::adopt::own_redis(&mut profile, &observed);

@@ -331,7 +331,8 @@ pub fn onto(current: Option<&serde_json::Value>, mut new: serde_json::Value, man
     let Some(cur) = current.and_then(Value::as_object) else { return new };
     let Some(out) = new.as_object_mut() else { return new };
     for key in PROFILE_KEPT_FIELDS {
-        match cur.get(*key).filter(|v| !(v.is_string() && v.as_str() == Some(""))) {
+        // An empty description is the user's too; an empty name is no name.
+        match cur.get(*key).filter(|v| *key != "profile_name" || !(v.is_string() && v.as_str() == Some(""))) {
             Some(v) => {
                 out.insert((*key).to_string(), v.clone());
             }
