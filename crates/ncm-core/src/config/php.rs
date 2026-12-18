@@ -312,6 +312,45 @@ pub fn managed_ini(p: &Profile) -> Vec<String> {
     keys
 }
 
+/// Fields of a Web Station profile the manager sends.
+const PROFILE_FIELDS: &[&str] = &[
+    "uuid",
+    "profile_name",
+    "profile_desc",
+    "backend",
+    "enable_cache",
+    "enable_xdebug",
+    "display_errors",
+    "custom_open_basedir",
+    "open_basedir",
+    "fpm_settings",
+    "extensions",
+    "php_settings",
+];
+
+/// What goes to the helper for a change of an existing profile: the
+/// manager's own fields and only the PHP values it manages. Everything else
+/// the helper takes from the profile as Web Station has it, unmasked; the
+/// user's own values never pass the helper's allowlist this way, so a
+/// value the manager does not know cannot block a change.
+pub fn request_profile(new: &serde_json::Value, managed: &[String]) -> serde_json::Value {
+    let mut out = serde_json::Map::new();
+    if let Some(m) = new.as_object() {
+        for key in PROFILE_FIELDS {
+            if let Some(v) = m.get(*key) {
+                out.insert((*key).to_string(), v.clone());
+            }
+        }
+    }
+    if let Some(serde_json::Value::Object(settings)) = out.get_mut("php_settings") {
+        settings.retain(|k, _| managed.contains(k));
+    }
+    // The helper takes the description from Web Station; the observed one
+    // has masked names.
+    out.remove("profile_desc");
+    serde_json::Value::Object(out)
+}
+
 /// Profile fields a change keeps as they are in Web Station.
 pub const PROFILE_KEPT_FIELDS: &[&str] = &["profile_name", "profile_desc", "enable_cache", "display_errors"];
 

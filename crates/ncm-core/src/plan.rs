@@ -545,11 +545,12 @@ fn push_php_profile_with(b: &mut Builder<'_>, new: serde_json::Value, before: St
     }
     let name = new.get("profile_name").and_then(serde_json::Value::as_str).unwrap_or(&b.p.runtime.php_profile).to_string();
     let target = format!("php-profile:{name}");
+    let profile = php::request_profile(&new, &managed);
     b.push(
         "change-php-profile",
         &target,
         diff(&before, &after, &target),
-        Request::WebStation { call: WebStation::PhpProfile { profile: new, managed }, backup: b.plan_id.into() },
+        Request::WebStation { call: WebStation::PhpProfile { profile, managed }, backup: b.plan_id.into() },
     );
 }
 

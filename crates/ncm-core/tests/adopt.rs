@@ -419,11 +419,17 @@ fn a_change_keeps_the_rest_of_the_users_profile() {
     else {
         panic!("{:?}", step.request)
     };
-    assert_eq!(profile["profile_desc"], "My Nextcloud");
-    assert_eq!(profile["php_settings"]["max_file_uploads"], "50");
-    assert_eq!(profile["php_settings"]["session.gc_maxlifetime"], "86400");
-    assert!(profile["extensions"].as_array().unwrap().contains(&json!("ssh2")));
+    // The user's own values do not go to the helper (its allowlist would
+    // refuse what it does not know); it takes them from Web Station.
+    assert!(profile["php_settings"].get("max_file_uploads").is_none(), "{profile}");
+    assert!(profile.get("profile_desc").is_none(), "{profile}");
     assert!(!managed.contains(&"max_file_uploads".to_string()) && managed.contains(&"memory_limit".to_string()));
+    // What the helper writes: the request laid onto the live profile.
+    let written = php::onto(o.web_profile.as_ref(), profile.clone(), managed);
+    assert_eq!(written["profile_desc"], "My Nextcloud");
+    assert_eq!(written["php_settings"]["max_file_uploads"], "50");
+    assert_eq!(written["php_settings"]["session.gc_maxlifetime"], "86400");
+    assert!(written["extensions"].as_array().unwrap().contains(&json!("ssh2")));
     // The user's spelling of the session line, with the placeholder the
     // helper fills in, never the mask.
     let save_path = profile["php_settings"]["session.save_path"].as_str().unwrap();
@@ -469,6 +475,8 @@ fn a_single_improvement_changes_only_its_value() {
     let mut settings: serde_json::Map<String, serde_json::Value> = o.php_fpm.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
     // The package's time zone is in effect, the profile does not set it.
     settings.remove("date.timezone");
+    // A value of the user's own the helper's allowlist does not know.
+    settings.insert("auto_prepend_file".into(), json!("/volume1/web/nextcloud/prepend.php"));
     o.web_profile = Some(json!({
         "profile_name": "NextCloud",
         "profile_desc": "",
@@ -518,4 +526,10 @@ fn a_single_improvement_changes_only_its_value() {
     s.limit = Some(ncm_core::settings::limit(&["php.memory_limit".to_string()], &stored));
     let single = lines(&s);
     assert_eq!(single, vec!["-memory_limit = 200G".to_string(), "+memory_limit = 2G".to_string()], "{single:?}");
+    // It does not block the change: only the manager's values go to the
+    // helper, which accepts the request.
+    let (steps, _) = plan::build(&[Fix::SettingsPhp], &p, &o, &facts(), &i, &s, "plan1");
+    for st in &steps {
+        assert!(ncm_core::protocol::precheck(&st.request).is_ok(), "{:?}", st.request);
+    }
 }

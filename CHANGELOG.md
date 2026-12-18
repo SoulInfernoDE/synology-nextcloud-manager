@@ -17,6 +17,10 @@ All versions before 1.0.0 are pre-releases.
   0.4.3. It now stays unset when PHP's default already equals the target;
   the next check corrects older targets on its own, without a change on
   the NAS. An empty profile description stays empty.
+- Fixed: since 0.4.3 a PHP change sent the user's own profile values to the
+  helper too; one the helper's allowlist does not know (such as
+  `auto_prepend_file`) refused every PHP change. Only the manager's own
+  values go to the helper now; it takes everything else from Web Station.
 - The settings page shows how many values are not applied and can set the
   target to the current state, for one value or for all; APCu memory and
   `max_input_time` have fields of their own (-1 = no limit).

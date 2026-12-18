@@ -730,10 +730,17 @@ pub fn states(
         }
         let rec = (d.target)(recommended, facts).unwrap_or_default();
         let current = (d.current)(o, target, facts);
-        let applied = match current.as_deref() {
-            Some(c) => equal(d.cmp, c, &want, facts),
-            None => unset_key.is_some(),
-        };
+        // A PHP value kept unset is applied when the profile does not set
+        // it, whatever PHP's default is.
+        let unset_in_profile = unset_key
+            .as_deref()
+            .and_then(|k| k.strip_prefix("php:"))
+            .is_some_and(|ini| o.web_profile.as_ref().and_then(|w| w.get("php_settings")).is_some_and(|s| s.get(ini).is_none()));
+        let applied = unset_in_profile
+            || match current.as_deref() {
+                Some(c) => equal(d.cmp, c, &want, facts),
+                None => unset_key.is_some(),
+            };
         // A request ceiling above the NAS's memory is no "more is fine".
         let ram = facts.memory_mb * 1024 * 1024;
         let over_ram = d.key == "php.memory_limit"

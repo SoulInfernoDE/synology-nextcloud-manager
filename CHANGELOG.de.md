@@ -18,6 +18,11 @@ Alle Versionen vor 1.0.0 sind Vorabversionen.
   geschrieben. Er bleibt jetzt ungesetzt, wenn PHPs Vorgabe schon dem Soll
   entspricht; die nächste Prüfung korrigiert ältere Sollwerte von selbst,
   ohne Änderung am NAS. Eine leere Profilbeschreibung bleibt leer.
+- Behoben: Seit 0.4.3 schickte eine PHP-Änderung auch die eigenen
+  Profilwerte des Nutzers an den Helfer; einer, den die Positivliste des
+  Helfers nicht kennt (etwa `auto_prepend_file`), ließ jede PHP-Änderung
+  ablehnen. Jetzt gehen nur die eigenen Werte des Managers an den Helfer;
+  alles andere übernimmt er aus Web Station.
 - Die Einstellungsseite zeigt, wie viele Werte nicht angewendet sind, und
   kann das Soll auf den aktuellen Stand setzen, für einen Wert oder für
   alle; APCu-Speicher und `max_input_time` haben eigene Felder (-1 =
