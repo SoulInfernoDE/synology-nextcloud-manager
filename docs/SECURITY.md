@@ -187,6 +187,16 @@ manager's project) is never started from a package: its compose file could
 run anything as root. The user brings and starts it; the import only fills
 its empty database through the socket that `config.php` names.
 
+## Changes in 0.5.6
+
+- Folders moved by the user's map stay on volumes and outside `@`/`#`
+  folders; a folder is matched only where its name ends, and nothing is
+  moved twice. Everything the map produces passes the same allowlists as
+  before.
+- The storage rename is one `UPDATE` of exactly the data folder's storage
+  row, with the folders quoted for SQL and the table prefix limited to
+  letters, digits and `_`.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

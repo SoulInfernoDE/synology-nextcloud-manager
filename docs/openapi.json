@@ -1452,6 +1452,16 @@
           "passphrase": {
             "description": "Passphrase of the package; neither stored nor logged.",
             "type": "string"
+          },
+          "path_map": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Folders of the old NAS and where they are here.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "required": [
@@ -1470,6 +1480,16 @@
           "passphrase": {
             "description": "Passphrase of the package; neither stored nor logged.",
             "type": "string"
+          },
+          "path_map": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Folders of the old NAS and where they are here, e.g.\n`{\"/volume1\": \"/volume2\"}`; the checks use the folders here.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "required": [

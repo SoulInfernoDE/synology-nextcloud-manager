@@ -106,11 +106,11 @@ export class Api {
   deleteMovePackage = (id: string, name: string) =>
     this.call<unknown>('DELETE', `/api/v1/instances/${id}/move-packages/${name}`);
   movePassphrase = () => this.call<{ passphrase: string }>('POST', '/api/v1/move/passphrase');
-  moveInspect = (dir: string, passphrase: string) =>
-    this.call<T.Job>('POST', '/api/v1/move/inspect', { dir, passphrase });
+  moveInspect = (dir: string, passphrase: string, pathMap: Record<string, string> = {}) =>
+    this.call<T.Job>('POST', '/api/v1/move/inspect', { dir, passphrase, path_map: pathMap });
   moveReceived = () => this.call<T.MovePackage[]>('GET', '/api/v1/move/received');
-  moveImport = (dir: string, passphrase: string) =>
-    this.call<T.Job>('POST', '/api/v1/move/import', { dir, passphrase });
+  moveImport = (dir: string, passphrase: string, pathMap: Record<string, string> = {}) =>
+    this.call<T.Job>('POST', '/api/v1/move/import', { dir, passphrase, path_map: pathMap });
   moveSources = () => this.call<T.MoveSource[]>('GET', '/api/v1/move/sources');
   moveSourceAdd = (pairing: string) =>
     this.call<T.MoveSource>('POST', '/api/v1/move/sources', { pairing });

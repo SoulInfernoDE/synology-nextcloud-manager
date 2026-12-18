@@ -502,6 +502,67 @@ pub fn target_checks(i: &ncm_api::MoveInspection, facts: &ncm_api::SystemFacts, 
     out
 }
 
+/// Folders of the old NAS and where they are on the new one, e.g.
+/// `/volume1` → `/volume2` or `/volume1/web/nc` → `/volume1/web/cloud`.
+pub type PathMap = std::collections::BTreeMap<String, String>;
+
+/// A map the import accepts: folders on volumes (no `@`/`#` folders), at
+/// most 16, none mapped onto itself.
+pub fn valid_path_map(map: &PathMap) -> bool {
+    map.len() <= 16
+        && map.iter().all(|(from, to)| {
+            let ok = |p: &str| {
+                p.starts_with("/volume") && !p.ends_with('/') && (crate::validate::valid_managed_path(p) || volume_of(p) == Some(p))
+            };
+            ok(from) && ok(to) && from != to
+        })
+}
+
+fn path_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "._-@+ ".contains(c)
+}
+
+/// Moves every folder of `map` in a text: a folder counts where it is not
+/// followed by more of a name (`/volume1` is not `/volume10`). The longest
+/// folder wins, and nothing is moved twice.
+pub fn map_paths(text: &str, map: &PathMap) -> String {
+    if map.is_empty() {
+        return text.to_string();
+    }
+    let mut froms: Vec<&String> = map.keys().collect();
+    froms.sort_by_key(|f| std::cmp::Reverse(f.len()));
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    let bytes = text.as_bytes();
+    'outer: while i < text.len() {
+        if bytes[i] == b'/' {
+            for from in &froms {
+                if text[i..].starts_with(from.as_str()) {
+                    let next = text[i + from.len()..].chars().next();
+                    if !next.is_some_and(path_char) {
+                        out.push_str(&map[*from]);
+                        i += from.len();
+                        continue 'outer;
+                    }
+                }
+            }
+        }
+        let c = text[i..].chars().next().unwrap_or_default();
+        out.push(c);
+        i += c.len_utf8();
+    }
+    out
+}
+
+/// SQL that renames the storage of the data folder after a move to another
+/// folder (`local::<folder>/`, as Nextcloud names it). Folders are quoted
+/// for SQL; the table prefix must be plain letters, digits and `_`.
+pub fn storage_rename_sql(prefix: &str, old: &str, new: &str) -> String {
+    let q = |s: &str| s.replace('\\', "\\\\").replace('\'', "\\'");
+    let id = |d: &str| format!("local::{}/", d.trim_end_matches('/'));
+    format!("UPDATE `{prefix}storages` SET id = '{}' WHERE id = '{}';\n", q(&id(new)), q(&id(old)))
+}
+
 /// Why a manifest cannot be used here.
 pub fn manifest_problem(m: &Manifest) -> Option<&'static str> {
     if m.format > FORMAT {
@@ -704,6 +765,42 @@ $CONFIG = array (
             assert!(s.contains(&(key.to_string(), state)), "{key} {state:?} in {s:?}");
         }
         assert!(s.contains(&("move-check-volume".to_string(), Critical)), "volume2 missing: {s:?}");
+    }
+
+    #[test]
+    fn storages_are_renamed() {
+        assert_eq!(
+            storage_rename_sql("oc_", "/volume1/data/", "/volume2/data"),
+            "UPDATE `oc_storages` SET id = 'local::/volume2/data/' WHERE id = 'local::/volume1/data/';\n"
+        );
+        assert!(storage_rename_sql("oc_", "/volume1/it's", "/volume2/x").contains("it\\'s"));
+    }
+
+    #[test]
+    fn paths_are_moved() {
+        let map: PathMap =
+            [("/volume1".to_string(), "/volume2".to_string()), ("/volume1/web/nc".to_string(), "/volume3/web/cloud".to_string())]
+                .into_iter()
+                .collect();
+        assert!(valid_path_map(&map));
+        let text = "'datadirectory' => '/volume1/data', 'x' => '/volume1/web/nc/apps', '/volume10/y', open_basedir=/volume1/web/nc:/volume1/tmp, /volume1";
+        assert_eq!(
+            map_paths(text, &map),
+            "'datadirectory' => '/volume2/data', 'x' => '/volume3/web/cloud/apps', '/volume10/y', open_basedir=/volume3/web/cloud:/volume2/tmp, /volume2"
+        );
+        // A swap does not chain.
+        let swap: PathMap =
+            [("/volume1".to_string(), "/volume2".to_string()), ("/volume2".to_string(), "/volume1".to_string())].into_iter().collect();
+        assert_eq!(map_paths("/volume1/a /volume2/b", &swap), "/volume2/a /volume1/b");
+        assert_eq!(map_paths("/volume1/web/ncx", &map), "/volume2/web/ncx");
+        for bad in [
+            [("/etc".to_string(), "/volume2".to_string())],
+            [("/volume1/@appstore".to_string(), "/volume2".to_string())],
+            [("/volume1".to_string(), "/volume1".to_string())],
+            [("/volume1/".to_string(), "/volume2".to_string())],
+        ] {
+            assert!(!valid_path_map(&bad.into_iter().collect()));
+        }
     }
 
     #[test]

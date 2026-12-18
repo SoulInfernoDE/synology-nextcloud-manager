@@ -191,6 +191,16 @@ Compose-Datei könnte beliebiges als root ausführen. Der Nutzer bringt es
 mit und startet es; der Import füllt nur seine leere Datenbank über den
 Socket, den `config.php` nennt.
 
+## Änderungen in 0.5.6
+
+- Von der Zuordnung des Nutzers verschobene Ordner bleiben auf Volumes und
+  außerhalb von `@`/`#`-Ordnern; ein Ordner zählt nur dort, wo sein Name
+  endet, und nichts wird zweimal verschoben. Alles, was die Zuordnung
+  ergibt, durchläuft dieselben Positivlisten wie bisher.
+- Das Umbenennen des Speichers ist ein einziges `UPDATE` genau der Zeile des
+  Datenordners, mit für SQL maskierten Ordnern und einem Tabellenpräfix aus
+  Buchstaben, Ziffern und `_`.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

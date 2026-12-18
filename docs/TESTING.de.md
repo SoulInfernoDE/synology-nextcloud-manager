@@ -221,4 +221,13 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     füllt die Datenbank; danach gleichen Benutzer, Apps, Web-Antworten und
     Integritätsprüfung dem alten NAS.
 
+26. **Andere Ordner:** Programm-, Daten- und Projektordner eines Pakets
+    bekommen auf dem zweiten DSM andere Ordner. `config.php`, die
+    Compose-Dateien und das `open_basedir` des PHP-Profils nennen nur die
+    neuen Ordner, das Profil bekommt `-moved`, weil sein Name vergeben war,
+    der Speicher des Datenordners wird mit derselben numerischen ID
+    umbenannt, ein Scan findet nichts Neues oder Entferntes, Web-Antworten
+    und Integritätsprüfung sind wie vorher. Ein Durchlauf, der nach dem
+    Dienst und vor dem Portal stoppte, bekommt das Portal beim nächsten.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

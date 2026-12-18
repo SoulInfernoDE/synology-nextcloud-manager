@@ -159,6 +159,15 @@ device and uses the endpoints above there:
   `move-fetch`; a stopped copy goes on where it stopped).
   `GET /api/v1/move/received` lists fetched packages.
 
+**Other folders.** `POST /api/v1/move/inspect` and `POST /api/v1/move/import`
+take `"path_map": {"/volume1": "/volume2", "/volume1/web/nc": "/volume1/web/cloud"}`:
+folders of the old NAS and where they are here (on volumes, outside `@`/`#`
+folders, at most 16). The checks use the folders here; the import moves them
+in the target, `config.php`, the project files, the PHP profile, the command
+line settings and blocks, and renames the data folder's storage
+(`local::<folder>/` in `oc_storages`). A PHP profile whose name is taken here
+gets `-moved` appended; the target follows the name.
+
 **The final state and the switch.** `POST
 /api/v1/instances/{id}/move-packages` with `"final_state": true` switches
 maintenance mode on and the installation's background job tasks off before

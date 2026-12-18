@@ -95,6 +95,7 @@ einer Nextcloud-Installation.
 | M15 | Eine Probe wird für den Endstand gehalten | Die letzten Änderungen fehlen | Verwechslung | Die Art steht im verschlüsselten Manifest; nur ein Endstand geht online, eine Probe bleibt im Wartungsmodus | 8 | 2 | 1 | 16 |
 | M16 | Hintergrundjobs laufen auf beiden NAS | Doppelte Mails, Jobs auf den falschen Daten | Aufgabe angelassen | Der Endstand stoppt die Aufgaben des alten NAS; die Aufgabe des neuen NAS entsteht erst mit dem Endstand-Import | 5 | 2 | 2 | 20 |
 | M27 | Eigene Datenbank-Container auf dem neuen NAS nicht gestartet | Import stoppt an der Datenbank | Eigenes Compose-Projekt des Nutzers | Die Prüfung nennt das Projekt vor dem Import; der Datenbank-Schritt wartet darauf und sagt, was zu starten ist | 4 | 3 | 1 | 12 |
+| M3 | Falsche Ordner-Zuordnung | Nextcloud sieht leeren Speicher, Freigaben verwaist | Volume oder Freigabe anders benannt | Die Prüfung nutzt die Ordner hier; der Import verschiebt jede Stelle, die einen Ordner nennt, und benennt den Speicher des Datenordners um, sodass Nextcloud denselben Speicher behält (getestet: ein Scan findet nichts Neues oder Entferntes) | 9 | 2 | 2 | 36 |
 | M21 | Abzug nicht konsistent | Tabellen aus verschiedenen Zeitpunkten | Schreibzugriffe während des Abzugs | `--single-transaction`; der Endstand für den Umstieg entsteht im Wartungsmodus (spätere Version) | 6 | 2 | 3 | 36 |
 
 ## Größte verbleibende Risiken

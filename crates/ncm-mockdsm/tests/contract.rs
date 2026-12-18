@@ -878,6 +878,59 @@ async fn own_containers_are_left_to_the_user() {
     assert!(mock.nas.lock().unwrap().imported.contains(&Part::Database));
 }
 
+/// Other folders on the new NAS: the checks and the import use the folders
+/// here; the target follows the folders and the PHP profile's name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_package_moves_to_other_folders() {
+    use ncm_core::protocol::Request;
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let pass = ncm_core::movepkg::passphrase_from(&[8; 30]);
+    let made = c
+        .call(
+            "POST",
+            &format!("/api/v1/instances/{id}/move-packages"),
+            Some(json!({ "target_dir": "/volume1/backup", "passphrase": pass })),
+        )
+        .await
+        .unwrap();
+    let dir = wait_job(&c, made.body["id"].as_str().unwrap()).await["result"]["dir"].as_str().unwrap().to_string();
+    let bad = c
+        .call("POST", "/api/v1/move/inspect", Some(json!({ "dir": dir, "passphrase": pass, "path_map": { "/etc": "/volume1/x" } })))
+        .await
+        .unwrap();
+    assert_eq!((bad.status, bad.body["code"].as_str()), (400, Some("move-path-map-invalid")));
+    let map = json!({ "/volume1/web/moved": "/volume1/web/cloud" });
+    let inspect = c.call("POST", "/api/v1/move/inspect", Some(json!({ "dir": dir, "passphrase": pass, "path_map": map }))).await.unwrap();
+    let report = wait_job(&c, inspect.body["id"].as_str().unwrap()).await;
+    assert_eq!(report["result"]["webroot"], "/volume1/web/cloud", "{report}");
+    assert_eq!(report["result"]["profile"]["paths"]["webroot"], "/volume1/web/cloud");
+    let job = c.call("POST", "/api/v1/move/import", Some(json!({ "dir": dir, "passphrase": pass, "path_map": map }))).await.unwrap();
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let requests = mock.nas.lock().unwrap().requests.clone();
+    let maps: Vec<_> =
+        requests.iter().filter_map(|r| if let Request::MoveImport { path_map, .. } = r { Some(path_map.clone()) } else { None }).collect();
+    assert!(!maps.is_empty() && maps.iter().all(|m| m.get("/volume1/web/moved").map(String::as_str) == Some("/volume1/web/cloud")));
+    // The service gets the imported profile and the folder here.
+    let service = requests.iter().find_map(|r| match r {
+        Request::WebStation { call: ncm_core::protocol::WebStation::CreateService { root, php_profile, .. }, .. } => {
+            Some((root.clone(), php_profile.clone()))
+        }
+        _ => None,
+    });
+    assert_eq!(service, Some(("/volume1/web/cloud".to_string(), "2fe24e96-58dc-418d-a3ee-844c0b944456".to_string())));
+    let list = c.call("GET", "/api/v1/instances", None).await.unwrap().body;
+    assert!(list.as_array().unwrap().iter().any(|i| i["path"] == "/volume1/web/cloud"));
+    let rec = mock.app.store.read(|s| s.instances.values().find(|r| r.path == "/volume1/web/cloud").and_then(|r| r.profile.clone()));
+    assert_eq!(rec.map(|p| p.runtime.php_profile), Some("NC-moved".to_string()));
+}
+
 /// A PHP profile shared with another website: a PHP change says so, and
 /// the installation can get a profile of its own first; the target follows
 /// its name, and the next change leaves the shared one alone.

@@ -4,6 +4,23 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.5.6
+
+- New: **other folders on the new NAS** (page "Move to a new NAS", "Other
+  folders on this NAS" after checking a package). If the program, data or
+  project folder has another place on the new NAS, enter it and check
+  again: the import moves the folders in the target, config.php, the
+  manager's files, the PHP profile and the blocks, and renames the data
+  folder's storage in Nextcloud's database, so files, shares and versions
+  stay where they were.
+- A PHP profile whose name is taken on the new NAS is made under the name
+  with `-moved` appended; the target follows it.
+- Fixed: the import made the service's PHP profile again from the target
+  and so replaced the profile it had just taken over; the service now gets
+  exactly the imported profile.
+- Fixed: an import stopped after the service but before the portal left
+  the portal out when it ran again.
+
 ## 0.5.5
 
 - New: moving an installation whose **database and Redis run in a Compose

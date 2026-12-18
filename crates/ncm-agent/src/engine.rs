@@ -611,9 +611,9 @@ pub fn run_job(run: &Run) -> Outcome {
         Spec::MoveExport { instance, target_dir, passphrase, final_state } => {
             move_export(run, &instance, &target_dir, &passphrase, final_state)
         }
-        Spec::MoveInspect { dir, passphrase } => move_inspect(run, &dir, &passphrase),
+        Spec::MoveInspect { dir, passphrase, path_map } => move_inspect(run, &dir, &passphrase, &path_map),
         Spec::MoveFetch { source, instance, name, target_dir } => move_fetch(run, &source, &instance, &name, &target_dir),
-        Spec::MoveImport { dir, passphrase } => move_import(run, &dir, &passphrase),
+        Spec::MoveImport { dir, passphrase, path_map } => move_import(run, &dir, &passphrase, &path_map),
     }
 }
 
@@ -673,7 +673,17 @@ fn move_export(run: &Run, instance: &str, target_dir: &str, passphrase: &str, fi
 
 /// Opens and checks a move package and compares it with this NAS. The
 /// result holds no secret: names of secrets at most.
-fn move_inspect(run: &Run, dir: &str, passphrase: &str) -> Outcome {
+/// The inspection with the old NAS's folders moved to where they are here.
+fn moved_inspection(i: ncm_api::MoveInspection, map: &ncm_core::movepkg::PathMap) -> Result<ncm_api::MoveInspection, ApiError> {
+    if map.is_empty() {
+        return Ok(i);
+    }
+    let text = serde_json::to_string(&i).map_err(|_| ApiError::new("internal", "error-generic"))?;
+    serde_json::from_str(&ncm_core::movepkg::map_paths(&text, map))
+        .map_err(|_| ApiError::new("move-path-map-invalid", "error-move-path-map-invalid"))
+}
+
+fn move_inspect(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::movepkg::PathMap) -> Outcome {
     if passphrase.is_empty() {
         return Err(ApiError::new("move-passphrase-missing", "error-move-passphrase-missing"));
     }
@@ -681,8 +691,9 @@ fn move_inspect(run: &Run, dir: &str, passphrase: &str) -> Outcome {
     let answer = exec_steps(run, &[Request::MoveInspect { dir: dir.to_string(), passphrase: passphrase.to_string() }], 0)?
         .pop()
         .unwrap_or(Value::Null);
-    let mut inspection: ncm_api::MoveInspection =
+    let inspection: ncm_api::MoveInspection =
         serde_json::from_value(answer).map_err(|_| ApiError::new("helper-protocol", "error-helper-protocol"))?;
+    let mut inspection = moved_inspection(inspection, path_map)?;
     run.start_step(1);
     let system = facts(&run.app);
     let known: Vec<ncm_core::movepkg::Known> = run.app.store.read(|s| {
@@ -705,13 +716,14 @@ fn move_inspect(run: &Run, dir: &str, passphrase: &str) -> Outcome {
 /// database, Web Station's service and portal. A trial stays in
 /// maintenance mode without a background job task; a final state goes
 /// online. Running it again replaces only what an earlier import made.
-fn move_import(run: &Run, dir: &str, passphrase: &str) -> Outcome {
+fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::movepkg::PathMap) -> Outcome {
     use ncm_core::protocol::MoveImportPart as Part;
     if passphrase.is_empty() {
         return Err(ApiError::new("move-passphrase-missing", "error-move-passphrase-missing"));
     }
     let app = &run.app;
-    let part = |p: Part| Request::MoveImport { dir: dir.to_string(), passphrase: passphrase.to_string(), part: p };
+    let part =
+        |p: Part| Request::MoveImport { dir: dir.to_string(), passphrase: passphrase.to_string(), part: p, path_map: path_map.clone() };
     let names = [
         "step-move-open",
         "step-move-data",
@@ -734,9 +746,10 @@ fn move_import(run: &Run, dir: &str, passphrase: &str) -> Outcome {
         run.end_step(0, StepState::Failed, &e.code());
         helper_error(&e)
     })?;
-    let mut inspection: ncm_api::MoveInspection =
+    let inspection: ncm_api::MoveInspection =
         serde_json::from_value(answer).map_err(|_| ApiError::new("helper-protocol", "error-helper-protocol"))?;
-    let Some(p) = inspection.profile.clone().map(|b| *b) else {
+    let mut inspection = moved_inspection(inspection, path_map)?;
+    let Some(mut p) = inspection.profile.clone().map(|b| *b) else {
         run.end_step(0, StepState::Failed, "no target");
         return Err(ApiError::new("move-no-profile", "error-move-no-profile"));
     };
@@ -844,34 +857,72 @@ fn move_import(run: &Run, dir: &str, passphrase: &str) -> Outcome {
     } else if own_project && !p.paths.backups.is_empty() {
         containers.push(Request::EnsureFolder { path: p.paths.backups.clone(), uid: 0, gid: 0, mode: 0o700 });
     }
+    let mut profile_uuid = String::new();
     let groups: Vec<(usize, Vec<Request>)> = vec![
         (2, vec![part(Part::Secrets)]),
         (3, containers),
-        (4, vec![part(Part::PhpProfile), part(Part::PhpCli), part(Part::Blocks), Request::SysctlApply]),
+        (4, vec![part(Part::PhpCli), part(Part::Blocks), Request::SysctlApply]),
         (5, vec![part(Part::Program)]),
         (6, vec![part(Part::Config)]),
         (7, vec![part(Part::Database)]),
     ];
     for (index, requests) in &groups {
+        if *index == 4 {
+            // The PHP profile first: the service gets exactly this one, and
+            // the target follows the name it got here.
+            run.start_step(4);
+            let answer = app.ask(&part(Part::PhpProfile)).map_err(|e| {
+                run.end_step(4, StepState::Failed, &format!("{}: {}", e.code(), e.log()));
+                helper_error(&e)
+            })?;
+            profile_uuid = answer.get("uuid").and_then(Value::as_str).unwrap_or_default().to_string();
+            if let Some(name) = answer.get("name").and_then(Value::as_str) {
+                p.runtime.php_profile = name.to_string();
+            }
+        }
         run_group(run, *index, requests)?;
     }
 
     // Web access: only if the service is not there from an earlier import.
     run.start_step(8);
-    let has_service = app
+    let observed = app
         .ask(&Request::Observe { instance: instance.clone(), deep: false })
         .ok()
-        .and_then(|v| serde_json::from_value::<Observed>(v).ok())
-        .is_some_and(|o| o.web_service.is_some());
-    if has_service {
-        run.end_step(8, StepState::Skipped, "service there");
-    } else {
-        match web_access_native(app, &p, &instance) {
-            Ok(log) => run.end_step(8, StepState::Done, &log),
-            Err(e) => {
-                run.end_step(8, StepState::Failed, &e.args.get("detail").cloned().unwrap_or_default());
-                return Err(e);
-            }
+        .and_then(|v| serde_json::from_value::<Observed>(v).ok());
+    let service_there = observed.as_ref().and_then(|o| o.web_service.as_ref().map(|w| w.id.clone()));
+    let portal_there = observed.as_ref().is_some_and(|o| o.portal.is_some());
+    // A stopped earlier run may have made the service but not the portal.
+    let web = match service_there {
+        Some(service) if portal_there => Ok((service, false)),
+        Some(service) => Ok((service, true)),
+        None => app
+            .ask(&Request::WebStation {
+                call: WebStation::CreateService {
+                    root: p.paths.webroot.clone(),
+                    backend: 2,
+                    php_profile: profile_uuid.clone(),
+                    display_name: format!("Nextcloud {}", p.hostname),
+                    timeout: p.web.timeout_seconds,
+                },
+                backup: "move-import".into(),
+            })
+            .map(|v| (v.get("id").and_then(Value::as_str).unwrap_or_default().to_string(), true)),
+    }
+    .and_then(|(service, portal)| {
+        if portal {
+            app.ask(&Request::WebStation {
+                call: WebStation::CreatePortal { service: service.clone(), fqdn: p.hostname.clone(), hsts: p.web.hsts },
+                backup: "move-import".into(),
+            })?;
+        }
+        Ok((service, portal))
+    });
+    match web {
+        Ok((service, true)) => run.end_step(8, StepState::Done, &format!("service {service}")),
+        Ok((_, false)) => run.end_step(8, StepState::Skipped, "service and portal there"),
+        Err(e) => {
+            run.end_step(8, StepState::Failed, &format!("{}: {}", e.code(), e.log()));
+            return Err(helper_error(&e));
         }
     }
     run_group(

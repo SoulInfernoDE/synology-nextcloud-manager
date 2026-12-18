@@ -500,6 +500,15 @@ audit-move-back = Brought an installation back after a move
 error-move-instance-moved = This installation moved to another NAS. Bring it back here first.
 error-move-instance-not-moved = This installation has not moved.
 error-maintenance-failed = Maintenance mode could not be switched on.
+move-folders-title = Other folders on this NAS
+move-folders-text = If a folder has another place on this NAS (another volume or shared folder), enter it here and check the package again with its passphrase. The import moves the folders in the target, config.php, the PHP profile, the manager's files and Nextcloud's storage of the data folder.
+move-folders-webroot = Program folder
+move-folders-data = Data folder
+move-folders-project = Project folder of database and Redis
+error-move-path-map-invalid = The folders must lie on a volume, outside @ and # folders, and differ from the old ones.
+error-move-path-map = The folders could not be moved in the package's settings.
+error-move-database-storage = The data folder's storage could not be renamed in the database.
+error-move-database-prefix = The database's table prefix is not plain letters and digits.
 move-delete-hint = A package holds every password of the installation and its whole database. Delete it once the move is done.
 
 ## Diagnostics

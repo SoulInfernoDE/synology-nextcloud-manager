@@ -425,6 +425,9 @@ impl Nas {
                         "bytes_expected": 77_000_000u64, "bytes_found": 77_000_000u64, "samples": 81, "samples_differ": 0,
                         "matches": !self.data_differs,
                     })),
+                    ncm_core::protocol::MoveImportPart::PhpProfile => {
+                        ok(json!({ "uuid": "2fe24e96-58dc-418d-a3ee-844c0b944456", "name": "NC-moved" }))
+                    }
                     _ => ok(json!({})),
                 }
             }

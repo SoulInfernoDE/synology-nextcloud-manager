@@ -198,4 +198,12 @@ PHP 8.4 and Container Manager. Scenarios:
     database; afterwards users, apps, web answers and the integrity check
     equal the old NAS.
 
+26. **Other folders:** program, data and project folder of a package get
+    other folders on the second DSM. `config.php`, the compose files and the
+    PHP profile's `open_basedir` name only the new folders, the profile gets
+    `-moved` because its name was taken, the data folder's storage is
+    renamed with the same numeric id, a scan finds nothing new or removed,
+    web answers and the integrity check are as before. A run stopped after
+    the service but before the portal gets the portal on the next run.
+
 Test addresses use `example.test`; no real system is involved.

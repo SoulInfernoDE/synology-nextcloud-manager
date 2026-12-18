@@ -781,7 +781,10 @@ async fn move_inspect(
     if !ncm_core::movepkg::valid_passphrase(&req.passphrase) {
         return Err(fail(StatusCode::BAD_REQUEST, "move-passphrase-invalid"));
     }
-    start(&app, &caller, Spec::MoveInspect { dir: dir.clone(), passphrase: req.passphrase }, "move-inspect", &dir)
+    if !ncm_core::movepkg::valid_path_map(&req.path_map) {
+        return Err(fail(StatusCode::BAD_REQUEST, "move-path-map-invalid"));
+    }
+    start(&app, &caller, Spec::MoveInspect { dir: dir.clone(), passphrase: req.passphrase, path_map: req.path_map }, "move-inspect", &dir)
 }
 
 // ------------------------------------------------------- move sources
@@ -954,7 +957,10 @@ async fn move_import(
     if busy(&app) {
         return Err(fail(StatusCode::CONFLICT, "busy"));
     }
-    start(&app, &caller, Spec::MoveImport { dir: dir.clone(), passphrase: req.passphrase }, "move-import", &dir)
+    if !ncm_core::movepkg::valid_path_map(&req.path_map) {
+        return Err(fail(StatusCode::BAD_REQUEST, "move-path-map-invalid"));
+    }
+    start(&app, &caller, Spec::MoveImport { dir: dir.clone(), passphrase: req.passphrase, path_map: req.path_map }, "move-import", &dir)
 }
 
 /// A random passphrase for a move package: shown once, never stored.

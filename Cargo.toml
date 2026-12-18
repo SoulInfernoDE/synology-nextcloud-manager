@@ -6,7 +6,7 @@ members = ["crates/ncm-api", "crates/ncm-core", "crates/ncm-agent", "crates/ncm-
 exclude = ["crates/ncm-app", "crates/tauri-plugin-ncm-keystore"]
 
 [workspace.package]
-version = "0.5.5"
+version = "0.5.6"
 edition = "2024"
 rust-version = "1.99"
 license = "GPL-3.0-or-later"

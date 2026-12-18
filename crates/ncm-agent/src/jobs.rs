@@ -57,6 +57,8 @@ pub enum Spec {
         dir: String,
         #[serde(default)]
         passphrase: String,
+        #[serde(default)]
+        path_map: ncm_core::movepkg::PathMap,
     },
     /// Set an installation up from a move package; the passphrase is not
     /// stored, a stopped import is started again (it goes on over what an
@@ -65,6 +67,8 @@ pub enum Spec {
         dir: String,
         #[serde(default)]
         passphrase: String,
+        #[serde(default)]
+        path_map: ncm_core::movepkg::PathMap,
     },
     /// Copy a move package from a paired old NAS; resumes where it stopped.
     MoveFetch {
@@ -118,8 +122,12 @@ impl Spec {
                 passphrase: String::new(),
                 final_state: *final_state,
             },
-            Self::MoveInspect { dir, .. } => Self::MoveInspect { dir: dir.clone(), passphrase: String::new() },
-            Self::MoveImport { dir, .. } => Self::MoveImport { dir: dir.clone(), passphrase: String::new() },
+            Self::MoveInspect { dir, path_map, .. } => {
+                Self::MoveInspect { dir: dir.clone(), passphrase: String::new(), path_map: path_map.clone() }
+            }
+            Self::MoveImport { dir, path_map, .. } => {
+                Self::MoveImport { dir: dir.clone(), passphrase: String::new(), path_map: path_map.clone() }
+            }
             other => other.clone(),
         }
     }

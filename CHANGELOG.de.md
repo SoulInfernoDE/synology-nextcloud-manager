@@ -4,6 +4,24 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.5.6
+
+- Neu: **andere Ordner auf dem neuen NAS** (Seite „Umzug auf ein neues
+  NAS“, „Andere Ordner auf diesem NAS“ nach dem Prüfen eines Pakets). Liegt
+  Programm-, Daten- oder Projektordner auf dem neuen NAS an anderer Stelle,
+  tragen Sie sie ein und prüfen erneut: Der Import verschiebt die Ordner im
+  Soll, in config.php, in den Dateien des Managers, im PHP-Profil und in den
+  Blöcken und benennt den Speicher des Datenordners in der Datenbank von
+  Nextcloud um, sodass Dateien, Freigaben und Versionen bleiben, wo sie
+  waren.
+- Ein PHP-Profil, dessen Name auf dem neuen NAS vergeben ist, entsteht unter
+  dem Namen mit angehängtem `-moved`; das Soll folgt ihm.
+- Behoben: Der Import erzeugte das PHP-Profil des Dienstes noch einmal aus
+  dem Soll und ersetzte so das gerade übernommene Profil; der Dienst
+  bekommt jetzt genau das importierte Profil.
+- Behoben: Ein Import, der nach dem Dienst und vor dem Portal stoppte, ließ
+  das Portal beim nächsten Lauf weg.
+
 ## 0.5.5
 
 - Neu: Umzug einer Installation, deren **Datenbank und Redis in einem

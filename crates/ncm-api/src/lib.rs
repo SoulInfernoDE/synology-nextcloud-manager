@@ -806,6 +806,10 @@ pub struct MoveInspectRequest {
     pub dir: String,
     /// Passphrase of the package; neither stored nor logged.
     pub passphrase: String,
+    /// Folders of the old NAS and where they are here, e.g.
+    /// `{"/volume1": "/volume2"}`; the checks use the folders here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub path_map: BTreeMap<String, String>,
 }
 
 /// One result of checking a move package against this NAS. `key` is a
@@ -878,6 +882,9 @@ pub struct MoveImportRequest {
     pub dir: String,
     /// Passphrase of the package; neither stored nor logged.
     pub passphrase: String,
+    /// Folders of the old NAS and where they are here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub path_map: BTreeMap<String, String>,
 }
 
 /// An old NAS this NAS is paired with for a move

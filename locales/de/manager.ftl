@@ -500,6 +500,15 @@ audit-move-back = Installation nach einem Umzug zurückgeholt
 error-move-instance-moved = Diese Installation ist auf ein anderes NAS umgezogen. Holen Sie sie zuerst hierher zurück.
 error-move-instance-not-moved = Diese Installation ist nicht umgezogen.
 error-maintenance-failed = Der Wartungsmodus ließ sich nicht einschalten.
+move-folders-title = Andere Ordner auf diesem NAS
+move-folders-text = Liegt ein Ordner auf diesem NAS an anderer Stelle (anderes Volume oder anderer freigegebener Ordner), tragen Sie ihn hier ein und prüfen Sie das Paket mit seiner Passphrase erneut. Der Import verschiebt die Ordner im Soll, in config.php, im PHP-Profil, in den Dateien des Managers und im Speicher des Datenordners in Nextcloud.
+move-folders-webroot = Programmordner
+move-folders-data = Datenordner
+move-folders-project = Projektordner von Datenbank und Redis
+error-move-path-map-invalid = Die Ordner müssen auf einem Volume liegen, außerhalb von @- und #-Ordnern, und sich von den alten unterscheiden.
+error-move-path-map = Die Ordner ließen sich in den Einstellungen des Pakets nicht verschieben.
+error-move-database-storage = Der Speicher des Datenordners ließ sich in der Datenbank nicht umbenennen.
+error-move-database-prefix = Das Tabellenpräfix der Datenbank besteht nicht nur aus Buchstaben und Ziffern.
 move-delete-hint = Ein Paket enthält alle Passwörter der Installation und ihre ganze Datenbank. Löschen Sie es, wenn der Umzug erledigt ist.
 
 ## Diagnose

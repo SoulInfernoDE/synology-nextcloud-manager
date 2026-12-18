@@ -170,6 +170,16 @@ alten und nutzt dort die Endpunkte oben:
   `move-fetch`; eine angehaltene Kopie geht dort weiter, wo sie stand).
   `GET /api/v1/move/received` listet geholte Pakete.
 
+**Andere Ordner.** `POST /api/v1/move/inspect` und `POST /api/v1/move/import`
+nehmen `"path_map": {"/volume1": "/volume2", "/volume1/web/nc": "/volume1/web/cloud"}`:
+Ordner des alten NAS und wo sie hier liegen (auf Volumes, außerhalb von
+`@`/`#`-Ordnern, höchstens 16). Die Prüfungen nutzen die Ordner hier; der
+Import verschiebt sie im Soll, in `config.php`, den Projektdateien, dem
+PHP-Profil, den Einstellungen der Kommandozeile und den Blöcken und benennt
+den Speicher des Datenordners um (`local::<Ordner>/` in `oc_storages`). Ein
+PHP-Profil, dessen Name hier vergeben ist, bekommt `-moved` angehängt; das
+Soll folgt dem Namen.
+
 **Endstand und Umschalten.** `POST /api/v1/instances/{id}/move-packages`
 mit `"final_state": true` schaltet den Wartungsmodus an und die Aufgaben für
 Hintergrundjobs der Installation aus, bevor das Paket entsteht (beides wird

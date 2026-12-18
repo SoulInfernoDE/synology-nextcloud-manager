@@ -88,11 +88,22 @@ pub fn paths(c: &Contents) -> Result<Paths, String> {
     Ok(Paths { webroot: p.paths.webroot.clone(), project: p.paths.project.clone(), data })
 }
 
+/// The package's content with its folders moved to where they are here.
+fn moved(c: &Contents, map: &movepkg::PathMap) -> Result<Contents, String> {
+    if map.is_empty() {
+        return Ok(c.clone());
+    }
+    let text = serde_json::to_string(c).map_err(|e| e.to_string())?;
+    serde_json::from_str(&movepkg::map_paths(&text, map)).map_err(|e| format!("move-path-map: {e}"))
+}
+
 /// Runs one part of the import.
-pub fn import(dir: &str, passphrase: &str, part: MoveImportPart) -> Result<Value, String> {
+pub fn import(dir: &str, passphrase: &str, part: MoveImportPart, map: &movepkg::PathMap) -> Result<Value, String> {
     let fd = pkg::open_package(dir)?;
-    let (manifest, c) = contents(fd.as_fd(), passphrase)?;
+    let (manifest, original) = contents(fd.as_fd(), passphrase)?;
+    let c = moved(&original, map)?;
     let paths = paths(&c)?;
+    let old_data = paths_data(&original);
     match part {
         MoveImportPart::Secrets => import_secrets(&c),
         MoveImportPart::Project => import_project(&c, &paths),
@@ -101,9 +112,13 @@ pub fn import(dir: &str, passphrase: &str, part: MoveImportPart) -> Result<Value
         MoveImportPart::Blocks => import_blocks(&c),
         MoveImportPart::Program => import_program(fd.as_fd(), &manifest, passphrase, &paths),
         MoveImportPart::Config => import_config(&c, &paths),
-        MoveImportPart::Database => import_database(fd.as_fd(), &manifest, passphrase, &paths, &manifest.php_version),
+        MoveImportPart::Database => import_database(fd.as_fd(), &manifest, passphrase, &paths, &manifest.php_version, &old_data),
         MoveImportPart::DataCheck => data_check(fd.as_fd(), &manifest, passphrase, &paths),
     }
+}
+
+fn paths_data(c: &Contents) -> String {
+    movepkg::php_config_string(c.config_files.get("config.php").map_or("", String::as_str), "datadirectory").unwrap_or_default()
 }
 
 /// The manager's secrets: a secret of the same name with another value is
@@ -154,13 +169,24 @@ fn import_php_profile(c: &Contents, m: &movepkg::Manifest) -> Result<Value, Stri
     if name.is_empty() || !profile.is_object() {
         return Err("move-no-php-profile".into());
     }
+    let webroot = c.profile.as_ref().map(|p| p.paths.webroot.clone()).unwrap_or_default();
+    let mut name = name;
     if let Some(existing) = webstation::php_profile_by_name(&name) {
         // Made by an earlier import of this installation: kept as it is.
-        let ours = c.profile.as_ref().is_some_and(|p| record_of(&p.paths.webroot).php_profile.as_deref() == Some(name.as_str()));
-        if ours {
-            return Ok(json!({ "uuid": existing.get("uuid").cloned().unwrap_or(Value::Null), "kept": true }));
+        if record_of(&webroot).php_profile.as_deref() == Some(name.as_str()) {
+            return Ok(json!({ "uuid": existing.get("uuid").cloned().unwrap_or(Value::Null), "name": name, "kept": true }));
         }
-        return Err(format!("move-profile-exists: {name}"));
+        // Another website here has a profile of that name: the imported one
+        // gets a name of its own.
+        let other = format!("{}-moved", name.chars().take(40).collect::<String>());
+        if let Some(e) = webstation::php_profile_by_name(&other) {
+            if record_of(&webroot).php_profile.as_deref() == Some(other.as_str()) {
+                return Ok(json!({ "uuid": e.get("uuid").cloned().unwrap_or(Value::Null), "name": other, "kept": true }));
+            }
+            return Err(format!("move-profile-exists: {name}"));
+        }
+        name = other;
+        profile["profile_name"] = json!(name);
     }
     // Fields Web Station sets itself on a new profile.
     if let Some(o) = profile.as_object_mut() {
@@ -174,10 +200,10 @@ fn import_php_profile(c: &Contents, m: &movepkg::Manifest) -> Result<Value, Stri
     // then the usual write fills them in after the allowlist.
     let masked: Value = serde_json::from_str(&files::mask(&profile.to_string())).map_err(|e| e.to_string())?;
     let answer = super::web_station(ncm_core::protocol::WebStation::PhpProfile { profile: masked, managed: Vec::new() }, "move-import")?;
-    if let Some(p) = &c.profile {
-        record(&p.paths.webroot, |r| r.php_profile = Some(name.clone()))?;
+    if !webroot.is_empty() {
+        record(&webroot, |r| r.php_profile = Some(name.clone()))?;
     }
-    Ok(answer)
+    Ok(json!({ "uuid": answer.get("uuid").cloned().unwrap_or(Value::Null), "name": name }))
 }
 
 fn import_php_cli(c: &Contents, m: &movepkg::Manifest) -> Result<Value, String> {
@@ -350,7 +376,14 @@ fn root_has(root: &OwnedFd, name: &str) -> bool {
 
 /// The dump into the empty database of the manager's container, read
 /// straight from the encrypted part.
-fn import_database(dir: BorrowedFd<'_>, m: &movepkg::Manifest, passphrase: &str, paths: &Paths, php: &str) -> Result<Value, String> {
+fn import_database(
+    dir: BorrowedFd<'_>,
+    m: &movepkg::Manifest,
+    passphrase: &str,
+    paths: &Paths,
+    php: &str,
+    old_data: &str,
+) -> Result<Value, String> {
     let instance =
         InstanceRef { kind: ncm_api::InstanceKind::Native, path: paths.webroot.clone(), container: String::new(), php: php.to_string() };
     let code = "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode(['t'=>$CONFIG['dbtype']??'','h'=>$CONFIG['dbhost']??'','n'=>$CONFIG['dbname']??'','u'=>$CONFIG['dbuser']??'','p'=>$CONFIG['dbpassword']??'']);";
@@ -429,7 +462,36 @@ fn import_database(dir: BorrowedFd<'_>, m: &movepkg::Manifest, passphrase: &str,
             ncm_core::secrets::mask_and_shorten(&files::mask(&String::from_utf8_lossy(&result.stderr)), 500)
         ));
     }
-    Ok(json!({ "bytes": n }))
+    // Another data folder here: Nextcloud names its storage after the folder.
+    let mut storage = false;
+    if !old_data.is_empty() && old_data.trim_end_matches('/') != paths.data.trim_end_matches('/') {
+        let config = std::fs::read_to_string(format!("{}/config/config.php", paths.webroot)).unwrap_or_default();
+        let prefix = movepkg::php_config_string(&config, "dbtableprefix").unwrap_or_else(|| "oc_".into());
+        if !prefix.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+            return Err("move-database-prefix".into());
+        }
+        let sql = movepkg::storage_rename_sql(&prefix, old_data, &paths.data);
+        let mut child = Command::new(DOCKER)
+            .args(["exec", "-i", "-e", "MYSQL_PWD", &container, "mariadb", "-u", &user, &name])
+            .env("MYSQL_PWD", &password)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        if let Some(mut stdin) = child.stdin.take() {
+            std::io::Write::write_all(&mut stdin, sql.as_bytes()).map_err(|e| e.to_string())?;
+        }
+        let o = child.wait_with_output().map_err(|e| e.to_string())?;
+        if !o.status.success() {
+            return Err(format!(
+                "move-database-storage: {}",
+                ncm_core::secrets::mask_and_shorten(&files::mask(&String::from_utf8_lossy(&o.stderr)), 300)
+            ));
+        }
+        storage = true;
+    }
+    Ok(json!({ "bytes": n, "storage_renamed": storage }))
 }
 
 /// Compares the data folder on this NAS with the package's inventory:

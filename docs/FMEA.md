@@ -94,6 +94,7 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | M15 | A trial is taken for the final state | The last changes are missing | Mix-up | The kind is in the encrypted manifest; only a final state goes online, a trial stays in maintenance mode | 8 | 2 | 1 | 16 |
 | M16 | Background jobs run on both NAS | Double mails, jobs on the wrong data | Task left on | The final state stops the old NAS's tasks; the new NAS's task is made only with the final import | 5 | 2 | 2 | 20 |
 | M27 | Own database containers not started on the new NAS | Import stops at the database | Compose project of the user's own | The check names the project before the import; the database step waits for it and says what to start | 4 | 3 | 1 | 12 |
+| M3 | Wrong folder map | Nextcloud sees an empty storage, shares orphaned | Volume or share named differently | The check uses the folders here; the import moves every place a folder is named and renames the data folder's storage, so Nextcloud keeps the same storage (tested: a scan finds nothing new or removed) | 9 | 2 | 2 | 36 |
 | M21 | Dump not consistent | Tables of different moments | Writes during the dump | `--single-transaction`; the final state for the switch is taken in maintenance mode (later version) | 6 | 2 | 3 | 36 |
 
 ## Highest remaining risks

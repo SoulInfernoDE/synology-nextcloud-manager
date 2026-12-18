@@ -23,11 +23,27 @@
     return out;
   }
 
+  // Folders of the old NAS and where they go here (empty: the same).
+  type Folders = { webroot: string; data: string; project: string };
+  let original = $state<Folders | null>(null);
+  let here = $state<Folders>({ webroot: '', data: '', project: '' });
+
+  function pathMap(): Record<string, string> {
+    const map: Record<string, string> = {};
+    if (!original) return map;
+    for (const k of ['webroot', 'data', 'project'] as const) {
+      const from = original[k];
+      const to = here[k].trim().replace(/\/+$/, '');
+      if (from && to && to !== from) map[from] = to;
+    }
+    return map;
+  }
+
   async function start() {
     error = null;
     report = null;
     try {
-      job = await s.api.moveInspect(dir.trim(), passphrase);
+      job = await s.api.moveInspect(dir.trim(), passphrase, pathMap());
       passphrase = '';
     } catch (e) {
       error = s.message(e);
@@ -35,7 +51,12 @@
   }
 
   function done(j: Job) {
-    if (j.state === 'done' && j.result) report = j.result as unknown as MoveInspection;
+    if (j.state !== 'done' || !j.result) return;
+    report = j.result as unknown as MoveInspection;
+    if (Object.keys(pathMap()).length === 0) {
+      original = { webroot: report.webroot, data: report.data, project: report.project };
+      here = { ...original };
+    }
   }
 
   // Setting the installation up from the checked package.
@@ -48,7 +69,7 @@
     error = null;
     if (!(await s.ensureStepUp())) return;
     try {
-      importJob = await s.api.moveImport(dir.trim(), importPass);
+      importJob = await s.api.moveImport(dir.trim(), importPass, pathMap());
       importPass = '';
       confirmed = false;
     } catch (e) {
@@ -142,6 +163,20 @@
         {[...report.project_files, ...report.blocks, ...report.cron_tasks].join(', ') || '–'}
       </dd>
     </dl>
+    {#if original}
+      <details class="stack">
+        <summary>{t('move-folders-title')}</summary>
+        <p class="muted small">{t('move-folders-text')}</p>
+        {#each [['webroot', 'move-folders-webroot'], ['data', 'move-folders-data'], ['project', 'move-folders-project']] as [k, label] (k)}
+          {#if original[k as keyof Folders]}
+            <label class="field"
+              >{t(label)} <span class="muted small">({original[k as keyof Folders]})</span>
+              <input type="text" bind:value={here[k as keyof Folders]} spellcheck="false" />
+            </label>
+          {/if}
+        {/each}
+      </details>
+    {/if}
     {#if problems === 0}
       <div class="stack import">
         <h3>{t(report.kind === 'final' ? 'move-import-final-title' : 'move-import-title')}</h3>
