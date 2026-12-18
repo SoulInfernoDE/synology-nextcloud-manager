@@ -87,6 +87,8 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | M23 | The new NAS is taken over during a move | Requests to the old NAS as a paired device | Bug or break-in on the new NAS | Seven days at most; every change on the old NAS needs its own password; the old NAS lists and revokes the device; audit log on both sides | 8 | 1 | 3 | 24 |
 | M24 | A machine in between poses as the old NAS | Package or password goes to the wrong place | Changed DNS, a foreign NAS answers | The certificate's SHA-256 from the pairing code is compared, its public key pinned for every request | 9 | 1 | 1 | 9 |
 | M25 | A copy stops halfway | Incomplete package on the new NAS | Network, old NAS switched off | The copy goes on where it stopped (append only at the size there); complete only when every size matches the manifest; the check compares the checksums | 4 | 3 | 1 | 12 |
+| M19 | The import writes over something of this NAS | Another website, profile or database broken | Same name, folder or database | Nothing existing is written over; only what an earlier import of the same webroot made (helper's own record) is replaced; secrets of another value stop the import | 8 | 2 | 1 | 16 |
+| M26 | A trial is mistaken for the live installation | Users work on the new NAS while the old one still serves | Trial left online | A trial stays in maintenance mode and gets no background job task | 7 | 2 | 2 | 28 |
 | M21 | Dump not consistent | Tables of different moments | Writes during the dump | `--single-transaction`; the final state for the switch is taken in maintenance mode (later version) | 6 | 2 | 3 | 36 |
 
 ## Highest remaining risks

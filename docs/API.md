@@ -159,6 +159,19 @@ device and uses the endpoints above there:
   `move-fetch`; a stopped copy goes on where it stopped).
   `GET /api/v1/move/received` lists fetched packages.
 
+**Setting up from a package.** `POST /api/v1/move/import` with
+`{"dir": …, "passphrase": …}` (step-up, job `move-import`) sets the
+installation up from a checked package with the same folders and address:
+the data folder must already be here (a trial only reports differences, a
+final state must match), then the manager's secrets, project files and
+containers, the PHP profile, PHP's command line settings and the manager's
+blocks, the program folder, `config/*.php`, the database, Web Station's
+service and portal, hardened permissions. A trial stays in maintenance mode
+without a background job task; a final state goes online with its task. The
+installation is adopted with the package's target. An import may run again
+over an earlier one: only the webroot, the PHP profile and the database that
+an import made are replaced.
+
 A package folder holds `manifest.json` (format, versions, architecture, the
 size and SHA-256 of each part; no names, paths or secrets) and four parts in
 the age format, encrypted with the passphrase (scrypt, work factor 2^18):

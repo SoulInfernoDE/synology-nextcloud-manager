@@ -157,6 +157,21 @@ Das neue NAS eines Umzugs wird ein gekoppeltes Gerät des alten.
 | Fortsetzen | Ein angehaltener Auftrag, der ein Umzugspaket kopiert oder erstellt, braucht wieder die Passwortbestätigung (in dieser Version gefunden und behoben) |
 | Helfer-Anfrage `MovePackageWrite` | Hängt ein Stück von höchstens 2 MiB an eine Paketdatei, nur an der Größe, die die Datei hat, ohne Links zu folgen; der Ordner entsteht unter einem vorhandenen Ordner; nur die Dateinamen des Pakets |
 
+## Änderungen in 0.5.3
+
+| Helfer-Anfrage | Was sie tut | Was weiter abgelehnt wird |
+|---|---|---|
+| `MoveImport` | richtet einen Teil einer Installation aus einem Paket ein (Datenprüfung, Geheimnisse, Projektdateien, PHP-Profil, PHP-Kommandozeile, Blöcke, Programm, Konfiguration, Datenbank); alles wird im Helfer aus dem verschlüsselten Paket gelesen | ein Geheimnis gleichen Namens mit anderem Wert; ein vorhandenes PHP-Profil, ein Webroot oder eine nicht leere Datenbank, die kein früherer Import desselben Webroots angelegt hat; Archiv-Einträge außer regulären Dateien, Ordnern und relativen Links nach innen; Projektdateien, PHP- und Block-Werte außerhalb der Positivlisten; Ordner außerhalb von Volumes oder in `@`/`#`-Ordnern |
+
+- Der Paketinhalt ist nicht vertrauenswürdige Eingabe: Wer die Passphrase
+  kennt, könnte es erstellt haben. Es gelten dieselben Prüfungen wie für
+  die eigenen Schreibwege des Managers.
+- Die Aufzeichnung dessen, was ein Import angelegt hat, ist die eigene
+  Datei des Helfers; der Agent kann keinen anderen Ordner und keine andere
+  Datenbank zum Ersetzen nennen.
+- Das PHP-Profil verliert die Felder, die Web Station selbst setzt
+  (`uuid`, `enable`, Besitzer), und bekommt die Backend-Nummer dieses NAS.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

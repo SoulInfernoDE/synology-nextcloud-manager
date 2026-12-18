@@ -811,7 +811,7 @@ pub struct MoveCheck {
 
 /// What a move package holds, without any secret, and whether this NAS can
 /// take it (the result of the `move-inspect` job).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MoveInspection {
     /// `trial` or `final`.
     pub kind: String,
@@ -857,6 +857,18 @@ pub struct MoveInspection {
     /// The data folder held Nextcloud's marker file.
     pub data_marker: bool,
     pub checks: Vec<MoveCheck>,
+    /// The stored target of the installation (placeholders, no secrets).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<Box<Profile>>,
+}
+
+/// Set an installation up from a move package on this NAS
+/// (`POST /api/v1/move/import`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveImportRequest {
+    pub dir: String,
+    /// Passphrase of the package; neither stored nor logged.
+    pub passphrase: String,
 }
 
 /// An old NAS this NAS is paired with for a move

@@ -90,6 +90,7 @@ fn schemas() -> Map<String, Value> {
     collect::<MoveSource>(&mut list);
     collect::<MoveSourceRequest>(&mut list);
     collect::<MoveFetchRequest>(&mut list);
+    collect::<MoveImportRequest>(&mut list);
     let mut map = Map::new();
     for (name, schema) in list {
         map.entry(name).or_insert_with(|| serde_json::to_value(schema).unwrap_or(Value::Null));
@@ -167,6 +168,14 @@ const ROUTES: &[Route] = &[
     ),
     ("post", "/api/v1/move/passphrase", "A random passphrase for a move package (never stored)", None, "MovePassphrase", false),
     ("get", "/api/v1/move/received", "Move packages fetched from another NAS", None, "MovePackage[]", false),
+    (
+        "post",
+        "/api/v1/move/import",
+        "Set the installation up from a move package (job): a trial stays in maintenance mode, a final state goes online",
+        Some("MoveImportRequest"),
+        "Job",
+        true,
+    ),
     ("get", "/api/v1/move/sources", "Old NAS this NAS is paired with for a move", None, "MoveSource[]", false),
     (
         "post",

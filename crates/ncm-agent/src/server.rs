@@ -95,6 +95,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/instances/{id}/move-packages/{name}/files/{file}", get(move_package_file))
         .route("/api/v1/move/passphrase", post(move_passphrase))
         .route("/api/v1/move/inspect", post(move_inspect))
+        .route("/api/v1/move/import", post(move_import))
         .route("/api/v1/move/received", get(move_received))
         .route("/api/v1/move/sources", get(move_sources).post(move_source_add))
         .route("/api/v1/move/sources/{id}", axum::routing::delete(move_source_remove))
@@ -893,6 +894,26 @@ async fn move_received(State(app): State<Arc<App>>) -> R<Vec<ncm_api::MovePackag
     Ok(Json(list))
 }
 
+/// Sets an installation up from a move package (job); needs step-up.
+async fn move_import(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Json(req): Json<ncm_api::MoveImportRequest>,
+) -> R<ncm_api::Job> {
+    require_step_up(&app, &caller)?;
+    let dir = req.dir.trim_end_matches('/').to_string();
+    if !ncm_core::movepkg::valid_package_dir(&dir) {
+        return Err(fail(StatusCode::BAD_REQUEST, "move-package-invalid"));
+    }
+    if !ncm_core::movepkg::valid_passphrase(&req.passphrase) {
+        return Err(fail(StatusCode::BAD_REQUEST, "move-passphrase-invalid"));
+    }
+    if busy(&app) {
+        return Err(fail(StatusCode::CONFLICT, "busy"));
+    }
+    start(&app, &caller, Spec::MoveImport { dir: dir.clone(), passphrase: req.passphrase }, "move-import", &dir)
+}
+
 /// A random passphrase for a move package: shown once, never stored.
 async fn move_passphrase() -> R<ncm_api::MovePassphrase> {
     use rand_core::RngCore;
@@ -957,6 +978,7 @@ async fn job_resume(State(app): State<Arc<App>>, Extension(caller): Extension<Ca
             | Spec::Restore { .. }
             | Spec::MoveExport { .. }
             | Spec::MoveFetch { .. }
+            | Spec::MoveImport { .. }
     );
     if changes {
         require_step_up(&app, &caller)?;

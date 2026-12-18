@@ -4,6 +4,24 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.5.3
+
+- Neu: **Probe-Import auf dem neuen NAS** (Seite „Umzug auf ein neues NAS“,
+  nach dem Prüfen eines Pakets). Der Manager richtet die Installation aus
+  dem Paket mit denselben Ordnern, derselben Adresse und denselben
+  Geheimnissen ein: Geheimnisse, Projektdateien sowie Datenbank- und
+  Redis-Container des Managers, das PHP-Profil, wie Web Station es hatte,
+  die PHP-Einstellungen der Kommandozeile und die Blöcke des Managers, den
+  Programmordner mit allen Apps und Links, config.php, die Datenbank, Dienst
+  und Portal von Web Station, gehärtete Rechte. Sie wird mit dem Soll des
+  Pakets übernommen.
+- Eine Probe bleibt im Wartungsmodus und bekommt keine Aufgabe für
+  Hintergrundjobs, damit das alte NAS weiter bedient. Der Datenordner muss
+  schon auf dem neuen NAS liegen; Abweichungen zum Paket werden gemeldet.
+- Nichts, was auf dem neuen NAS schon existiert, wird überschrieben. Ein
+  Import darf für ein neueres Paket über einen früheren laufen: Ersetzt
+  werden nur Webroot, PHP-Profil und Datenbank, die ein Import angelegt hat.
+
 ## 0.5.2
 
 - Neu: **Umzugspaket vom alten NAS holen** (Seite „Umzug auf ein neues

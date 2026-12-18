@@ -170,6 +170,20 @@ alten und nutzt dort die Endpunkte oben:
   `move-fetch`; eine angehaltene Kopie geht dort weiter, wo sie stand).
   `GET /api/v1/move/received` listet geholte Pakete.
 
+**Einrichten aus einem Paket.** `POST /api/v1/move/import` mit
+`{"dir": …, "passphrase": …}` (Step-up, Auftrag `move-import`) richtet die
+Installation aus einem geprüften Paket mit denselben Ordnern und derselben
+Adresse ein: Der Datenordner muss schon hier liegen (eine Probe meldet
+Abweichungen nur, ein Endstand muss passen), dann Geheimnisse,
+Projektdateien und Container des Managers, das PHP-Profil, die
+PHP-Einstellungen der Kommandozeile und die Blöcke des Managers, der
+Programmordner, `config/*.php`, die Datenbank, Dienst und Portal von Web
+Station, gehärtete Rechte. Eine Probe bleibt im Wartungsmodus ohne Aufgabe
+für Hintergrundjobs; ein Endstand geht mit seiner Aufgabe online. Die
+Installation wird mit dem Soll des Pakets übernommen. Ein Import darf über
+einen früheren laufen: Ersetzt werden nur Webroot, PHP-Profil und
+Datenbank, die ein Import angelegt hat.
+
 Ein Paketordner enthält `manifest.json` (Format, Versionen, Architektur,
 Größe und SHA-256 jedes Teils; keine Namen, Pfade oder Geheimnisse) und vier
 Teile im age-Format, verschlüsselt mit der Passphrase (scrypt,

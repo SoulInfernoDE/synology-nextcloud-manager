@@ -23,6 +23,7 @@ node tools/check-i18n.mjs       # catalogs complete and every key used exists
 | Diagnosebericht | `crates/ncm-agent/src/helper/ops.rs` | Der Anonymisierer des Berichtsskripts auf DSM-ähnlichen Dateien: verkürzte Namen und Domains ohne Endung in Beschreibungen werden ersetzt, die Prüfung bleibt sauber |
 | Umzugspaket | `crates/ncm-core/src/movepkg.rs`, `crates/ncm-agent/src/helper/movepkg.rs` | Teile öffnen sich nur mit der Passphrase und werden nie überschrieben; das Programm-Archiv lässt `config.php`, den Datenordner, `@eaDir` und Links, die den Ordner verlassen, weg und behält die relativen Links von Nextcloud; der Bestand zählt je Ordner oben, findet `.ncdata` oder `.ocdata` und nimmt Prüfsummen von Stichproben; der Helfer lehnt Ziele in der Installation, kurze Passphrasen und den Endstand ab; die Prüfung öffnet jeden Teil, findet ein verändertes Byte, eine falsche Passphrase und Archiv-Einträge, die der Import ablehnt, und ihre Zusammenfassung enthält keinen geheimen Wert |
 | Anderes NAS als Quelle | `crates/ncm-core/src/pairing.rs`, `crates/ncm-agent/src/remote.rs`, `contract.rs::a_new_nas_fetches_a_package_from_the_old_one` | Der öffentliche Schlüssel eines echten Zertifikats gleicht dem, was `openssl` liefert; andere Adressen als das Gateway über HTTPS werden abgelehnt; zwei Mock-NAS koppeln sich (Code einmal verwendbar, höchstens sieben Tage auf beiden Seiten), das Passwort des alten NAS wird durchgereicht, dort ein Paket erstellt und stückweise Byte für Byte kopiert, nur an der vorhandenen Größe angehängt, die Quelle widerruft sich selbst; keine Passphrase und kein Passwort in Aufträgen, Zustand oder Prüfprotokoll |
+| Import | `crates/ncm-agent/src/helper/moveimport.rs`, `contract.rs::a_trial_import_*` | Programme werden nach den Regeln mit ihren Links entpackt; `..`, absolute Links, Links nach außen, Spezialdateien, harte Links und `config.php` stoppen den Import; ein untergeschobener Link im Webroot wird nicht verfolgt und nichts überschrieben; der Auftrag führt jeden Teil in Reihenfolge aus, eine Probe bleibt ohne Aufgabe im Wartungsmodus, wird übernommen und darf erneut laufen |
 | API-Vertrag | `crates/ncm-mockdsm/tests/contract.rs` | Der echte Agent gegen ein nachgebildetes NAS (Helfer und DSM-Passwortprüfung simuliert); jede Antwort wird gegen `docs/openapi.json` geprüft |
 | API-Fuzzing | `contract.rs::api_fuzzing` | 600 zufällige Anfragen (Methoden, Pfade, Inhalte, Header) gegen das Gateway; kein 5xx, jeder Fehler ist ein `ApiError` |
 
@@ -190,5 +191,17 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     die Kopie öffnet sich auf dem neuen NAS mit der Passphrase mit jeder
     Datei und jedem Link. Das Vergessen des alten NAS widerruft das Gerät
     dort über das echte Gateway, ohne Passwort.
+
+23. **Probe-Import zwischen zwei NAS:** Auf dem zweiten Test-DSM wird die
+    Installation bis auf ihren Datenordner entfernt (als wäre er mit rsync
+    kopiert). Der Probe-Import eines Pakets vom ersten DSM dauert etwa 70
+    Sekunden: Datenordner gleich, Container gesund, Profil und Blöcke, 825
+    MB Programm, `config.php`, Datenbank, Dienst und Portal. Danach gleichen
+    Version, Benutzer, Apps und `instanceid`/`passwordsalt`/`secret` dem
+    alten NAS; über das neue Portal antworten `status.php` und die Anmeldung
+    mit 200, `config/config.php` mit 404, WebDAV mit 401, und die
+    Integritätsprüfung von Nextcloud ist sauber. Ein zweiter Import über den
+    ersten ersetzt Programm, Konfiguration und Datenbank und findet den
+    Dienst vor.
 
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

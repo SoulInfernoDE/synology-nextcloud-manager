@@ -549,7 +549,7 @@ fn write_package(
     Ok((program, inv.summary()))
 }
 
-fn open_package(dir: &str) -> Result<OwnedFd, String> {
+pub(crate) fn open_package(dir: &str) -> Result<OwnedFd, String> {
     let real = std::fs::canonicalize(dir).map_err(|_| "move-package-missing".to_string())?;
     if !movepkg::valid_package_dir(&real.to_string_lossy()) {
         return Err("path-refused".into());
@@ -557,7 +557,7 @@ fn open_package(dir: &str) -> Result<OwnedFd, String> {
     safe_fs::open_dir_nofollow(&real).map_err(|e| e.to_string())
 }
 
-fn read_manifest(dir: BorrowedFd<'_>) -> Result<Manifest, String> {
+pub(crate) fn read_manifest(dir: BorrowedFd<'_>) -> Result<Manifest, String> {
     let file = safe_fs::open_beneath(dir, movepkg::MANIFEST).map_err(|_| "move-manifest-missing".to_string())?;
     let mut text = String::new();
     file.take(1 << 20).read_to_string(&mut text).map_err(|e| e.to_string())?;
@@ -654,7 +654,7 @@ fn append_at(dir: BorrowedFd<'_>, file: &str, offset: u64, bytes: &[u8], owner: 
 
 /// Size and SHA-256 of the bytes read so far, shared with the reader.
 #[derive(Clone, Default)]
-struct Tally(std::sync::Arc<std::sync::Mutex<(Sha256, u64)>>);
+pub(crate) struct Tally(std::sync::Arc<std::sync::Mutex<(Sha256, u64)>>);
 
 impl Tally {
     fn matches(&self, part: &PartFile) -> bool {
@@ -679,14 +679,14 @@ impl<R: Read> Read for HashRead<R> {
     }
 }
 
-fn open_part(dir: BorrowedFd<'_>, part: &PartFile, passphrase: &str) -> Result<(Box<dyn Read>, Tally), String> {
+pub(crate) fn open_part(dir: BorrowedFd<'_>, part: &PartFile, passphrase: &str) -> Result<(Box<dyn Read>, Tally), String> {
     let file = safe_fs::open_beneath(dir, &part.name).map_err(|e| format!("move-part-missing: {}: {e}", part.name))?;
     let tally = Tally::default();
     let reader = decrypt_part(HashRead { inner: file, tally: tally.clone() }, passphrase)?;
     Ok((Box::new(reader), tally))
 }
 
-fn finish_part(mut reader: impl Read, tally: &Tally, part: &PartFile) -> Result<(), String> {
+pub(crate) fn finish_part(mut reader: impl Read, tally: &Tally, part: &PartFile) -> Result<(), String> {
     io::copy(&mut reader, &mut io::sink()).map_err(|e| format!("move-part-damaged: {}: {e}", part.name))?;
     if tally.matches(part) { Ok(()) } else { Err(format!("move-part-changed: {}", part.name)) }
 }
@@ -818,6 +818,7 @@ fn summary(m: &Manifest, c: &Contents, inv: &Inventory, program: ArchiveCount, d
         data_bytes: sum.bytes,
         data_marker: sum.marker,
         checks: Vec::new(),
+        profile: c.profile.clone().map(Box::new),
     }
 }
 

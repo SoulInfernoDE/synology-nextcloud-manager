@@ -141,6 +141,30 @@ pub struct RedisUse {
 /// is only a safety net against a process that never ends.
 pub const LONG_WORK_SECONDS: u64 = 24 * 3600;
 
+/// One part of setting an installation up from a move package.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveImportPart {
+    /// Compare the data folder here with the package's inventory.
+    DataCheck,
+    /// The manager's stored secrets.
+    Secrets,
+    /// The manager's project files (compose, `.env`, MariaDB, Redis).
+    Project,
+    /// The Web Station PHP profile.
+    PhpProfile,
+    /// PHP's command line settings of the manager.
+    PhpCli,
+    /// The manager's Apache and kernel blocks.
+    Blocks,
+    /// The program folder into the webroot.
+    Program,
+    /// `config/*.php`.
+    Config,
+    /// The dump into the empty database.
+    Database,
+}
+
 /// A request to the helper.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -342,6 +366,15 @@ pub enum Request {
         offset: u64,
         /// The bytes, base64.
         data: String,
+    },
+    /// Set up one part of an installation from a move package. Folders and
+    /// names come from the package and are checked like the manager's own;
+    /// nothing that exists here is written over, except what an earlier
+    /// import of the same webroot made.
+    MoveImport {
+        dir: String,
+        passphrase: String,
+        part: MoveImportPart,
     },
     /// A piece of a file of a move package (encrypted parts or manifest).
     MovePackageRead {
@@ -547,7 +580,7 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             }
             Ok(())
         }
-        Request::MoveInspect { dir, passphrase } => {
+        Request::MoveImport { dir, passphrase, .. } | Request::MoveInspect { dir, passphrase } => {
             if !crate::movepkg::valid_package_dir(dir) {
                 return Err(Refused::Path(dir.clone()));
             }

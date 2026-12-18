@@ -73,9 +73,10 @@ einer Schaltfläche zum Rückgängigmachen danach.
   Replication, rsync oder Hyper Backup um. Das neue NAS kann sich mit dem
   alten koppeln (wie eine App, Zertifikat gepinnt) und das Paket selbst
   holen. Auf dem neuen NAS prüft der
-  Manager das Paket (jeder Teil geöffnet und verglichen, ohne etwas zu
-  ändern) und was diesem NAS noch fehlt; das Einrichten folgt in einer
-  späteren Version.
+  Manager das Paket (jeder Teil geöffnet und verglichen) und was diesem NAS
+  noch fehlt, und richtet die Installation daraus als Probe im
+  Wartungsmodus ein, mit denselben Ordnern, derselben Adresse und denselben
+  Geheimnissen.
 - **Diagnosebericht** mit unkenntlich gemachten Namen, Adressen und
   Geheimnissen, bereit zum Anhängen an einen Forumsbeitrag.
 - **Apps für Desktop und Android** (Linux, Windows, macOS, Android), die sich

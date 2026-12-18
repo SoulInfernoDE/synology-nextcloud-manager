@@ -611,6 +611,7 @@ pub fn run_job(run: &Run) -> Outcome {
         Spec::MoveExport { instance, target_dir, passphrase } => move_export(run, &instance, &target_dir, &passphrase),
         Spec::MoveInspect { dir, passphrase } => move_inspect(run, &dir, &passphrase),
         Spec::MoveFetch { source, instance, name, target_dir } => move_fetch(run, &source, &instance, &name, &target_dir),
+        Spec::MoveImport { dir, passphrase } => move_import(run, &dir, &passphrase),
     }
 }
 
@@ -691,6 +692,235 @@ fn move_inspect(run: &Run, dir: &str, passphrase: &str) -> Outcome {
     let problems = inspection.checks.iter().filter(|c| c.state == Severity::Critical).count();
     run.end_step(1, StepState::Done, &format!("{problems} problems"));
     serde_json::to_value(&inspection).map(Some).map_err(|_| ApiError::new("internal", "error-generic"))
+}
+
+/// Sets an installation up from a move package with the same folders: the
+/// manager's secrets and containers, PHP, the program, `config.php`, the
+/// database, Web Station's service and portal. A trial stays in
+/// maintenance mode without a background job task; a final state goes
+/// online. Running it again replaces only what an earlier import made.
+fn move_import(run: &Run, dir: &str, passphrase: &str) -> Outcome {
+    use ncm_core::protocol::MoveImportPart as Part;
+    if passphrase.is_empty() {
+        return Err(ApiError::new("move-passphrase-missing", "error-move-passphrase-missing"));
+    }
+    let app = &run.app;
+    let part = |p: Part| Request::MoveImport { dir: dir.to_string(), passphrase: passphrase.to_string(), part: p };
+    let names = [
+        "step-move-open",
+        "step-move-data",
+        "step-move-secrets",
+        "step-move-containers",
+        "step-move-php",
+        "step-move-program",
+        "step-move-config",
+        "step-move-database",
+        "step-web-service",
+        "step-permissions-hardened",
+        "step-move-online",
+        "step-check-deep",
+    ];
+    run.set_steps(names.iter().map(|n| step(n)).collect());
+
+    // 1. Open and check the package against this NAS.
+    run.start_step(0);
+    let answer = app.ask(&Request::MoveInspect { dir: dir.to_string(), passphrase: passphrase.to_string() }).map_err(|e| {
+        run.end_step(0, StepState::Failed, &e.code());
+        helper_error(&e)
+    })?;
+    let mut inspection: ncm_api::MoveInspection =
+        serde_json::from_value(answer).map_err(|_| ApiError::new("helper-protocol", "error-helper-protocol"))?;
+    let Some(p) = inspection.profile.clone().map(|b| *b) else {
+        run.end_step(0, StepState::Failed, "no target");
+        return Err(ApiError::new("move-no-profile", "error-move-no-profile"));
+    };
+    if p.runtime.kind != RuntimeKind::Native || p.runtime.web_server != WebServer::Apache {
+        run.end_step(0, StepState::Failed, "runtime");
+        return Err(ApiError::new("move-runtime-later", "error-move-runtime-later"));
+    }
+    let system = facts(app);
+    let known: Vec<ncm_core::movepkg::Known> = app.store.read(|s| {
+        s.instances
+            .values()
+            .filter(|r| !s.move_imported.contains(&r.path))
+            .map(|r| ncm_core::movepkg::Known {
+                webroot: r.path.clone(),
+                hostname: r.profile.as_ref().map(|p| p.hostname.clone()).unwrap_or_default(),
+            })
+            .collect()
+    });
+    inspection.checks = ncm_core::movepkg::target_checks(&inspection, &system, &known);
+    let problems: Vec<String> = inspection.checks.iter().filter(|c| c.state == Severity::Critical).map(|c| c.key.clone()).collect();
+    if !problems.is_empty() {
+        run.end_step(0, StepState::Failed, &problems.join(", "));
+        return Err(ApiError::new("move-not-ready", "error-move-not-ready").with("checks", problems.join(", ")));
+    }
+    let final_state = inspection.kind == "final";
+    run.end_step(0, StepState::Done, &format!("{} {}", inspection.kind, inspection.nextcloud_version));
+
+    // 2. The data folder must be there; a final state must match.
+    run.start_step(1);
+    let data = app.ask(&part(Part::DataCheck)).map_err(|e| {
+        run.end_step(1, StepState::Failed, &e.code());
+        helper_error(&e)
+    })?;
+    let cmp: ncm_core::movepkg::DataComparison = serde_json::from_value(data).unwrap_or_default();
+    if !cmp.present || !cmp.marker {
+        run.end_step(1, StepState::Failed, "data folder missing");
+        return Err(ApiError::new("move-data-missing", "error-move-data-missing").with("path", inspection.data.clone()));
+    }
+    let summary = format!(
+        "{} of {} files, {} of {} bytes, {} folders missing, {} differ, {} of {} samples differ",
+        cmp.files_found,
+        cmp.files_expected,
+        cmp.bytes_found,
+        cmp.bytes_expected,
+        cmp.folders_missing,
+        cmp.folders_differ,
+        cmp.samples_differ,
+        cmp.samples
+    );
+    if final_state && !cmp.matches {
+        run.end_step(1, StepState::Failed, &summary);
+        return Err(ApiError::new("move-data-differs", "error-move-data-differs").with("detail", summary));
+    }
+    run.end_step(1, if cmp.matches { StepState::Done } else { StepState::Skipped }, &summary);
+
+    let instance = InstanceRef {
+        kind: InstanceKind::Native,
+        path: p.paths.webroot.clone(),
+        container: String::new(),
+        php: p.runtime.php_version.clone(),
+    };
+    let mut containers = Vec::new();
+    if !p.paths.project.is_empty() {
+        containers.push(Request::EnsureFolder { path: p.paths.project.clone(), uid: 0, gid: 0, mode: 0o755 });
+        containers.push(part(Part::Project));
+        if p.database.kind == DatabaseKind::MariadbContainer {
+            containers.push(Request::EnsureFolder {
+                path: p.paths.database.clone(),
+                uid: compose::MARIADB_UID,
+                gid: compose::MARIADB_UID,
+                mode: 0o700,
+            });
+        }
+        if !p.paths.sockets.is_empty() {
+            containers.push(Request::EnsureFolder { path: p.paths.sockets.clone(), uid: 0, gid: 0, mode: 0o755 });
+            if p.database.kind == DatabaseKind::MariadbContainer {
+                containers.push(Request::EnsureFolder {
+                    path: format!("{}/mysqld", p.paths.sockets),
+                    uid: compose::MARIADB_UID,
+                    gid: compose::MARIADB_UID,
+                    mode: 0o755,
+                });
+            }
+            if p.cache.kind == CacheKind::RedisContainer {
+                containers.push(Request::EnsureFolder {
+                    path: format!("{}/redis", p.paths.sockets),
+                    uid: compose::REDIS_UID,
+                    gid: compose::REDIS_UID,
+                    mode: 0o755,
+                });
+            }
+        }
+        // The containers mount the backup folder too: it must exist first.
+        if !p.paths.backups.is_empty() {
+            containers.push(Request::EnsureFolder { path: p.paths.backups.clone(), uid: 0, gid: 0, mode: 0o700 });
+        }
+        containers.push(Request::Compose { project: p.paths.project.clone(), action: ComposeAction::Up });
+    } else if !p.paths.backups.is_empty() {
+        containers.push(Request::EnsureFolder { path: p.paths.backups.clone(), uid: 0, gid: 0, mode: 0o700 });
+    }
+    let groups: Vec<(usize, Vec<Request>)> = vec![
+        (2, vec![part(Part::Secrets)]),
+        (3, containers),
+        (4, vec![part(Part::PhpProfile), part(Part::PhpCli), part(Part::Blocks), Request::SysctlApply]),
+        (5, vec![part(Part::Program)]),
+        (6, vec![part(Part::Config)]),
+        (7, vec![part(Part::Database)]),
+    ];
+    for (index, requests) in &groups {
+        run_group(run, *index, requests)?;
+    }
+
+    // Web access: only if the service is not there from an earlier import.
+    run.start_step(8);
+    let has_service = app
+        .ask(&Request::Observe { instance: instance.clone(), deep: false })
+        .ok()
+        .and_then(|v| serde_json::from_value::<Observed>(v).ok())
+        .is_some_and(|o| o.web_service.is_some());
+    if has_service {
+        run.end_step(8, StepState::Skipped, "service there");
+    } else {
+        match web_access_native(app, &p, &instance) {
+            Ok(log) => run.end_step(8, StepState::Done, &log),
+            Err(e) => {
+                run.end_step(8, StepState::Failed, &e.args.get("detail").cloned().unwrap_or_default());
+                return Err(e);
+            }
+        }
+    }
+    run_group(
+        run,
+        9,
+        &[
+            Request::Permissions { instance: instance.clone(), mode: PermissionMode::Hardened },
+            Request::RemoveEaDir { instance: instance.clone() },
+        ],
+    )?;
+
+    // A trial stays in maintenance mode without background jobs; the final
+    // state goes online with its task.
+    let name = p.hostname.split('.').next().unwrap_or("nextcloud").to_string();
+    let mut online = vec![occ(&instance, &["maintenance:mode", if final_state { "--off" } else { "--on" }])];
+    if final_state {
+        online.push(Request::CronTask {
+            spec: CronSpec {
+                name: config::cron::task_name(&name),
+                user: config::cron::user(&p).into(),
+                command: config::cron::command(&p, ""),
+                interval_minutes: p.cron.interval_minutes,
+                mail_on_error: p.cron.mail_on_error,
+            },
+        });
+    }
+    run_group(run, 10, &online)?;
+
+    let id = instance_id(InstanceKind::Native, &instance.path);
+    app.store.write(|s| {
+        if !s.move_imported.contains(&instance.path) {
+            s.move_imported.push(instance.path.clone());
+        }
+        let record = s.instances.entry(id.clone()).or_insert_with(|| InstanceRecord {
+            id: id.clone(),
+            kind: InstanceKind::Native,
+            name: name.clone(),
+            path: instance.path.clone(),
+            container: String::new(),
+            php: instance.php.clone(),
+            adopted: true,
+            profile: None,
+            surroundings: Surroundings::default(),
+            observed: None,
+            findings: Vec::new(),
+            checked_at: None,
+            profile_history: Default::default(),
+            recommended_seen: Default::default(),
+            kept_choices: Default::default(),
+            kept_known: true,
+            target_before_save: None,
+        });
+        record.adopted = true;
+        record.profile = Some(p.clone());
+    });
+    let last = names.len() - 1;
+    run.start_step(last);
+    match check(app, &id, true) {
+        Ok(f) => run.end_step(last, StepState::Done, &format!("{} findings", f.len())),
+        Err(e) => run.end_step(last, StepState::Failed, &e.code),
+    }
+    Ok(Some(json!({ "instance": id, "final": final_state, "data_matches": cmp.matches })))
 }
 
 /// Copies a package from a paired old NAS, piece by piece, into a folder of

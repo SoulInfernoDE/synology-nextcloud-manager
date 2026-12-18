@@ -107,6 +107,8 @@ export class Api {
   moveInspect = (dir: string, passphrase: string) =>
     this.call<T.Job>('POST', '/api/v1/move/inspect', { dir, passphrase });
   moveReceived = () => this.call<T.MovePackage[]>('GET', '/api/v1/move/received');
+  moveImport = (dir: string, passphrase: string) =>
+    this.call<T.Job>('POST', '/api/v1/move/import', { dir, passphrase });
   moveSources = () => this.call<T.MoveSource[]>('GET', '/api/v1/move/sources');
   moveSourceAdd = (pairing: string) =>
     this.call<T.MoveSource>('POST', '/api/v1/move/sources', { pairing });

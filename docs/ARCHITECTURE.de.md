@@ -230,6 +230,21 @@ Agent ergänzt die Prüfungen gegen dieses NAS
 (`ncm_core::movepkg::target_checks`). `MovePackageRead` liefert Stücke der
 Paketdateien für eine Kopie auf ein anderes NAS.
 
+**Import** (`helper/moveimport.rs`). Jeder Teil wird im Helfer aus dem
+verschlüsselten Paket gelesen (`MoveImport { part }`), sodass Geheimnisse,
+`config.php`, das PHP-Profil und der Abzug nie durch den Agenten gehen.
+Projektdateien und PHP-Profil bekommen ihre geheimen Werte wieder als
+Platzhalter und laufen durch die eigenen Schreibwege des Managers mit ihren
+Positivlisten; das Programm-Archiv wird über Verzeichnis-Handles nach den
+Regeln des Imports entpackt (reguläre Dateien, Ordner, relative Links, die
+im Ordner bleiben; alles andere stoppt den Import), als root mit der Gruppe
+des Webservers und den Modi aus dem Archiv. Der Abzug geht über `docker exec
+-i … mariadb` in die Datenbank des Manager-Containers, nur wenn sie leer
+ist. Was ein Import angelegt hat (Gerät und Inode des Webroots, das
+PHP-Profil, die Datenbank), steht in
+`/usr/local/etc/ncmanager/move-imports.json`, nur für root; ein späterer
+Import darf genau das ersetzen und sonst nichts.
+
 **Ein anderes NAS als Quelle** (`remote.rs`). Der statische Agent bringt
 keine TLS-Bibliothek mit (kein C-Code in den Builds), deshalb schickt er
 Anfragen an das alte NAS mit DSMs `curl`: `--proto =https -k

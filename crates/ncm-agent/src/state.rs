@@ -160,6 +160,9 @@ pub struct State {
     /// Move packages fetched from another NAS.
     #[serde(default)]
     pub move_received: Vec<StoredMovePackage>,
+    /// Webroots set up by a move import (a later import may replace them).
+    #[serde(default)]
+    pub move_imported: Vec<String>,
 }
 
 /// A move package the manager wrote, by installation.

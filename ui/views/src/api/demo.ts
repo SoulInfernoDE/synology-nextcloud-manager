@@ -296,6 +296,23 @@ export class DemoTransport implements Transport {
     if (path === '/api/v1/info') return ok(this.info());
     if (path === '/api/v1/instances' && method === 'GET') return ok(this.summaries());
     if (path === '/api/v1/move/received') return ok([]);
+    if (path === '/api/v1/move/import')
+      return ok(
+        this.startJob('move-import', [
+          'step-move-open',
+          'step-move-data',
+          'step-move-secrets',
+          'step-move-containers',
+          'step-move-php',
+          'step-move-program',
+          'step-move-config',
+          'step-move-database',
+          'step-web-service',
+          'step-permissions-hardened',
+          'step-move-online',
+          'step-check-deep',
+        ]),
+      );
     if (path.startsWith('/api/v1/move/sources')) {
       const source = {
         id: 'src1',

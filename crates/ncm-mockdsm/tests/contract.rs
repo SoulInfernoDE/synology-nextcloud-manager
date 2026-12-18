@@ -665,6 +665,108 @@ async fn a_new_nas_fetches_a_package_from_the_old_one() {
     assert!(!audit.contains(ADMIN_PASSWORD));
 }
 
+/// A trial import sets the installation up part by part, leaves it in
+/// maintenance mode without a background task and adopts it; running it
+/// again is allowed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_trial_import_sets_the_installation_up() {
+    use ncm_core::protocol::{MoveImportPart as Part, Request};
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let pass = ncm_core::movepkg::passphrase_from(&[9; 30]);
+    let made = c
+        .call(
+            "POST",
+            &format!("/api/v1/instances/{id}/move-packages"),
+            Some(json!({ "target_dir": "/volume1/backup", "passphrase": pass })),
+        )
+        .await
+        .unwrap();
+    let done = wait_job(&c, made.body["id"].as_str().unwrap()).await;
+    let dir = done["result"]["dir"].as_str().unwrap().to_string();
+
+    let body = Some(json!({ "dir": dir, "passphrase": pass }));
+    let job = c.call("POST", "/api/v1/move/import", body.clone()).await.unwrap();
+    assert_eq!(job.status, 200, "{job:?}");
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["kind"], "move-import");
+    assert_eq!((done["result"]["final"].as_bool(), done["result"]["data_matches"].as_bool()), (Some(false), Some(true)));
+    let parts = mock.nas.lock().unwrap().imported.clone();
+    assert_eq!(
+        parts,
+        [
+            Part::DataCheck,
+            Part::Secrets,
+            Part::Project,
+            Part::PhpProfile,
+            Part::PhpCli,
+            Part::Blocks,
+            Part::Program,
+            Part::Config,
+            Part::Database
+        ]
+    );
+    let requests = mock.nas.lock().unwrap().requests.clone();
+    for r in &requests {
+        ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
+    }
+    // A trial stays in maintenance mode and gets no background task.
+    let occ: Vec<Vec<String>> =
+        requests.iter().filter_map(|r| if let Request::Occ { args, .. } = r { Some(args.clone()) } else { None }).collect();
+    assert!(occ.iter().any(|a| a == &["maintenance:mode", "--on"]), "{occ:?}");
+    assert!(!requests.iter().any(|r| matches!(r, Request::CronTask { .. })));
+    // The installation is known and adopted with the package's target.
+    let list = c.call("GET", "/api/v1/instances", None).await.unwrap().body;
+    let moved = list.as_array().unwrap().iter().find(|i| i["path"] == "/volume1/web/moved").expect("imported installation");
+    assert_eq!(moved["adopted"], true);
+    for entry in std::fs::read_dir(mock.app.paths.jobs()).unwrap() {
+        assert!(!std::fs::read_to_string(entry.unwrap().path()).unwrap().contains(&pass));
+    }
+    // Again: allowed, the earlier import is not "another installation".
+    let again = c.call("POST", "/api/v1/move/import", body).await.unwrap();
+    assert_eq!(wait_job(&c, again.body["id"].as_str().unwrap()).await["state"], "done");
+}
+
+/// Importing needs the password; a trial with a data folder that differs
+/// from the package only warns (the data is still being copied).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_trial_import_warns_on_different_data() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    let pass = ncm_core::movepkg::passphrase_from(&[3; 30]);
+    let refused =
+        c.call("POST", "/api/v1/move/import", Some(json!({ "dir": "/volume1/backup/ncm-move-1", "passphrase": pass }))).await.unwrap();
+    assert_eq!((refused.status, refused.body["code"].as_str()), (403, Some("step-up-required")));
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let made = c
+        .call(
+            "POST",
+            &format!("/api/v1/instances/{id}/move-packages"),
+            Some(json!({ "target_dir": "/volume1/backup", "passphrase": pass })),
+        )
+        .await
+        .unwrap();
+    let made = wait_job(&c, made.body["id"].as_str().unwrap()).await;
+    let dir = made["result"]["dir"].as_str().unwrap_or_else(|| panic!("{made}")).to_string();
+    // The mock's packages are trials; a different data folder only warns there.
+    mock.nas.lock().unwrap().data_differs = true;
+    let job = c.call("POST", "/api/v1/move/import", Some(json!({ "dir": dir, "passphrase": pass }))).await.unwrap();
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!((done["state"].as_str(), done["result"]["data_matches"].as_bool()), (Some("done"), Some(false)), "{done}");
+    let data_step = done["steps"].as_array().unwrap().iter().find(|s| s["key"] == "step-move-data").unwrap().clone();
+    assert_eq!(data_step["state"], "skipped");
+}
+
 /// A PHP profile shared with another website: a PHP change says so, and
 /// the installation can get a profile of its own first; the target follows
 /// its name, and the next change leaves the shared one alone.

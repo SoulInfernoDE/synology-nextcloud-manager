@@ -33,6 +33,11 @@ fn secrets_path() -> PathBuf {
     home().join("secrets.json")
 }
 
+/// What move imports made on this NAS (only the helper writes it).
+pub fn move_imports_path() -> PathBuf {
+    home().join("move-imports.json")
+}
+
 fn load_secrets() -> BTreeMap<String, String> {
     std::fs::read(secrets_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }

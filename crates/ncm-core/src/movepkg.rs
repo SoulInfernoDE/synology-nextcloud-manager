@@ -199,6 +199,51 @@ pub struct InventorySummary {
     pub marker: bool,
 }
 
+/// The data folder here compared with a package's inventory, in counts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DataComparison {
+    pub present: bool,
+    pub marker: bool,
+    pub folders_expected: u64,
+    pub folders_missing: u64,
+    pub folders_differ: u64,
+    pub files_expected: u64,
+    pub files_found: u64,
+    pub bytes_expected: u64,
+    pub bytes_found: u64,
+    pub samples: u64,
+    pub samples_differ: u64,
+    /// Everything as in the package.
+    pub matches: bool,
+}
+
+/// Compares a data folder with the inventory; `hash` gives the SHA-256 of a
+/// sample path here (`None`: missing). Index folders are not compared.
+pub fn compare_inventory(expected: &Inventory, found: &Inventory, hash: impl Fn(&str) -> Option<String>) -> DataComparison {
+    let here: std::collections::BTreeMap<&str, &FolderCount> = found.folders.iter().map(|f| (f.name.as_str(), f)).collect();
+    let mut c = DataComparison {
+        present: true,
+        marker: found.marker,
+        folders_expected: expected.folders.len() as u64,
+        files_expected: expected.folders.iter().map(|f| f.files).sum(),
+        files_found: found.folders.iter().map(|f| f.files).sum(),
+        bytes_expected: expected.folders.iter().map(|f| f.bytes).sum(),
+        bytes_found: found.folders.iter().map(|f| f.bytes).sum(),
+        samples: expected.samples.len() as u64,
+        ..Default::default()
+    };
+    for f in &expected.folders {
+        match here.get(f.name.as_str()) {
+            None => c.folders_missing += 1,
+            Some(h) if h.files != f.files || h.bytes != f.bytes => c.folders_differ += 1,
+            Some(_) => {}
+        }
+    }
+    c.samples_differ = expected.samples.iter().filter(|s| hash(&s.path).as_deref() != Some(s.sha256.as_str())).count() as u64;
+    c.matches = c.marker && c.folders_missing == 0 && c.folders_differ == 0 && c.samples_differ == 0;
+    c
+}
+
 /// Name of a new package folder.
 pub fn dir_name(now: u64) -> String {
     format!("{DIR_PREFIX}{now}")
@@ -674,6 +719,27 @@ $CONFIG = array (
         let json = serde_json::to_value(manifest()).unwrap();
         assert_eq!(json["kind"], "trial");
         assert_eq!(json["runtime"], "native");
+    }
+
+    #[test]
+    fn data_folders_are_compared() {
+        let folder = |n: &str, files, bytes| FolderCount { name: n.into(), files, bytes, newest: 0 };
+        let expected = Inventory {
+            folders: vec![folder("alice", 2, 20), folder("bob", 1, 5), folder("", 1, 0)],
+            samples: vec![Sample { path: "alice/a".into(), size: 10, sha256: "11".into() }],
+            marker: true,
+            skipped: 0,
+        };
+        let same = compare_inventory(&expected, &expected, |_| Some("11".into()));
+        assert!(same.matches, "{same:?}");
+        let mut found = expected.clone();
+        found.folders.remove(1);
+        found.folders[0].bytes = 21;
+        let c = compare_inventory(&expected, &found, |_| Some("22".into()));
+        assert_eq!((c.folders_missing, c.folders_differ, c.samples_differ, c.matches), (1, 1, 1, false));
+        found = expected.clone();
+        found.marker = false;
+        assert!(!compare_inventory(&expected, &found, |_| Some("11".into())).matches);
     }
 
     #[test]

@@ -1430,6 +1430,23 @@
         ],
         "type": "object"
       },
+      "MoveImportRequest": {
+        "description": "Set an installation up from a move package on this NAS\n(`POST /api/v1/move/import`).",
+        "properties": {
+          "dir": {
+            "type": "string"
+          },
+          "passphrase": {
+            "description": "Passphrase of the package; neither stored nor logged.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dir",
+          "passphrase"
+        ],
+        "type": "object"
+      },
       "MoveInspectRequest": {
         "description": "Check a move package on this NAS (`POST /api/v1/move/inspect`).",
         "properties": {
@@ -1552,6 +1569,17 @@
           },
           "php_version": {
             "type": "string"
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "The stored target of the installation (placeholders, no secrets)."
+              }
+            ]
           },
           "program_bytes": {
             "format": "int64",
@@ -5214,6 +5242,44 @@
           }
         },
         "summary": "Resume a paused or failed job"
+      }
+    },
+    "/api/v1/move/import": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set the installation up from a move package (job): a trial stays in maintenance mode, a final state goes online",
+        "x-ncm-step-up": true
       }
     },
     "/api/v1/move/inspect": {

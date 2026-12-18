@@ -57,6 +57,10 @@ pub struct Nas {
     pub move_packages: BTreeMap<String, Value>,
     /// Files of package folders (written or fetched), by folder and name.
     pub package_files: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
+    /// Import parts done, in order.
+    pub imported: Vec<ncm_core::protocol::MoveImportPart>,
+    /// The data folder here differs from the package's inventory.
+    pub data_differs: bool,
 }
 
 impl Nas {
@@ -132,7 +136,13 @@ impl Nas {
                 container_manager: true,
                 apache24: true,
                 interfaces: vec!["eth0".into()],
-                volumes: vec![],
+                volumes: vec![ncm_api::VolumeInfo {
+                    path: "/volume1".into(),
+                    filesystem: "btrfs".into(),
+                    free_bytes: 500_000_000_000,
+                    total_bytes: 1_000_000_000_000,
+                    ssd: false,
+                }],
                 timezone_label: "(GMT+01:00) Amsterdam, Berlin, Rome, Stockholm, Vienna".into(),
                 timezone_group: vec!["Europe/Berlin".into(), "Europe/Amsterdam".into()],
                 timezone_rules: Default::default(),
@@ -222,6 +232,9 @@ impl Nas {
                     p["profile_name"] = json!(name);
                 }
                 ok(json!({ "uuid": "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee", "name": name }))
+            }
+            Request::WebStation { call: ncm_core::protocol::WebStation::CreateService { .. }, .. } => {
+                ok(json!({ "id": "4c1e2b9a-1111-4222-8333-444455556666" }))
             }
             Request::WebStation { .. } => ok(json!({})),
             Request::Occ { args, .. } => {
@@ -382,7 +395,27 @@ impl Nas {
                     "cron_tasks": ["Nextcloud cron"], "apps": 51, "program_files": 28759, "program_bytes": 800_000_000u64,
                     "program_links": 121, "program_refused": 0, "database_bytes": 600_000, "data_folders": 3, "data_files": 81,
                     "data_bytes": 77_000_000u64, "data_marker": true, "checks": [],
+                    "profile": ncm_api::Profile {
+                        hostname: "cloud.example.test".into(),
+                        paths: ncm_api::Paths { webroot: "/volume1/web/moved".into(), ..Default::default() },
+                        ..Default::default()
+                    },
                 }))
+            }
+            Request::MoveImport { dir, part, .. } => {
+                if !self.package_files.contains_key(dir) {
+                    return Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() });
+                }
+                self.imported.push(*part);
+                match part {
+                    ncm_core::protocol::MoveImportPart::DataCheck => ok(json!({
+                        "present": true, "marker": true, "folders_expected": 3, "folders_missing": 0,
+                        "folders_differ": u64::from(self.data_differs), "files_expected": 81, "files_found": 81,
+                        "bytes_expected": 77_000_000u64, "bytes_found": 77_000_000u64, "samples": 81, "samples_differ": 0,
+                        "matches": !self.data_differs,
+                    })),
+                    _ => ok(json!({})),
+                }
             }
             Request::MovePackageRead { dir, file, offset, length } => {
                 use base64::Engine;

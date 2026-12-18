@@ -212,6 +212,20 @@ summary without secret values; the agent adds the checks against this NAS
 (`ncm_core::movepkg::target_checks`). `MovePackageRead` gives pieces of the
 package files for a copy to another NAS.
 
+**Import** (`helper/moveimport.rs`). Every part is read from the
+encrypted package inside the helper (`MoveImport { part }`), so secrets,
+`config.php`, the PHP profile and the dump never pass the agent. Project
+files and the PHP profile get their secret values back as placeholders and
+go through the manager's own writes with their allowlists; the program
+archive is unpacked on directory handles by the import rules (regular
+files, folders, relative links that stay inside; anything else stops the
+import), as root with the web server's group and the archive's modes. The
+dump goes into the database of the manager's container through
+`docker exec -i … mariadb`, only if it is empty. What an import made (the
+webroot's device and inode, the PHP profile, the database) is recorded in
+`/usr/local/etc/ncmanager/move-imports.json`, root only; a later import may
+replace exactly that and nothing else.
+
 **Another NAS as a source** (`remote.rs`). The static agent carries no TLS
 library (no C code in the builds), so it sends requests to the old NAS with
 DSM's `curl`: `--proto =https -k --pinnedpubkey sha256//…`. `-k` leaves out

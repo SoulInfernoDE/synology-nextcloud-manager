@@ -66,8 +66,9 @@ preview of every change, a backup before it and an undo button after it.
   new NAS can pair with the old one (like an app, certificate pinned) and
   fetch the package itself. On
   the new NAS the manager checks the package (every part opened and
-  compared, without changing anything) and what that NAS still needs;
-  setting it up follows in a later version.
+  compared) and what that NAS still needs, and sets the installation up
+  from it as a trial in maintenance mode, with the same folders, address
+  and secrets.
 - **Diagnostic report** with masked names, addresses and secrets, ready to
   attach to a forum post.
 - **Desktop and Android apps** (Linux, Windows, macOS, Android) that pair with

@@ -14,6 +14,7 @@ pub mod facts;
 pub mod fcgi;
 pub mod feeds;
 pub mod files;
+pub mod moveimport;
 pub mod movepkg;
 pub mod observe;
 pub mod ops;
@@ -353,6 +354,7 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::MovePackageInfo { dir } => result(movepkg::info(&dir)),
         Request::MovePackageDelete { dir } => result(movepkg::delete(&dir)),
         Request::MoveInspect { dir, passphrase } => result(movepkg::inspect(&dir, &passphrase)),
+        Request::MoveImport { dir, passphrase, part } => result(moveimport::import(&dir, &passphrase, part)),
         Request::MovePackageRead { dir, file, offset, length } => result(movepkg::read_chunk(&dir, &file, offset, length)),
         Request::MovePackageWrite { dir, file, offset, data } => result(movepkg::write_chunk(&dir, &file, offset, &data)),
     }
@@ -411,7 +413,7 @@ fn read_file(file: &ManagedFile) -> Result<Value, String> {
     Ok(json!({ "content": files::mask(&content), "exists": t.path.exists(), "managed": managed }))
 }
 
-fn write_managed(file: &ManagedFile, content: &str, backup: &str) -> Result<Value, String> {
+pub(crate) fn write_managed(file: &ManagedFile, content: &str, backup: &str) -> Result<Value, String> {
     let t = files::target(file)?;
     if let Some(project) = &t.project {
         if !files::project_writable(project) {
@@ -468,7 +470,7 @@ fn write_managed(file: &ManagedFile, content: &str, backup: &str) -> Result<Valu
     Ok(json!({ "path": t.path }))
 }
 
-fn write_block(file: ncm_core::protocol::BlockFile, body: &str, backup: &str) -> Result<Value, String> {
+pub(crate) fn write_block(file: ncm_core::protocol::BlockFile, body: &str, backup: &str) -> Result<Value, String> {
     let filled = files::fill(body).map_err(|name| format!("secret-missing: {name}"))?;
     guard::block_file(file, &filled).map_err(|e| format!("content-refused: {e}"))?;
     let path = files::write_block(file, body, backup)?;
@@ -491,7 +493,7 @@ fn write_block(file: ncm_core::protocol::BlockFile, body: &str, backup: &str) ->
     Ok(json!({ "changed": true, "path": path }))
 }
 
-fn web_station(call: WebStation, backup: &str) -> Result<Value, String> {
+pub(crate) fn web_station(call: WebStation, backup: &str) -> Result<Value, String> {
     match call {
         WebStation::PhpProfile { profile, managed } => {
             let profile = serde_json::from_str::<Value>(&files::fill(&profile.to_string()).map_err(|n| format!("secret-missing: {n}"))?)

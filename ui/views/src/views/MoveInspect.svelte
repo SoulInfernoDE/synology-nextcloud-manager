@@ -37,6 +37,24 @@
   function done(j: Job) {
     if (j.state === 'done' && j.result) report = j.result as unknown as MoveInspection;
   }
+
+  // Setting the installation up from the checked package.
+  let importPass = $state('');
+  let importJob = $state<Job | null>(null);
+  let confirmed = $state(false);
+
+  async function startImport() {
+    if (!report || problems > 0) return;
+    error = null;
+    if (!(await s.ensureStepUp())) return;
+    try {
+      importJob = await s.api.moveImport(dir.trim(), importPass);
+      importPass = '';
+      confirmed = false;
+    } catch (e) {
+      error = s.message(e);
+    }
+  }
 </script>
 
 <section class="card stack">
@@ -124,6 +142,34 @@
         {[...report.project_files, ...report.blocks, ...report.cron_tasks].join(', ') || '–'}
       </dd>
     </dl>
+    {#if problems === 0}
+      <div class="stack import">
+        <h3>{t(report.kind === 'final' ? 'move-import-final-title' : 'move-import-title')}</h3>
+        <p class="muted">
+          {t(report.kind === 'final' ? 'move-import-final-text' : 'move-import-text')}
+        </p>
+        <label class="field"
+          >{t('move-passphrase')}<input
+            type="password"
+            autocomplete="off"
+            bind:value={importPass}
+          /></label
+        >
+        <label class="check"
+          ><input type="checkbox" bind:checked={confirmed} />
+          {t('move-import-confirm', { path: report.webroot })}</label
+        >
+        <div>
+          <button
+            class="btn primary"
+            onclick={startImport}
+            disabled={importPass.length < 20 || !confirmed || importJob?.state === 'running'}
+            >{t(report.kind === 'final' ? 'move-import-final-start' : 'move-import-start')}</button
+          >
+        </div>
+        {#if importJob}<JobProgress job={importJob} ondone={() => s.refresh()} />{/if}
+      </div>
+    {/if}
   {/if}
 </section>
 

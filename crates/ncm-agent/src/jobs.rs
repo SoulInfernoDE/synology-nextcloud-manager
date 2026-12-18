@@ -56,6 +56,14 @@ pub enum Spec {
         #[serde(default)]
         passphrase: String,
     },
+    /// Set an installation up from a move package; the passphrase is not
+    /// stored, a stopped import is started again (it goes on over what an
+    /// earlier import of the same webroot made).
+    MoveImport {
+        dir: String,
+        #[serde(default)]
+        passphrase: String,
+    },
     /// Copy a move package from a paired old NAS; resumes where it stopped.
     MoveFetch {
         source: String,
@@ -79,6 +87,7 @@ impl Spec {
             Self::MoveExport { .. } => "move-export",
             Self::MoveInspect { .. } => "move-inspect",
             Self::MoveFetch { .. } => "move-fetch",
+            Self::MoveImport { .. } => "move-import",
         }
     }
 
@@ -105,6 +114,7 @@ impl Spec {
                 Self::MoveExport { instance: instance.clone(), target_dir: target_dir.clone(), passphrase: String::new() }
             }
             Self::MoveInspect { dir, .. } => Self::MoveInspect { dir: dir.clone(), passphrase: String::new() },
+            Self::MoveImport { dir, .. } => Self::MoveImport { dir: dir.clone(), passphrase: String::new() },
             other => other.clone(),
         }
     }

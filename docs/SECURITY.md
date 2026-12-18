@@ -156,6 +156,19 @@ The new NAS of a move becomes a paired device of the old one.
 | Resuming | A stopped job that copies or makes a move package needs the password confirmation again (found and fixed in this version) |
 | Helper request `MovePackageWrite` | Appends a piece of at most 2 MiB to a package file, only at the size the file has, without following links; the folder is made below an existing folder; only the package's file names |
 
+## Changes in 0.5.3
+
+| Helper request | What it does | What stays refused |
+|---|---|---|
+| `MoveImport` | sets one part of an installation up from a package (data check, secrets, project files, PHP profile, PHP command line, blocks, program, config, database); everything is read from the encrypted package inside the helper | a secret of the same name with another value; an existing PHP profile, webroot or non-empty database that no earlier import of the same webroot made; archive entries other than regular files, folders and relative links inside; project files, PHP and block values outside the allowlists; folders outside volumes or in `@`/`#` folders |
+
+- The package's content is untrusted input: whoever knows the passphrase
+  could have made it. The same checks as the manager's own writes apply.
+- The record of what an import made is the helper's own file; the agent
+  cannot name another folder or database to replace.
+- The PHP profile drops the fields Web Station sets itself (`uuid`,
+  `enable`, owner) and gets this NAS's backend number.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

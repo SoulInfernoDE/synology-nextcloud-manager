@@ -273,7 +273,7 @@ pub fn dump_command(i: &InstanceRef) -> Result<(Command, String), String> {
 }
 
 /// The container that mounts the folder of a socket at `/run/mysqld`.
-fn container_for_socket(socket: &str) -> Option<String> {
+pub(crate) fn container_for_socket(socket: &str) -> Option<String> {
     let dir = Path::new(socket).parent()?.to_string_lossy().into_owned();
     let ps = Run::new(DOCKER, ["ps", "--format", "{{.Names}}"]).timeout(20).run();
     for name in ps.stdout.lines().map(str::trim).filter(|n| ncm_core::protocol::valid_container(n)) {

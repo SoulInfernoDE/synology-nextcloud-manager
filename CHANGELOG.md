@@ -4,6 +4,23 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.5.3
+
+- New: **trial import on the new NAS** (page "Move to a new NAS", after
+  checking a package). The manager sets the installation up from the
+  package with the same folders, address and secrets: the manager's
+  secrets, project files and database and Redis containers, the PHP
+  profile as Web Station had it, PHP's command line settings and the
+  manager's blocks, the program folder with every app and link,
+  config.php, the database, Web Station's service and portal, hardened
+  permissions. It is adopted with the package's target.
+- A trial stays in maintenance mode and gets no background job task, so
+  the old NAS keeps serving. The data folder must already be on the new
+  NAS; differences to the package are reported.
+- Nothing that exists on the new NAS is written over. An import may run
+  again over an earlier one, for a newer package: only the webroot, PHP
+  profile and database that an import made are replaced.
+
 ## 0.5.2
 
 - New: **fetch a move package from the old NAS** (page "Move to a new NAS",
