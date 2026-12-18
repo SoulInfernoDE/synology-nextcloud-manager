@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ncm_api::{
     ApiError, CacheKind, DatabaseKind, Finding, InstallRequest, InstanceKind, Observed, Plan, PlanRequest, Profile, RuntimeKind,
-    SettingsArea, StepState, SystemFacts, UpdateRequest, WebServer,
+    SettingsArea, Severity, StepState, SystemFacts, UpdateRequest, WebServer,
 };
 use ncm_core::config::{self, apache, compose, mariadb, nginx, php, redis};
 use ncm_core::plan::{self, Step, Surroundings};
@@ -21,7 +21,15 @@ use crate::state::{InstanceRecord, instance_id};
 type Outcome = Result<Option<Value>, ApiError>;
 
 pub fn helper_error(e: &crate::helper_client::HelperError) -> ApiError {
-    ApiError::new(&e.code(), "error-helper").with("detail", e.log())
+    let code = e.code();
+    // Move package errors have texts of their own (a wrong passphrase, a
+    // damaged part); the clients fall back to the general text.
+    let message = if code.starts_with("move-") && code.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+        format!("error-{code}")
+    } else {
+        "error-helper".to_string()
+    };
+    ApiError::new(&code, &message).with("detail", e.log())
 }
 
 /// System facts, refreshed from the helper when possible.
@@ -601,6 +609,7 @@ pub fn run_job(run: &Run) -> Outcome {
         }
         Spec::Drift => drift(run),
         Spec::MoveExport { instance, target_dir, passphrase } => move_export(run, &instance, &target_dir, &passphrase),
+        Spec::MoveInspect { dir, passphrase } => move_inspect(run, &dir, &passphrase),
     }
 }
 
@@ -652,6 +661,35 @@ fn move_export(run: &Run, instance: &str, target_dir: &str, passphrase: &str) ->
         "inventory": answer.get("inventory").cloned().unwrap_or(Value::Null),
         "size": answer.get("manifest").and_then(|m| m.get("files")).and_then(Value::as_array).map_or(0, |f| f.iter().filter_map(|x| x.get("size").and_then(Value::as_u64)).sum::<u64>()),
     })))
+}
+
+/// Opens and checks a move package and compares it with this NAS. The
+/// result holds no secret: names of secrets at most.
+fn move_inspect(run: &Run, dir: &str, passphrase: &str) -> Outcome {
+    if passphrase.is_empty() {
+        return Err(ApiError::new("move-passphrase-missing", "error-move-passphrase-missing"));
+    }
+    run.set_steps(vec![step("step-move-open"), step("step-move-compare")]);
+    let answer = exec_steps(run, &[Request::MoveInspect { dir: dir.to_string(), passphrase: passphrase.to_string() }], 0)?
+        .pop()
+        .unwrap_or(Value::Null);
+    let mut inspection: ncm_api::MoveInspection =
+        serde_json::from_value(answer).map_err(|_| ApiError::new("helper-protocol", "error-helper-protocol"))?;
+    run.start_step(1);
+    let system = facts(&run.app);
+    let known: Vec<ncm_core::movepkg::Known> = run.app.store.read(|s| {
+        s.instances
+            .values()
+            .map(|r| ncm_core::movepkg::Known {
+                webroot: r.path.clone(),
+                hostname: r.profile.as_ref().map(|p| p.hostname.clone()).unwrap_or_default(),
+            })
+            .collect()
+    });
+    inspection.checks = ncm_core::movepkg::target_checks(&inspection, &system, &known);
+    let problems = inspection.checks.iter().filter(|c| c.state == Severity::Critical).count();
+    run.end_step(1, StepState::Done, &format!("{problems} problems"));
+    serde_json::to_value(&inspection).map(Some).map_err(|_| ApiError::new("internal", "error-generic"))
 }
 
 /// The move packages of an installation as they are on disk now.

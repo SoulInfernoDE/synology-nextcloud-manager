@@ -62,8 +62,10 @@ preview of every change, a backup before it and an undo button after it.
   containers and settings, the program folder with every app, a database
   dump and checksums of the data folder), encrypted with a passphrase that
   is never stored. The installation keeps running meanwhile. The data
-  folder itself moves with Snapshot Replication, rsync or Hyper Backup;
-  setting the package up on the new NAS follows in a later version.
+  folder itself moves with Snapshot Replication, rsync or Hyper Backup. On
+  the new NAS the manager checks the package (every part opened and
+  compared, without changing anything) and what that NAS still needs;
+  setting it up follows in a later version.
 - **Diagnostic report** with masked names, addresses and secrets, ready to
   attach to a forum post.
 - **Desktop and Android apps** (Linux, Windows, macOS, Android) that pair with

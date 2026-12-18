@@ -1,0 +1,153 @@
+<script lang="ts">
+  import type { Job, MoveCheck, MoveInspection } from '../api/types';
+  import JobProgress from '../components/JobProgress.svelte';
+  import { bytes, date, t } from '../i18n.svelte';
+  import { useState } from '../state.svelte';
+
+  const s = useState();
+  let dir = $state('');
+  let passphrase = $state('');
+  let job = $state<Job | null>(null);
+  let report = $state<MoveInspection | null>(null);
+  let error = $state<string | null>(null);
+
+  const dirOk = $derived(/^\/volume\d+\/[^@#].*\/ncm-move-\d+\/?$/.test(dir.trim()));
+  const running = $derived(!!job && (job.state === 'running' || job.state === 'queued'));
+  const problems = $derived(report?.checks.filter((c) => c.state === 'critical').length ?? 0);
+
+  /** Arguments of a check, with byte counts readable. */
+  function args(c: MoveCheck): Record<string, string> {
+    const out: Record<string, string> = { ...(c.args ?? {}) };
+    for (const k of ['need', 'free', 'bytes']) if (k in out) out[k] = bytes(Number(out[k]));
+    return out;
+  }
+
+  async function start() {
+    error = null;
+    report = null;
+    try {
+      job = await s.api.moveInspect(dir.trim(), passphrase);
+      passphrase = '';
+    } catch (e) {
+      error = s.message(e);
+    }
+  }
+
+  function done(j: Job) {
+    if (j.state === 'done' && j.result) report = j.result as unknown as MoveInspection;
+  }
+</script>
+
+<section class="card stack">
+  <h2>{t('move-inspect-title')}</h2>
+  <p class="muted">{t('move-inspect-text')}</p>
+  <label class="field"
+    >{t('move-inspect-dir')}
+    <input
+      type="text"
+      bind:value={dir}
+      placeholder="/volume1/backup/ncm-move-1766000000"
+      spellcheck="false"
+    />
+  </label>
+  <label class="field"
+    >{t('move-passphrase')}<input
+      type="password"
+      autocomplete="off"
+      bind:value={passphrase}
+    /></label
+  >
+  <div>
+    <button
+      class="btn primary"
+      onclick={start}
+      disabled={!dirOk || passphrase.length < 20 || running}>{t('move-inspect-start')}</button
+    >
+  </div>
+  {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
+  {#if job}<JobProgress {job} ondone={done} />{/if}
+
+  {#if report}
+    <p class="notice {problems > 0 ? 'bad' : 'good'}" role="status">
+      {problems > 0 ? t('move-inspect-problems', { count: problems }) : t('move-inspect-fits')}
+    </p>
+    <ul class="checks">
+      {#each report.checks as c, i (i)}
+        <li>
+          <span class="badge {c.state}">{t(`move-state-${c.state}`)}</span>
+          {t(c.key, args(c))}
+        </li>
+      {/each}
+    </ul>
+    <h3>{t('move-inspect-holds')}</h3>
+    <dl class="facts">
+      <dt>{t('move-inspect-made')}</dt>
+      <dd>{date(report.created_at)} · {t(`move-kind-${report.kind}`)} · {bytes(report.size)}</dd>
+      <dt>{t('move-inspect-nextcloud')}</dt>
+      <dd>
+        {report.nextcloud_version} · PHP {report.php_version} · {report.database}
+        {report.database_version}
+      </dd>
+      <dt>{t('move-inspect-hostname')}</dt>
+      <dd>{report.hostname}{report.hsts ? ' · HSTS' : ''}</dd>
+      <dt>{t('move-inspect-paths')}</dt>
+      <dd>
+        <code>{report.webroot}</code><br /><code>{report.data}</code>{#if report.project}<br /><code
+            >{report.project}</code
+          >{/if}
+      </dd>
+      <dt>{t('move-inspect-web')}</dt>
+      <dd>{report.backend} · {report.php_profile}</dd>
+      <dt>{t('move-inspect-program')}</dt>
+      <dd>
+        {t('move-inspect-program-value', {
+          files: report.program_files,
+          links: report.program_links,
+          size: bytes(report.program_bytes),
+          apps: report.apps,
+        })}
+      </dd>
+      <dt>{t('move-inspect-database')}</dt>
+      <dd>{bytes(report.database_bytes)}</dd>
+      <dt>{t('move-inspect-data')}</dt>
+      <dd>
+        {t('move-inspect-data-value', {
+          files: report.data_files,
+          size: bytes(report.data_bytes),
+        })}
+      </dd>
+      <dt>{t('move-inspect-secrets')}</dt>
+      <dd>{report.secrets.join(', ') || '–'}</dd>
+      <dt>{t('move-inspect-extra')}</dt>
+      <dd>
+        {[...report.project_files, ...report.blocks, ...report.cron_tasks].join(', ') || '–'}
+      </dd>
+    </dl>
+  {/if}
+</section>
+
+<style>
+  .checks {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 0.4rem;
+  }
+  .checks .badge {
+    margin-right: 0.5rem;
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.3rem 1rem;
+    margin: 0;
+  }
+  .facts dt {
+    font-weight: 600;
+  }
+  .facts dd {
+    margin: 0;
+    word-break: break-word;
+  }
+</style>

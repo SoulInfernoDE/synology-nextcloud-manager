@@ -476,6 +476,47 @@ async fn a_move_package_is_made_listed_and_removed() {
         (Some(true), Some("trial"), Some(4000))
     );
 
+    // Pieces of the package files for another NAS; nothing else is read.
+    let name = list[0]["name"].as_str().unwrap().to_string();
+    let chunk = c.call("GET", &format!("{path}/{name}/files/manifest.json?offset=0"), None).await.unwrap();
+    assert_eq!(chunk.status, 200, "{chunk:?}");
+    conforms("MoveChunk", &chunk.body);
+    assert_eq!((chunk.body["size"].as_u64(), chunk.body["eof"].as_bool()), (Some(10), Some(true)));
+    for bad in ["config.php", "..", "other.age"] {
+        let refused = c.call("GET", &format!("{path}/{name}/files/{bad}"), None).await.unwrap();
+        assert_ne!(refused.status, 200, "{bad}");
+    }
+    assert_eq!(c.call("GET", &format!("{path}/ncm-move-1/files/manifest.json"), None).await.unwrap().status, 404);
+
+    // Checking the package on this NAS: a job whose result holds no secret.
+    let inspect = |dir: &str, pass: &str| Some(json!({ "dir": dir, "passphrase": pass }));
+    let dir = list[0]["dir"].as_str().unwrap().to_string();
+    for (d, p, code) in [("/volume1/backup", pass.as_str(), "move-package-invalid"), (dir.as_str(), "short", "move-passphrase-invalid")] {
+        let refused = c.call("POST", "/api/v1/move/inspect", inspect(d, p)).await.unwrap();
+        assert_eq!((refused.status, refused.body["code"].as_str()), (400, Some(code)));
+    }
+    let job = c.call("POST", "/api/v1/move/inspect", inspect(&dir, &pass)).await.unwrap();
+    assert_eq!(job.status, 200, "{job:?}");
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["kind"], "move-inspect");
+    conforms("MoveInspection", &done["result"]);
+    let checks: Vec<(&str, &str)> =
+        done["result"]["checks"].as_array().unwrap().iter().map(|c| (c["key"].as_str().unwrap(), c["state"].as_str().unwrap())).collect();
+    for expected in
+        [("move-check-php", "ok"), ("move-check-web-station", "ok"), ("move-check-apache", "ok"), ("move-check-data-folder", "info")]
+    {
+        assert!(checks.contains(&expected), "{expected:?} in {checks:?}");
+    }
+    assert!(!done.to_string().contains(&pass));
+    let wrong = c.call("POST", "/api/v1/move/inspect", inspect(&dir, "wrong passphrase of some length")).await.unwrap();
+    let failed = wait_job(&c, wrong.body["id"].as_str().unwrap()).await;
+    assert_eq!((failed["state"].as_str(), failed["error"]["code"].as_str()), (Some("failed"), Some("move-passphrase")), "{failed}");
+    for entry in std::fs::read_dir(mock.app.paths.jobs()).unwrap() {
+        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(!text.contains(&pass), "passphrase stored in a job");
+    }
+
     // A resumed job has no passphrase and does not write a package.
     let resumed = c.call("POST", &format!("/api/v1/jobs/{}/resume", done["id"].as_str().unwrap()), None).await.unwrap();
     if resumed.status == 200 {

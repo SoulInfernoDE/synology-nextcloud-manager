@@ -328,6 +328,32 @@ impl Nas {
                 Some(m) => ok(json!({ "manifest": m, "complete": true, "problem": null })),
                 None => Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() }),
             },
+            Request::MoveInspect { dir, passphrase } => {
+                if !self.move_packages.contains_key(dir) {
+                    return Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() });
+                }
+                if passphrase.starts_with("wrong") {
+                    return Err(HelperError::Failed { code: "move-passphrase".into(), log: String::new() });
+                }
+                ok(json!({
+                    "kind": "trial", "created_at": 1_766_000_000u64, "manager_version": "mock", "nextcloud_version": "35.0.3",
+                    "php_version": "8.4", "database": "mysql", "database_version": "11.8.9-MariaDB", "dsm_version": "7.3.2-86009",
+                    "architecture": "x86_64", "size": 4000, "hostname": "cloud.example.test", "webroot": "/volume1/web/moved",
+                    "data": "/volume1/moved-data", "project": "/volume1/docker/moved", "backend": "apache", "php_profile": "NC",
+                    "hsts": true, "trusted_domains": ["cloud.example.test"], "secrets": ["db_password", "redis_password"],
+                    "config_files": ["config.php"], "project_files": ["compose.yaml", ".env"], "blocks": ["apache_user_conf"],
+                    "cron_tasks": ["Nextcloud cron"], "apps": 51, "program_files": 28759, "program_bytes": 800_000_000u64,
+                    "program_links": 121, "program_refused": 0, "database_bytes": 600_000, "data_folders": 3, "data_files": 81,
+                    "data_bytes": 77_000_000u64, "data_marker": true, "checks": [],
+                }))
+            }
+            Request::MovePackageRead { dir, file, offset, .. } => {
+                if !self.move_packages.contains_key(dir) {
+                    return Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() });
+                }
+                let size = 10u64;
+                ok(json!({ "file": file, "offset": offset, "size": size, "data": "MDEyMzQ1Njc4OQ==", "eof": true }))
+            }
             Request::MovePackageDelete { dir } => match self.move_packages.remove(dir) {
                 Some(_) => ok(json!({ "removed": true })),
                 None => Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() }),

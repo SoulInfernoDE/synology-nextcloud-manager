@@ -131,6 +131,23 @@ x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
 - `DELETE /api/v1/instances/{id}/move-packages/{name}` entfernt ein Paket
   (Step-up): seine bekannten Dateien und den Ordner, sonst nichts.
 
+- `GET /api/v1/instances/{id}/move-packages/{name}/files/{file}?offset=N`
+  liefert ein Stück (bis 4 MiB, base64) von `manifest.json` oder einem Teil,
+  mit `size` der Datei und `eof`; andere Namen werden abgelehnt. Ein NAS,
+  das ein Paket kopiert, liest es Stück für Stück und prüft es mit dem
+  Manifest.
+- `POST /api/v1/move/inspect` mit `{"dir": "/volume1/backup/ncm-move-…",
+  "passphrase": …}` prüft ein Paket auf diesem NAS (Auftrag `move-inspect`,
+  nichts wird geändert): Jeder Teil wird geöffnet, Größe und SHA-256 mit dem
+  Manifest verglichen, das Programm-Archiv nach den Regeln des Imports
+  gelesen. Das `result` des Auftrags ist eine `MoveInspection`: Versionen,
+  Adresse, Ordner, Webserver, Zählwerte und die Namen (nie die Werte) der
+  Geheimnisse, dazu `checks` gegen dieses NAS (PHP-Version, Web Station,
+  Apache, Container Manager, Volumes, Platz, schon belegter Webroot oder
+  belegte Adresse, Architektur, mitzunehmender Datenordner und
+  mitzunehmendes Zertifikat). Eine falsche Passphrase lässt den Auftrag mit
+  `move-passphrase` scheitern.
+
 Ein Paketordner enthält `manifest.json` (Format, Versionen, Architektur,
 Größe und SHA-256 jedes Teils; keine Namen, Pfade oder Geheimnisse) und vier
 Teile im age-Format, verschlüsselt mit der Passphrase (scrypt,

@@ -130,6 +130,19 @@ Datenbank. Was es schützt:
   können; so viel kann ein DSM-Administrator ohnehin. Erstellen und Löschen
   eines Pakets brauchen die Passwortbestätigung und stehen im Prüfprotokoll.
 
+## Änderungen in 0.5.1
+
+| Helfer-Anfrage | Was sie tut | Was weiter abgelehnt wird |
+|---|---|---|
+| `MoveInspect` | öffnet jeden Teil eines Paketordners mit der Passphrase, vergleicht Größe und SHA-256 mit dem Manifest und das Manifest mit seiner verschlüsselten Kopie, liest das Programm-Archiv nach den Regeln des Imports; antwortet mit Namen und Zählwerten, nie mit einem geheimen Wert | Ordner, die keine Paketordner sind, kurze Passphrasen; die Zusammenfassung lässt jeden Wert der `config.php` weg außer Ordnern, Adresse und vertrauenswürdigen Domains |
+| `MovePackageRead` | ein Stück von bis zu 4 MiB aus `manifest.json` oder einem Teil | andere Dateien, längere Stücke |
+
+- Der Paketinhalt gilt als nicht vertrauenswürdig: Ein Archiv-Eintrag, der
+  den Programmordner verlässt (absoluter Pfad, `..`, ein Link nach außen,
+  eine Spezialdatei), wird als abgelehnt gezählt und als Problem gezeigt.
+- Das Lesen von Paketstücken steht im Prüfprotokoll; die Stücke sind die
+  verschlüsselten Dateien, so wie sie auf der Platte liegen.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

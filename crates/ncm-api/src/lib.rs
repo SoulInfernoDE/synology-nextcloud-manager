@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 /// Major version of the API; part of every path (`/api/v1/...`).
 pub const API_VERSION: u32 = 1;
 /// Minor version: grows when fields or endpoints are added.
-pub const API_MINOR: u32 = 2;
+pub const API_MINOR: u32 = 3;
 
 macro_rules! schema {
     ($($item:item)*) => {
@@ -788,6 +788,89 @@ pub struct MoveExportRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MovePassphrase {
     pub passphrase: String,
+}
+
+/// Check a move package on this NAS (`POST /api/v1/move/inspect`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveInspectRequest {
+    /// The package folder, e.g. `/volume1/backup/ncm-move-1766000000`.
+    pub dir: String,
+    /// Passphrase of the package; neither stored nor logged.
+    pub passphrase: String,
+}
+
+/// One result of checking a move package against this NAS. `key` is a
+/// locale key, `args` its arguments.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveCheck {
+    pub key: String,
+    pub state: Severity,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
+}
+
+/// What a move package holds, without any secret, and whether this NAS can
+/// take it (the result of the `move-inspect` job).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveInspection {
+    /// `trial` or `final`.
+    pub kind: String,
+    pub created_at: u64,
+    pub manager_version: String,
+    pub nextcloud_version: String,
+    pub php_version: String,
+    /// `mysql` or `pgsql`.
+    pub database: String,
+    pub database_version: String,
+    pub dsm_version: String,
+    pub architecture: String,
+    /// Size of all parts in bytes.
+    pub size: u64,
+    /// Public host name of the installation.
+    pub hostname: String,
+    pub webroot: String,
+    pub data: String,
+    /// The manager's project folder; empty without one.
+    pub project: String,
+    /// `apache` or `nginx`.
+    pub backend: String,
+    pub php_profile: String,
+    pub hsts: bool,
+    pub trusted_domains: Vec<String>,
+    /// Names of the secrets in the package (never their values).
+    pub secrets: Vec<String>,
+    pub config_files: Vec<String>,
+    pub project_files: Vec<String>,
+    pub blocks: Vec<String>,
+    pub cron_tasks: Vec<String>,
+    /// Apps enabled and disabled.
+    pub apps: u64,
+    pub program_files: u64,
+    pub program_bytes: u64,
+    pub program_links: u64,
+    /// Entries of the program archive the import would refuse.
+    pub program_refused: u64,
+    pub database_bytes: u64,
+    pub data_folders: u64,
+    pub data_files: u64,
+    pub data_bytes: u64,
+    /// The data folder held Nextcloud's marker file.
+    pub data_marker: bool,
+    pub checks: Vec<MoveCheck>,
+}
+
+/// A piece of a file of a move package
+/// (`GET /api/v1/instances/{id}/move-packages/{name}/files/{file}?offset=`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveChunk {
+    pub file: String,
+    pub offset: u64,
+    /// Size of the whole file.
+    pub size: u64,
+    /// The bytes, base64 (standard alphabet).
+    pub data: String,
+    /// This piece reaches the end of the file.
+    pub eof: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

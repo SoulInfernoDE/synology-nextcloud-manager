@@ -276,6 +276,8 @@ export class DemoTransport implements Transport {
     }));
     if (done >= job.steps.length) {
       job.state = 'done';
+      if (job.kind === 'move-inspect')
+        job.result = demoInspection() as unknown as Record<string, unknown>;
       if (job.kind === 'apply')
         this.findings = this.findings.map((f) => ({
           ...f,
@@ -292,6 +294,8 @@ export class DemoTransport implements Transport {
     const [, , , resource, id, action] = path.split('?')[0].split('/');
     if (path === '/api/v1/info') return ok(this.info());
     if (path === '/api/v1/instances' && method === 'GET') return ok(this.summaries());
+    if (path === '/api/v1/move/inspect')
+      return ok(this.startJob('move-inspect', ['step-move-open', 'step-move-compare']));
     if (path === '/api/v1/move/passphrase')
       return ok({ passphrase: 'K7QX2M-9TRB4H-W3NZ6P-CDV8JA-5GYE1F-HQ0RMS-X4TB7N-2KWZ9V' });
     if (path === '/api/v1/instances/discover')
@@ -745,4 +749,75 @@ export class DemoTransport implements Transport {
   }
 
   async download(): Promise<void> {}
+}
+
+/** What checking a move package shows in the demo. */
+function demoInspection(): T.MoveInspection {
+  return {
+    kind: 'trial',
+    created_at: now() - 3600,
+    manager_version: '0.5.1',
+    nextcloud_version: '35.0.4',
+    php_version: '8.4',
+    database: 'mysql',
+    database_version: '11.8.10-MariaDB',
+    dsm_version: '7.4.1-90080 Update 2',
+    architecture: 'x86_64',
+    size: 8.3e8,
+    hostname: 'cloud.example.com',
+    webroot: '/volume1/web/nextcloud',
+    data: '/volume1/nextcloud-data',
+    project: '/volume1/docker/ncstack',
+    backend: 'apache',
+    php_profile: 'NC-nextcloud',
+    hsts: true,
+    trusted_domains: ['cloud.example.com'],
+    secrets: ['db_password', 'db_root_password', 'redis_password'],
+    config_files: ['config.php'],
+    project_files: ['.env', 'compose.yaml', 'conf/mariadb.cnf', 'conf/redis.conf'],
+    blocks: ['apache_user_conf', 'sysctl'],
+    cron_tasks: ['Nextcloud cron'],
+    apps: 51,
+    program_files: 28759,
+    program_bytes: 8.0e8,
+    program_links: 121,
+    program_refused: 0,
+    database_bytes: 6.3e5,
+    data_folders: 3,
+    data_files: 81,
+    data_bytes: 7.8e7,
+    data_marker: true,
+    checks: [
+      { key: 'move-check-php', state: 'ok', args: { version: '8.4' } },
+      { key: 'move-check-web-station', state: 'ok' },
+      { key: 'move-check-apache', state: 'ok' },
+      { key: 'move-check-container-manager', state: 'ok' },
+      {
+        key: 'move-check-volume',
+        state: 'ok',
+        args: { path: '/volume1/web/nextcloud', volume: '/volume1' },
+      },
+      {
+        key: 'move-check-volume',
+        state: 'ok',
+        args: { path: '/volume1/nextcloud-data', volume: '/volume1' },
+      },
+      {
+        key: 'move-check-space',
+        state: 'ok',
+        args: { need: '802000000', free: '420000000000', volume: '/volume1' },
+      },
+      {
+        key: 'move-check-hostname-taken',
+        state: 'warning',
+        args: { hostname: 'cloud.example.com' },
+      },
+      {
+        key: 'move-check-data-folder',
+        state: 'info',
+        args: { path: '/volume1/nextcloud-data', files: '81', bytes: '78000000' },
+      },
+      { key: 'move-check-certificate', state: 'info', args: { hostname: 'cloud.example.com' } },
+    ],
+  };
 }

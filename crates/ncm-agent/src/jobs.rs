@@ -50,6 +50,12 @@ pub enum Spec {
         #[serde(default)]
         passphrase: String,
     },
+    /// Check a move package on this NAS; the passphrase is not stored.
+    MoveInspect {
+        dir: String,
+        #[serde(default)]
+        passphrase: String,
+    },
 }
 
 impl Spec {
@@ -64,6 +70,7 @@ impl Spec {
             Self::Diagnostics => "diagnostics",
             Self::Drift => "drift",
             Self::MoveExport { .. } => "move-export",
+            Self::MoveInspect { .. } => "move-inspect",
         }
     }
 
@@ -89,6 +96,7 @@ impl Spec {
             Self::MoveExport { instance, target_dir, .. } => {
                 Self::MoveExport { instance: instance.clone(), target_dir: target_dir.clone(), passphrase: String::new() }
             }
+            Self::MoveInspect { dir, .. } => Self::MoveInspect { dir: dir.clone(), passphrase: String::new() },
             other => other.clone(),
         }
     }

@@ -21,7 +21,7 @@ node tools/check-i18n.mjs       # catalogs complete and every key used exists
 | Property-Tests | `crates/ncm-core/tests/fuzz.rs` | Parser stürzen nie ab (kein Panic); das Unkenntlichmachen verbirgt Mailadressen, Adressen und Hostnamen auch nach dem Kürzen; verwaltete Blöcke sind idempotent; der Helfer lehnt Pfade außerhalb der Volumes ab, ebenso occ-Befehle außerhalb der Liste und Cron-Aufgaben, die etwas anderes als `cron.php` starten; erzeugte nginx-Regeln behalten die Sperrregeln |
 | Agent | `crates/ncm-agent/src/**` | Authentifizierung, Signaturen, Zwischenspeicher gegen Wiederholungen, Ratenbegrenzung, Passwortbestätigung, Aufträge, Zustandsdateien, aktuelles OpenAPI-Dokument |
 | Diagnosebericht | `crates/ncm-agent/src/helper/ops.rs` | Der Anonymisierer des Berichtsskripts auf DSM-ähnlichen Dateien: verkürzte Namen und Domains ohne Endung in Beschreibungen werden ersetzt, die Prüfung bleibt sauber |
-| Umzugspaket | `crates/ncm-core/src/movepkg.rs`, `crates/ncm-agent/src/helper/movepkg.rs` | Teile öffnen sich nur mit der Passphrase und werden nie überschrieben; das Programm-Archiv lässt `config.php`, den Datenordner, `@eaDir` und Links, die den Ordner verlassen, weg und behält die relativen Links von Nextcloud; der Bestand zählt je Ordner oben, findet `.ncdata` oder `.ocdata` und nimmt Prüfsummen von Stichproben; der Helfer lehnt Ziele in der Installation, kurze Passphrasen und den Endstand ab |
+| Umzugspaket | `crates/ncm-core/src/movepkg.rs`, `crates/ncm-agent/src/helper/movepkg.rs` | Teile öffnen sich nur mit der Passphrase und werden nie überschrieben; das Programm-Archiv lässt `config.php`, den Datenordner, `@eaDir` und Links, die den Ordner verlassen, weg und behält die relativen Links von Nextcloud; der Bestand zählt je Ordner oben, findet `.ncdata` oder `.ocdata` und nimmt Prüfsummen von Stichproben; der Helfer lehnt Ziele in der Installation, kurze Passphrasen und den Endstand ab; die Prüfung öffnet jeden Teil, findet ein verändertes Byte, eine falsche Passphrase und Archiv-Einträge, die der Import ablehnt, und ihre Zusammenfassung enthält keinen geheimen Wert |
 | API-Vertrag | `crates/ncm-mockdsm/tests/contract.rs` | Der echte Agent gegen ein nachgebildetes NAS (Helfer und DSM-Passwortprüfung simuliert); jede Antwort wird gegen `docs/openapi.json` geprüft |
 | API-Fuzzing | `contract.rs::api_fuzzing` | 600 zufällige Anfragen (Methoden, Pfade, Inhalte, Header) gegen das Gateway; kein 5xx, jeder Fehler ist ein `ApiError` |
 
@@ -167,5 +167,16 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     unverschlüsselt auf einer Platte, und die Passphrase steht in keiner
     Datei des Managers. Das Entfernen eines Pakets mit einer fremden Datei
     im Ordner lässt diese Datei und den Ordner stehen.
+
+21. **Paket prüfen:** Ein in einen anderen Ordner kopiertes Paket wird in
+    etwa 15 Sekunden bei 825 MB geöffnet; die Zusammenfassung zeigt alle
+    28.759 Dateien und 121 Links, nichts abgelehnt, die Namen von vier
+    Geheimnissen und keinen ihrer Werte. Eine falsche Passphrase, ein
+    verändertes Byte im Abzug und ein fehlender Teil scheitern je mit einer
+    eigenen Meldung. Über den Helfer gelesene Stücke des Manifests ergeben
+    die Datei unverändert; ein Pfad mit `..` wird abgelehnt. Vom Agenten auf
+    dem NAS geprüft, von dem das Paket stammt, ist der belegte Webroot ein
+    Problem und die belegte Adresse ein Hinweis, alles andere passt; die
+    Passphrase steht in keiner Datei des Managers.
 
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

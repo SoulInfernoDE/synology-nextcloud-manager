@@ -21,7 +21,7 @@ node tools/check-i18n.mjs       # catalogs complete and every key used exists
 | Property tests | `crates/ncm-core/tests/fuzz.rs` | Parsers never panic; masking hides mails, addresses and host names even after shortening; managed blocks are idempotent; the helper refuses paths outside volumes, occ commands outside the list and cron tasks that run anything but `cron.php`; generated nginx rules keep the deny rules |
 | Agent | `crates/ncm-agent/src/**` | Authentication, signatures, replay cache, rate limits, step-up, jobs, state files, OpenAPI document up to date |
 | Diagnostic report | `crates/ncm-agent/src/helper/ops.rs` | The sanitizer of the report script on DSM-like files: shortened names and domains without their ending in descriptions are replaced and the check stays clean |
-| Move package | `crates/ncm-core/src/movepkg.rs`, `crates/ncm-agent/src/helper/movepkg.rs` | Parts open only with the passphrase and are never written over; the program archive leaves out `config.php`, the data folder, `@eaDir` and links that leave the folder, and keeps Nextcloud's relative links; the inventory counts per top folder, finds `.ncdata` or `.ocdata` and samples checksums; the helper refuses targets inside the installation, short passphrases and the final state |
+| Move package | `crates/ncm-core/src/movepkg.rs`, `crates/ncm-agent/src/helper/movepkg.rs` | Parts open only with the passphrase and are never written over; the program archive leaves out `config.php`, the data folder, `@eaDir` and links that leave the folder, and keeps Nextcloud's relative links; the inventory counts per top folder, finds `.ncdata` or `.ocdata` and samples checksums; the helper refuses targets inside the installation, short passphrases and the final state; the check opens every part, finds a changed byte, a wrong passphrase and archive entries the import refuses, and its summary holds no secret value |
 | API contract | `crates/ncm-mockdsm/tests/contract.rs` | The real agent against a mock NAS (helper and DSM password check simulated); every answer is validated against `docs/openapi.json` |
 | API fuzzing | `contract.rs::api_fuzzing` | 600 random requests (methods, paths, bodies, headers) against the gateway; no 5xx, every error is an `ApiError` |
 
@@ -148,5 +148,15 @@ PHP 8.4 and Container Manager. Scenarios:
     maintenance mode afterwards, no dump lies in clear on a disk, and the
     passphrase is in no file of the manager. Removing a package with a
     foreign file in its folder leaves that file and the folder.
+
+21. **Checking a package:** a package copied to another folder is opened
+    in about 15 seconds for 825 MB; the summary shows all 28,759 files and
+    121 links, nothing refused, the names of four secrets and none of their
+    values. A wrong passphrase, one changed byte in the dump and a missing
+    part each fail with their own message. Pieces of the manifest read
+    through the helper give the file back unchanged; a path with `..` is
+    refused. Checked by the agent on the NAS the package came from, the
+    webroot in use is a problem and the address in use a warning, every
+    other check fits; the passphrase is in no file of the manager.
 
 Test addresses use `example.test`; no real system is involved.

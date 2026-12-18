@@ -70,8 +70,10 @@ einer Schaltfläche zum Rückgängigmachen danach.
   allen Apps, ein Datenbankabzug und Prüfsummen des Datenordners),
   verschlüsselt mit einer Passphrase, die nirgends gespeichert wird. Die
   Installation läuft dabei weiter. Der Datenordner selbst zieht mit Snapshot
-  Replication, rsync oder Hyper Backup um; das Einrichten aus dem Paket auf
-  dem neuen NAS folgt in einer späteren Version.
+  Replication, rsync oder Hyper Backup um. Auf dem neuen NAS prüft der
+  Manager das Paket (jeder Teil geöffnet und verglichen, ohne etwas zu
+  ändern) und was diesem NAS noch fehlt; das Einrichten folgt in einer
+  späteren Version.
 - **Diagnosebericht** mit unkenntlich gemachten Namen, Adressen und
   Geheimnissen, bereit zum Anhängen an einen Forumsbeitrag.
 - **Apps für Desktop und Android** (Linux, Windows, macOS, Android), die sich

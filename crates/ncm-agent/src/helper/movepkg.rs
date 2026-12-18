@@ -86,8 +86,8 @@ pub fn encrypt_part<T>(
 }
 
 /// Opens an encrypted part (for checks and, later, the import).
-pub fn decrypt_part(file: std::fs::File, passphrase: &str) -> Result<impl Read, String> {
-    let decryptor = age::Decryptor::new(io::BufReader::new(file)).map_err(|e| e.to_string())?;
+pub fn decrypt_part<R: Read>(file: R, passphrase: &str) -> Result<impl Read + use<R>, String> {
+    let decryptor = age::Decryptor::new(io::BufReader::new(file)).map_err(|e| format!("move-part-invalid: {e}"))?;
     let mut identity = age::scrypt::Identity::new(SecretString::from(passphrase.to_owned()));
     identity.set_max_work_factor(WORK_FACTOR + 2);
     decryptor.decrypt(std::iter::once(&identity as &dyn age::Identity)).map_err(|e| format!("move-passphrase: {e}"))
@@ -578,6 +578,207 @@ pub fn info(dir: &str) -> Result<Value, String> {
     Ok(json!({ "manifest": manifest, "complete": complete, "problem": problem }))
 }
 
+/// Size and SHA-256 of the bytes read so far, shared with the reader.
+#[derive(Clone, Default)]
+struct Tally(std::sync::Arc<std::sync::Mutex<(Sha256, u64)>>);
+
+impl Tally {
+    fn matches(&self, part: &PartFile) -> bool {
+        let guard = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.1 == part.size && hex::encode(guard.0.clone().finalize()) == part.sha256
+    }
+}
+
+/// Counts and hashes what goes through.
+struct HashRead<R: Read> {
+    inner: R,
+    tally: Tally,
+}
+
+impl<R: Read> Read for HashRead<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        let mut guard = self.tally.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.0.update(&buf[..n]);
+        guard.1 += n as u64;
+        Ok(n)
+    }
+}
+
+fn open_part(dir: BorrowedFd<'_>, part: &PartFile, passphrase: &str) -> Result<(Box<dyn Read>, Tally), String> {
+    let file = safe_fs::open_beneath(dir, &part.name).map_err(|e| format!("move-part-missing: {}: {e}", part.name))?;
+    let tally = Tally::default();
+    let reader = decrypt_part(HashRead { inner: file, tally: tally.clone() }, passphrase)?;
+    Ok((Box::new(reader), tally))
+}
+
+fn finish_part(mut reader: impl Read, tally: &Tally, part: &PartFile) -> Result<(), String> {
+    io::copy(&mut reader, &mut io::sink()).map_err(|e| format!("move-part-damaged: {}: {e}", part.name))?;
+    if tally.matches(part) { Ok(()) } else { Err(format!("move-part-changed: {}", part.name)) }
+}
+
+/// What the program archive holds, by the rules the import applies.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ArchiveCount {
+    pub files: u64,
+    pub bytes: u64,
+    pub links: u64,
+    pub refused: u64,
+}
+
+/// Goes through a program archive and counts what the import would take
+/// and refuse; the reader is read to its end.
+pub fn check_program<R: Read>(reader: R) -> Result<(ArchiveCount, R), String> {
+    let mut count = ArchiveCount::default();
+    let mut archive = tar::Archive::new(reader);
+    for entry in archive.entries().map_err(|e| format!("move-part-damaged: {e}"))? {
+        let entry = entry.map_err(|e| format!("move-part-damaged: {e}"))?;
+        let path = entry.path().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+        let kind = entry.header().entry_type();
+        let ok = match kind {
+            tar::EntryType::Regular => movepkg::program_entry(&path, false),
+            tar::EntryType::Directory => movepkg::program_entry(path.trim_end_matches('/'), true),
+            tar::EntryType::Symlink => {
+                let target = entry.link_name().ok().flatten().map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
+                movepkg::program_entry(&path, false) && movepkg::link_inside(&path, &target)
+            }
+            _ => false,
+        };
+        if !ok {
+            count.refused += 1;
+        } else if kind == tar::EntryType::Regular {
+            count.files += 1;
+            count.bytes += entry.header().size().unwrap_or(0);
+        } else if kind == tar::EntryType::Symlink {
+            count.links += 1;
+        }
+    }
+    Ok((count, archive.into_inner()))
+}
+
+/// Opens every part, checks size, checksum and content, and answers what
+/// the package holds without any secret value.
+pub fn inspect_dir(dir: BorrowedFd<'_>, passphrase: &str) -> Result<ncm_api::MoveInspection, String> {
+    let manifest = read_manifest(dir)?;
+    if let Some(problem) = movepkg::manifest_problem(&manifest) {
+        return Err(problem.into());
+    }
+    let part = |name: &str| manifest.files.iter().find(|f| f.name == name).cloned().ok_or_else(|| "move-parts".to_string());
+    // The configuration first: a wrong passphrase fails here.
+    let config_part = part(movepkg::CONFIG)?;
+    let (mut reader, tally) = open_part(dir, &config_part, passphrase)?;
+    let mut text = Vec::new();
+    reader.by_ref().take(64 << 20).read_to_end(&mut text).map_err(|e| format!("move-part-damaged: {e}"))?;
+    finish_part(reader, &tally, &config_part)?;
+    let contents: Contents = serde_json::from_slice(&text).map_err(|e| format!("move-part-damaged: config: {e}"))?;
+    drop(text);
+    if contents.manifest != manifest.core() {
+        return Err("move-manifest-changed".into());
+    }
+    let inv_part = part(movepkg::INVENTORY)?;
+    let (mut reader, tally) = open_part(dir, &inv_part, passphrase)?;
+    let mut text = Vec::new();
+    reader.by_ref().take(256 << 20).read_to_end(&mut text).map_err(|e| format!("move-part-damaged: {e}"))?;
+    finish_part(reader, &tally, &inv_part)?;
+    let inventory: Inventory = serde_json::from_slice(&text).map_err(|e| format!("move-part-damaged: inventory: {e}"))?;
+    let program_part = part(movepkg::PROGRAM)?;
+    let (reader, tally) = open_part(dir, &program_part, passphrase)?;
+    let (program, rest) = check_program(reader)?;
+    finish_part(rest, &tally, &program_part)?;
+    let db_part = part(movepkg::DATABASE)?;
+    let (mut reader, tally) = open_part(dir, &db_part, passphrase)?;
+    let database_bytes = io::copy(&mut reader, &mut io::sink()).map_err(|e| format!("move-part-damaged: {e}"))?;
+    finish_part(reader, &tally, &db_part)?;
+    Ok(summary(&manifest, &contents, &inventory, program, database_bytes))
+}
+
+fn summary(m: &Manifest, c: &Contents, inv: &Inventory, program: ArchiveCount, database_bytes: u64) -> ncm_api::MoveInspection {
+    let config = c.config_files.get("config.php").map_or("", String::as_str);
+    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    let service = &c.web_station.service;
+    let portal = &c.web_station.portal;
+    let hostname = c
+        .profile
+        .as_ref()
+        .map(|p| p.hostname.clone())
+        .filter(|h| !h.is_empty())
+        .or_else(|| Some(s(portal, "fqdn")).filter(|h| !h.is_empty()))
+        .unwrap_or_else(|| movepkg::url_host(&movepkg::php_config_string(config, "overwrite.cli.url").unwrap_or_default()));
+    let webroot = c.profile.as_ref().map(|p| p.paths.webroot.clone()).filter(|w| !w.is_empty()).unwrap_or_else(|| s(service, "root"));
+    let project =
+        if c.project_files.is_empty() { String::new() } else { c.profile.as_ref().map(|p| p.paths.project.clone()).unwrap_or_default() };
+    let apps = ["enabled", "disabled"].iter().filter_map(|k| c.apps.get(*k).and_then(Value::as_object)).map(|o| o.len() as u64).sum();
+    let sum = inv.summary();
+    ncm_api::MoveInspection {
+        kind: if m.kind == PackageKind::Final { "final" } else { "trial" }.into(),
+        created_at: m.created_at,
+        manager_version: m.manager_version.clone(),
+        nextcloud_version: m.nextcloud_version.clone(),
+        php_version: m.php_version.clone(),
+        database: m.database.clone(),
+        database_version: m.database_version.clone(),
+        dsm_version: m.dsm_version.clone(),
+        architecture: m.architecture.clone(),
+        size: m.size(),
+        hostname,
+        webroot,
+        data: movepkg::php_config_string(config, "datadirectory").unwrap_or_default(),
+        project,
+        backend: s(service, "backend"),
+        php_profile: s(service, "php_profile"),
+        hsts: portal.get("hsts").and_then(Value::as_bool).unwrap_or(false),
+        trusted_domains: movepkg::php_config_list(config, "trusted_domains"),
+        secrets: c.secrets.keys().cloned().collect(),
+        config_files: c.config_files.keys().cloned().collect(),
+        project_files: c.project_files.keys().cloned().collect(),
+        blocks: c.blocks.keys().cloned().collect(),
+        cron_tasks: c.cron_tasks.iter().map(|t| s(t, "name")).collect(),
+        apps,
+        program_files: program.files,
+        program_bytes: program.bytes,
+        program_links: program.links,
+        program_refused: program.refused,
+        database_bytes,
+        data_folders: sum.folders,
+        data_files: sum.files,
+        data_bytes: sum.bytes,
+        data_marker: sum.marker,
+        checks: Vec::new(),
+    }
+}
+
+/// Checks a package folder (see [`inspect_dir`]).
+pub fn inspect(dir: &str, passphrase: &str) -> Result<Value, String> {
+    let fd = open_package(dir)?;
+    serde_json::to_value(inspect_dir(fd.as_fd(), passphrase)?).map_err(|e| e.to_string())
+}
+
+/// A piece of a package file, base64.
+pub fn read_chunk(dir: &str, file: &str, offset: u64, length: u64) -> Result<Value, String> {
+    use base64::Engine;
+    use std::io::{Seek, SeekFrom};
+    if !movepkg::package_file(file) || length > movepkg::MAX_CHUNK {
+        return Err("path-refused".into());
+    }
+    let fd = open_package(dir)?;
+    let mut f = safe_fs::open_beneath(fd.as_fd(), file).map_err(|_| "move-part-missing".to_string())?;
+    let size = f.metadata().map_err(|e| e.to_string())?.len();
+    if offset > size {
+        return Err("move-offset".into());
+    }
+    f.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    f.take(length).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    let end = offset + buf.len() as u64;
+    Ok(json!({
+        "file": file,
+        "offset": offset,
+        "size": size,
+        "data": base64::engine::general_purpose::STANDARD.encode(&buf),
+        "eof": end >= size,
+    }))
+}
+
 /// Removes a package: its known files, then the folder if it is empty.
 pub fn delete(dir: &str) -> Result<Value, String> {
     let fd = open_package(dir)?;
@@ -683,6 +884,143 @@ mod tests {
         assert_eq!(inv.samples.len(), 4);
         let a = inv.samples.iter().find(|s| s.path == "alice/files/a.txt").unwrap();
         assert_eq!(a.sha256, hex::encode(Sha256::digest(b"aaa")));
+    }
+
+    /// A small package written the way the export writes one.
+    fn small_package(dir: &OwnedFd, pass: &str, tamper: bool) -> Manifest {
+        let t = target(dir, pass);
+        let src = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(src.path().join("apps/x")).unwrap();
+        std::fs::write(src.path().join("index.php"), "<?php").unwrap();
+        std::fs::write(src.path().join("apps/x/a.js.license"), "MIT").unwrap();
+        std::os::unix::fs::symlink("a.js.license", src.path().join("apps/x/a.js.map.license")).unwrap();
+        let src_fd = safe_fs::open_dir_nofollow(src.path()).unwrap();
+        let (_, program) = encrypt_part(&t, movepkg::PROGRAM, |out| {
+            if tamper {
+                // An entry the import refuses, written past the export's rules.
+                let mut h = tar::Header::new_gnu();
+                h.set_entry_type(tar::EntryType::Symlink);
+                h.set_size(0);
+                h.set_path("apps/evil").map_err(|e| e.to_string())?;
+                h.set_link_name("/etc/shadow").map_err(|e| e.to_string())?;
+                h.set_cksum();
+                out.write_all(h.as_bytes()).map_err(|e| e.to_string())?;
+            }
+            write_program(src_fd.as_fd(), None, out)
+        })
+        .unwrap();
+        let (_, db) = encrypt_part(&t, movepkg::DATABASE, |out| {
+            out.write_all(b"-- Server version\t11.8.9-MariaDB\nCREATE TABLE x;\n").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        let inv = Inventory {
+            folders: vec![FolderCount { name: "alice".into(), files: 2, bytes: 20, newest: 1 }],
+            samples: Vec::new(),
+            marker: true,
+            skipped: 0,
+        };
+        let (_, inv_part) =
+            encrypt_part(&t, movepkg::INVENTORY, |out| serde_json::to_writer(out, &inv).map_err(|e| e.to_string())).unwrap();
+        let mut manifest = Manifest {
+            format: movepkg::FORMAT,
+            id: "x".into(),
+            kind: PackageKind::Trial,
+            created_at: 5,
+            manager_version: "0.5.1".into(),
+            runtime: InstanceKind::Native,
+            nextcloud_version: "35.0.4".into(),
+            php_version: "8.4".into(),
+            database: "mysql".into(),
+            database_version: "11.8.9-MariaDB".into(),
+            dsm_version: "7.4".into(),
+            architecture: "x86_64".into(),
+            files: Vec::new(),
+        };
+        let contents = Contents {
+            manifest: manifest.clone(),
+            profile: None,
+            config_files: [(
+                "config.php".to_string(),
+                "<?php $CONFIG = array ('secret' => 'very-secret-value', 'datadirectory' => '/volume2/data', 'overwrite.cli.url' => 'https://cloud.example.test', 'trusted_domains' => array (0 => 'cloud.example.test'));".to_string(),
+            )]
+            .into_iter()
+            .collect(),
+            secrets: [("db_password".to_string(), "db-secret-value".to_string())].into_iter().collect(),
+            web_station: WebStationPart {
+                service: json!({ "root": "/volume1/web/nextcloud", "backend": "apache", "php_profile": "NC" }),
+                portal: json!({ "fqdn": "cloud.example.test", "hsts": true }),
+                php_profile: json!({}),
+            },
+            project_files: BTreeMap::new(),
+            php_cli_ini: None,
+            blocks: BTreeMap::new(),
+            cron_tasks: vec![json!({ "name": "Nextcloud cron" })],
+            apps: json!({ "enabled": { "files": "1" }, "disabled": { "x": "1" } }),
+        };
+        let (_, config) =
+            encrypt_part(&t, movepkg::CONFIG, |out| serde_json::to_writer(out, &contents).map_err(|e| e.to_string())).unwrap();
+        manifest.files = vec![config, program, db, inv_part];
+        let mut f = create(&t, movepkg::MANIFEST).unwrap();
+        f.write_all(&serde_json::to_vec(&manifest).unwrap()).unwrap();
+        manifest
+    }
+
+    #[test]
+    fn inspection_opens_and_checks_every_part() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = safe_fs::open_dir_nofollow(tmp.path()).unwrap();
+        let pass = "correct horse battery staple";
+        small_package(&dir, pass, false);
+        let i = inspect_dir(dir.as_fd(), pass).unwrap();
+        assert_eq!((i.program_files, i.program_links, i.program_refused), (2, 1, 0));
+        assert_eq!(
+            (i.hostname.as_str(), i.webroot.as_str(), i.data.as_str()),
+            ("cloud.example.test", "/volume1/web/nextcloud", "/volume2/data")
+        );
+        assert_eq!((i.backend.as_str(), i.hsts, i.apps), ("apache", true, 2));
+        assert_eq!(i.trusted_domains, ["cloud.example.test"]);
+        assert_eq!(i.secrets, ["db_password"]);
+        assert_eq!(i.cron_tasks, ["Nextcloud cron"]);
+        assert_eq!((i.data_files, i.data_bytes, i.data_marker), (2, 20, true));
+        assert!(i.database_bytes > 20);
+        let text = serde_json::to_string(&i).unwrap();
+        assert!(!text.contains("very-secret-value") && !text.contains("db-secret-value"), "{text}");
+        let wrong = inspect_dir(dir.as_fd(), "a wrong but long passphrase").unwrap_err();
+        assert!(wrong.starts_with("move-passphrase"), "{wrong}");
+    }
+
+    #[test]
+    fn inspection_finds_refused_entries_and_changed_parts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = safe_fs::open_dir_nofollow(tmp.path()).unwrap();
+        let pass = "correct horse battery staple";
+        small_package(&dir, pass, true);
+        assert_eq!(inspect_dir(dir.as_fd(), pass).unwrap().program_refused, 1);
+        // A byte changed in the dump: age refuses it, or the checksum does.
+        let path = tmp.path().join(movepkg::DATABASE);
+        let mut bytes = std::fs::read(&path).unwrap();
+        let last = bytes.len() - 5;
+        bytes[last] ^= 0xff;
+        std::fs::write(&path, bytes).unwrap();
+        let err = inspect_dir(dir.as_fd(), pass).unwrap_err();
+        assert!(err.starts_with("move-part-"), "{err}");
+    }
+
+    #[test]
+    fn chunks_are_read_in_pieces() {
+        use base64::Engine;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = safe_fs::open_dir_nofollow(tmp.path()).unwrap();
+        let t = target(&dir, "correct horse battery staple");
+        let mut f = create(&t, movepkg::MANIFEST).unwrap();
+        f.write_all(b"0123456789").unwrap();
+        // read_chunk checks the folder name; the piece logic is the same.
+        let mut file = safe_fs::open_beneath(dir.as_fd(), movepkg::MANIFEST).unwrap();
+        let mut buf = Vec::new();
+        std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(4)).unwrap();
+        file.take(3).read_to_end(&mut buf).unwrap();
+        assert_eq!(base64::engine::general_purpose::STANDARD.encode(&buf), base64::engine::general_purpose::STANDARD.encode(b"456"));
+        assert!(read_chunk(tmp.path().to_str().unwrap(), movepkg::MANIFEST, 0, 3).is_err(), "not a package folder");
     }
 
     #[test]

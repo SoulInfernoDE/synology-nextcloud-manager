@@ -220,6 +220,16 @@ bekommen hat (`state.json`, `move_packages`), und fragt den Helfer nach
 jedem Manifest (`MovePackageInfo`); `MovePackageDelete` entfernt nur die
 bekannten Dateien eines Ordners mit Manifest.
 
+`MoveInspect` liest ein Paket so zurück, wie es der Import tun wird: Er
+öffnet jeden Teil mit der Passphrase, zählt und hasht die verschlüsselten
+Bytes beim Lesen, vergleicht sie mit dem Manifest und das Manifest mit
+seiner Kopie in `config.age` und geht das Programm-Archiv nach den Regeln
+des Imports durch (reguläre Dateien, Ordner, relative Links, die im Ordner
+bleiben). Er antwortet mit einer Zusammenfassung ohne geheime Werte; der
+Agent ergänzt die Prüfungen gegen dieses NAS
+(`ncm_core::movepkg::target_checks`). `MovePackageRead` liefert Stücke der
+Paketdateien für eine Kopie auf ein anderes NAS.
+
 ## Daten auf dem NAS
 
 | Pfad | Inhalt |

@@ -4,6 +4,24 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.5.1
+
+- New: **check a move package on the new NAS** (page "Move to a new NAS").
+  With the package folder copied to the new NAS and its passphrase, the
+  manager opens every part, compares size and checksum with the manifest,
+  reads the program archive by the rules the import will apply and shows
+  what the package holds (versions, address, folders, web server, apps,
+  sizes, the names of the secrets, never their values).
+- The check compares the package with the new NAS: PHP version, Web
+  Station, Apache, Container Manager, volumes and room, a folder or address
+  already in use, architecture, and what to bring along yourself (the data
+  folder and the certificate). Nothing is set up or changed yet.
+- A wrong passphrase, a missing or damaged part and a changed manifest each
+  get a message of their own.
+- The API gives the files of a package in pieces of up to 4 MiB, the
+  ground for fetching a package from the old NAS directly in the next
+  version.
+
 ## 0.5.0
 
 - New: **move package** for the move to a new NAS (page "Move to a new

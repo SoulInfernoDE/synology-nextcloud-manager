@@ -203,6 +203,15 @@ keeps the folders it got (`state.json`, `move_packages`) and asks the helper
 for each manifest (`MovePackageInfo`); `MovePackageDelete` removes only the
 known files of a folder with a manifest.
 
+`MoveInspect` reads a package back the way the import will: it opens every
+part with the passphrase, counts and hashes the encrypted bytes while they
+are read, compares them with the manifest and the manifest with its copy in
+`config.age`, and goes through the program archive by the import's rules
+(regular files, folders, relative links that stay inside). It answers a
+summary without secret values; the agent adds the checks against this NAS
+(`ncm_core::movepkg::target_checks`). `MovePackageRead` gives pieces of the
+package files for a copy to another NAS.
+
 ## Data on the NAS
 
 | Path | Content |

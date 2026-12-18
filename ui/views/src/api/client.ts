@@ -104,6 +104,8 @@ export class Api {
   deleteMovePackage = (id: string, name: string) =>
     this.call<unknown>('DELETE', `/api/v1/instances/${id}/move-packages/${name}`);
   movePassphrase = () => this.call<{ passphrase: string }>('POST', '/api/v1/move/passphrase');
+  moveInspect = (dir: string, passphrase: string) =>
+    this.call<T.Job>('POST', '/api/v1/move/inspect', { dir, passphrase });
   install = (req: {
     profile: T.Profile;
     admin_user: string;

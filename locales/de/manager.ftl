@@ -360,6 +360,61 @@ move-complete = vollständig
 move-incomplete = unvollständig
 move-missing = nicht gefunden
 move-delete-confirm = Dieses Umzugspaket löschen? Es lässt sich nicht wiederherstellen.
+move-inspect-title = Paket auf diesem NAS prüfen
+move-inspect-text = Öffnet jeden Teil eines Umzugspakets mit seiner Passphrase, prüft, dass nichts fehlt oder verändert ist, und vergleicht, was die Installation braucht, mit diesem NAS. Noch wird nichts eingerichtet oder geändert; das Einrichten folgt in einer späteren Version. Kopieren Sie den Paketordner zuerst auf dieses NAS, zum Beispiel mit der File Station.
+move-inspect-dir = Paketordner
+move-inspect-start = Paket prüfen
+move-inspect-fits = Das Paket ist vollständig, und dieses NAS hat, was es braucht.
+move-inspect-problems = { $count ->
+    [one] Eine Sache muss auf diesem NAS zuerst behoben werden.
+   *[other] { $count } Dinge müssen auf diesem NAS zuerst behoben werden.
+}
+move-inspect-holds = Was im Paket ist
+move-inspect-made = Erstellt
+move-inspect-nextcloud = Versionen
+move-inspect-hostname = Adresse
+move-inspect-paths = Ordner
+move-inspect-web = Webserver und PHP-Profil
+move-inspect-program = Programm
+move-inspect-program-value = { $files } Dateien, { $links } Links, { $size }, { $apps } Apps
+move-inspect-database = Datenbankabzug
+move-inspect-data = Datenordner (nicht im Paket)
+move-inspect-data-value = { $files } Dateien, { $size }
+move-inspect-secrets = Geheimnisse (nur Namen)
+move-inspect-extra = Container, Einstellungen und Aufgaben
+move-state-ok = passt
+move-state-info = Hinweis
+move-state-warning = prüfen
+move-state-critical = fehlt
+move-check-php = PHP { $version } ist als Paket installiert und Web Station bekannt.
+move-check-web-station = Web Station ist installiert.
+move-check-apache = Apache HTTP Server 2.4 ist installiert (die Installation nutzt Apache).
+move-check-container-manager = Container Manager ist installiert (für die Datenbank- und Redis-Container des Managers).
+move-check-volume = Der Ordner { $path } braucht Volume { $volume }.
+move-check-space = Platz auf { $volume } für Programm und Datenbank: { $need } nötig, { $free } frei.
+move-check-data-space = Platz auf { $volume } für den Datenordner: { $need } nötig, { $free } frei.
+move-check-webroot-taken = Auf diesem NAS gibt es schon eine Installation in { $path }.
+move-check-hostname-taken = Die Adresse { $hostname } nutzt schon eine Installation auf diesem NAS.
+move-check-architecture = Das Paket stammt von einem { $from }-NAS, dieses ist { $to }. Programme und Datenbankabzug funktionieren auf beiden.
+move-check-program-refused = { $count } Einträge des Programmordners würden abgelehnt (Links aus dem Ordner heraus oder Spezialdateien). Das Paket wurde möglicherweise verändert.
+move-check-data-marker = Der Datenordner hatte beim Erstellen des Pakets keine Markierungsdatei von Nextcloud.
+move-check-data-folder = Ziehen Sie den Datenordner { $path } ({ $files } Dateien, { $bytes }) selbst um, mit Snapshot Replication, rsync oder Hyper Backup, an denselben Pfad.
+move-check-certificate = Nehmen Sie das Zertifikat für { $hostname } mit (in DSM exportieren und importieren) oder holen Sie ein neues, und leiten Sie die Adresse beim Umschalten auf dieses NAS.
+step-move-open = Jeden Teil öffnen und prüfen
+step-move-compare = Mit diesem NAS vergleichen
+job-title-move-inspect = Umzugspaket wird geprüft
+error-move-package-invalid = Das ist kein Paketordner. Er heißt ncm-move- und eine Zahl, zum Beispiel /volume1/backup/ncm-move-1766000000.
+error-move-passphrase = Die Passphrase öffnet das Paket nicht.
+error-move-package-missing = Der Paketordner wurde nicht gefunden.
+error-move-manifest-missing = Der Ordner hat keine manifest.json; er ist kein vollständiges Umzugspaket.
+error-move-manifest-invalid = Die manifest.json des Pakets lässt sich nicht lesen.
+error-move-manifest-changed = Die manifest.json passt nicht zum verschlüsselten Paket. Sie wurde verändert oder gehört zu einem anderen Paket.
+error-move-format-newer = Das Paket stammt von einer neueren Version des Managers. Aktualisieren Sie zuerst den Manager auf diesem NAS.
+error-move-parts = Dem Paket fehlen Teile, oder sein Manifest ist beschädigt.
+error-move-part-missing = Ein Teil des Pakets fehlt. Kopieren Sie den ganzen Ordner noch einmal.
+error-move-part-changed = Ein Teil des Pakets weicht von dem ab, was geschrieben wurde. Kopieren Sie den ganzen Ordner noch einmal.
+error-move-part-damaged = Ein Teil des Pakets ist beschädigt. Kopieren Sie den ganzen Ordner noch einmal.
+error-move-part-invalid = Ein Teil des Pakets ist keine verschlüsselte Datei eines Umzugspakets.
 move-delete-hint = Ein Paket enthält alle Passwörter der Installation und ihre ganze Datenbank. Löschen Sie es, wenn der Umzug erledigt ist.
 
 ## Diagnose
@@ -417,6 +472,8 @@ audit-download-report = Diagnosebericht heruntergeladen
 audit-drift = Abweichungsprüfung gestartet
 audit-move-export = Umzugspaket gestartet
 audit-move-delete = Umzugspaket gelöscht
+audit-move-inspect = Umzugspaket geprüft
+audit-move-download = Umzugspaket für ein anderes NAS gelesen
 
 ## Einstellungen
 

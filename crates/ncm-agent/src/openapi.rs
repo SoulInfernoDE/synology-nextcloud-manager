@@ -83,6 +83,10 @@ fn schemas() -> Map<String, Value> {
     collect::<MovePackage>(&mut list);
     collect::<MoveExportRequest>(&mut list);
     collect::<MovePassphrase>(&mut list);
+    collect::<MoveInspectRequest>(&mut list);
+    collect::<MoveInspection>(&mut list);
+    collect::<MoveCheck>(&mut list);
+    collect::<MoveChunk>(&mut list);
     let mut map = Map::new();
     for (name, schema) in list {
         map.entry(name).or_insert_with(|| serde_json::to_value(schema).unwrap_or(Value::Null));
@@ -150,7 +154,23 @@ const ROUTES: &[Route] = &[
         true,
     ),
     ("delete", "/api/v1/instances/{id}/move-packages/{name}", "Remove a move package", None, "object", true),
+    (
+        "get",
+        "/api/v1/instances/{id}/move-packages/{name}/files/{file}",
+        "A piece of a package file (`?offset=`; up to 4 MiB, base64): the encrypted parts and the manifest",
+        None,
+        "MoveChunk",
+        false,
+    ),
     ("post", "/api/v1/move/passphrase", "A random passphrase for a move package (never stored)", None, "MovePassphrase", false),
+    (
+        "post",
+        "/api/v1/move/inspect",
+        "Check a move package on this NAS (job; the result is a MoveInspection without secrets); nothing changes",
+        Some("MoveInspectRequest"),
+        "Job",
+        false,
+    ),
     ("post", "/api/v1/install", "Install a new Nextcloud (job)", Some("InstallRequest"), "Job", true),
     ("get", "/api/v1/jobs", "Recent jobs", None, "Job[]", false),
     ("get", "/api/v1/jobs/{id}", "One job with its steps", None, "Job", false),

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Job, MovePackage } from '../api/types';
   import JobProgress from '../components/JobProgress.svelte';
+  import MoveInspect from './MoveInspect.svelte';
   import { bytes, date, t } from '../i18n.svelte';
   import { useState } from '../state.svelte';
 
@@ -162,6 +163,8 @@
 
   {#if job}<section class="card"><JobProgress {job} ondone={() => load()} /></section>{/if}
   {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
+
+  <MoveInspect />
 
   <h2>{t('move-list-title')}</h2>
   {#if list.length === 0}<p class="muted">{t('move-empty')}</p>{/if}

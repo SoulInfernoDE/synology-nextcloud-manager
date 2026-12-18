@@ -296,6 +296,49 @@ export interface MovePackage {
   complete: boolean;
 }
 
+export interface MoveCheck {
+  key: string;
+  state: Severity;
+  args?: Args;
+}
+
+export interface MoveInspection {
+  kind: 'trial' | 'final';
+  created_at: number;
+  manager_version: string;
+  nextcloud_version: string;
+  php_version: string;
+  database: string;
+  database_version: string;
+  dsm_version: string;
+  architecture: string;
+  size: number;
+  hostname: string;
+  webroot: string;
+  data: string;
+  project: string;
+  backend: string;
+  php_profile: string;
+  hsts: boolean;
+  trusted_domains: string[];
+  secrets: string[];
+  config_files: string[];
+  project_files: string[];
+  blocks: string[];
+  cron_tasks: string[];
+  apps: number;
+  program_files: number;
+  program_bytes: number;
+  program_links: number;
+  program_refused: number;
+  database_bytes: number;
+  data_folders: number;
+  data_files: number;
+  data_bytes: number;
+  data_marker: boolean;
+  checks: MoveCheck[];
+}
+
 export interface UpdateInfo {
   current: string | null;
   next_major: number | null;

@@ -327,6 +327,19 @@ pub enum Request {
     MovePackageDelete {
         dir: String,
     },
+    /// Open every part of a move package with its passphrase, check it and
+    /// answer what it holds, without any secret.
+    MoveInspect {
+        dir: String,
+        passphrase: String,
+    },
+    /// A piece of a file of a move package (encrypted parts or manifest).
+    MovePackageRead {
+        dir: String,
+        file: String,
+        offset: u64,
+        length: u64,
+    },
 }
 
 /// The helper's answer.
@@ -521,6 +534,24 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             // The final state (maintenance mode, cron off) comes with the switch.
             if *kind != crate::movepkg::PackageKind::Trial {
                 return Err(Refused::Command("move-final".into()));
+            }
+            Ok(())
+        }
+        Request::MoveInspect { dir, passphrase } => {
+            if !crate::movepkg::valid_package_dir(dir) {
+                return Err(Refused::Path(dir.clone()));
+            }
+            if !crate::movepkg::valid_passphrase(passphrase) {
+                return Err(Refused::Content("passphrase".into()));
+            }
+            Ok(())
+        }
+        Request::MovePackageRead { dir, file, length, .. } => {
+            if !crate::movepkg::valid_package_dir(dir) || !crate::movepkg::package_file(file) {
+                return Err(Refused::Path(format!("{dir}/{file}")));
+            }
+            if *length == 0 || *length > crate::movepkg::MAX_CHUNK {
+                return Err(Refused::Content("length".into()));
             }
             Ok(())
         }
@@ -796,6 +827,15 @@ mod tests {
         assert!(precheck(&Request::MovePackageInfo { dir: "/volume1/backup/ncm-move-17".into() }).is_ok());
         assert!(precheck(&Request::MovePackageDelete { dir: "/volume1/backup/other".into() }).is_err());
         assert!(precheck(&Request::MovePackageDelete { dir: "/volume1/backup".into() }).is_err());
+        let dir = "/volume1/backup/ncm-move-17".to_string();
+        assert!(precheck(&Request::MoveInspect { dir: dir.clone(), passphrase: pass.into() }).is_ok());
+        assert!(precheck(&Request::MoveInspect { dir: dir.clone(), passphrase: "short".into() }).is_err());
+        let read = |file: &str, length: u64| Request::MovePackageRead { dir: dir.clone(), file: file.into(), offset: 0, length };
+        assert!(precheck(&read("program.tar.age", 4 << 20)).is_ok());
+        assert!(precheck(&read("manifest.json", 1)).is_ok());
+        for (file, length) in [("program.tar.age", 0), ("program.tar.age", (4 << 20) + 1), ("../etc/shadow", 10), ("other.age", 10)] {
+            assert!(precheck(&read(file, length)).is_err(), "{file} {length}");
+        }
     }
 
     #[test]

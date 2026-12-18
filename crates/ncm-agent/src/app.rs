@@ -101,9 +101,11 @@ impl App {
             | Request::SetSecret { .. } => 30,
             // A little longer than the helper's own limit, so the helper
             // always answers first.
-            Request::Updater { .. } | Request::Occ { .. } | Request::DumpDatabase { .. } | Request::MoveExport { .. } => {
-                ncm_core::protocol::LONG_WORK_SECONDS + 600
-            }
+            Request::Updater { .. }
+            | Request::Occ { .. }
+            | Request::DumpDatabase { .. }
+            | Request::MoveExport { .. }
+            | Request::MoveInspect { .. } => ncm_core::protocol::LONG_WORK_SECONDS + 600,
             Request::FetchNextcloud { .. } | Request::Compose { .. } => 3900,
             Request::Diagnostics | Request::Observe { deep: true, .. } => 1200,
             _ => 600,

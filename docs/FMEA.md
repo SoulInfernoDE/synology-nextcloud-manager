@@ -82,6 +82,8 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | M7 | Package gets into the wrong hands | Every secret and the whole database | The package lies on a shared folder, is copied or backed up | age with scrypt; generated passphrase of 240 bits or at least 20 characters; secrets only in encrypted parts; the page asks to delete the package after the move; making and deleting in the audit log | 9 | 2 | 5 | 90 |
 | M12 | A link or special file in the webroot or data folder | Root reads a file outside the installation into the package | Planted by `http` | Walk on directory handles without following links; links and special files are counted, not read | 8 | 1 | 1 | 8 |
 | M20 | Package half written | A package that cannot be used | Disk full, dump fails | The folder stays 0700 until it is complete; a failure removes it; the list shows `complete` by the sizes in the manifest | 4 | 3 | 1 | 12 |
+| M3 | Package copied incompletely or changed | Import of a broken or foreign package | Copy stopped, disk error, tampering | The check opens every part, compares size and SHA-256 with the manifest and the manifest with its encrypted copy; age refuses a changed byte | 8 | 2 | 1 | 16 |
+| M22 | Package holds entries that leave the program folder | Root would write outside the webroot on import | Changed package | The check reads the archive by the import's rules and shows refused entries as a problem | 9 | 1 | 1 | 9 |
 | M21 | Dump not consistent | Tables of different moments | Writes during the dump | `--single-transaction`; the final state for the switch is taken in maintenance mode (later version) | 6 | 2 | 3 | 36 |
 
 ## Highest remaining risks

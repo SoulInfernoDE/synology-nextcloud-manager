@@ -360,6 +360,61 @@ move-complete = complete
 move-incomplete = incomplete
 move-missing = not found
 move-delete-confirm = Delete this move package? It cannot be restored.
+move-inspect-title = Check a package on this NAS
+move-inspect-text = Opens every part of a move package with its passphrase, checks that nothing is missing or changed, and compares what the installation needs with this NAS. Nothing is set up or changed yet; setting up follows in a later version. Copy the package folder to this NAS first, for example with File Station.
+move-inspect-dir = Package folder
+move-inspect-start = Check the package
+move-inspect-fits = The package is complete and this NAS has what it needs.
+move-inspect-problems = { $count ->
+    [one] One thing must be fixed on this NAS first.
+   *[other] { $count } things must be fixed on this NAS first.
+}
+move-inspect-holds = What the package holds
+move-inspect-made = Made
+move-inspect-nextcloud = Versions
+move-inspect-hostname = Address
+move-inspect-paths = Folders
+move-inspect-web = Web server and PHP profile
+move-inspect-program = Program
+move-inspect-program-value = { $files } files, { $links } links, { $size }, { $apps } apps
+move-inspect-database = Database dump
+move-inspect-data = Data folder (not in the package)
+move-inspect-data-value = { $files } files, { $size }
+move-inspect-secrets = Secrets (names only)
+move-inspect-extra = Containers, settings and tasks
+move-state-ok = fits
+move-state-info = note
+move-state-warning = check
+move-state-critical = missing
+move-check-php = PHP { $version } is installed as a package and known to Web Station.
+move-check-web-station = Web Station is installed.
+move-check-apache = Apache HTTP Server 2.4 is installed (the installation uses Apache).
+move-check-container-manager = Container Manager is installed (for the manager's database and Redis containers).
+move-check-volume = The folder { $path } needs volume { $volume }.
+move-check-space = Room on { $volume } for program and database: { $need } needed, { $free } free.
+move-check-data-space = Room on { $volume } for the data folder: { $need } needed, { $free } free.
+move-check-webroot-taken = This NAS already has an installation in { $path }.
+move-check-hostname-taken = The address { $hostname } is already used by an installation on this NAS.
+move-check-architecture = The package comes from a { $from } NAS, this one is { $to }. Programs and the database dump work on both.
+move-check-program-refused = { $count } entries of the program folder would be refused (links out of the folder or special files). The package may have been changed.
+move-check-data-marker = The data folder had no Nextcloud marker file when the package was made.
+move-check-data-folder = Move the data folder { $path } ({ $files } files, { $bytes }) yourself, with Snapshot Replication, rsync or Hyper Backup, to the same path.
+move-check-certificate = Bring the certificate for { $hostname } along (export and import in DSM) or get a new one, and point the address at this NAS when you switch.
+step-move-open = Open and check every part
+step-move-compare = Compare with this NAS
+job-title-move-inspect = Checking the move package
+error-move-package-invalid = This is not a package folder. It is named ncm-move- and a number, for example /volume1/backup/ncm-move-1766000000.
+error-move-passphrase = The passphrase does not open the package.
+error-move-package-missing = The package folder was not found.
+error-move-manifest-missing = The folder has no manifest.json; it is not a complete move package.
+error-move-manifest-invalid = The manifest.json of the package cannot be read.
+error-move-manifest-changed = The manifest.json does not match the encrypted package. It was changed or belongs to another package.
+error-move-format-newer = The package was made by a newer version of the manager. Update the manager on this NAS first.
+error-move-parts = The package lacks parts or its manifest is damaged.
+error-move-part-missing = A part of the package is missing. Copy the whole folder again.
+error-move-part-changed = A part of the package differs from what was written. Copy the whole folder again.
+error-move-part-damaged = A part of the package is damaged. Copy the whole folder again.
+error-move-part-invalid = A part of the package is not an encrypted move package file.
 move-delete-hint = A package holds every password of the installation and its whole database. Delete it once the move is done.
 
 ## Diagnostics
@@ -417,6 +472,8 @@ audit-download-report = Downloaded a diagnostic report
 audit-drift = Started the drift check
 audit-move-export = Started a move package
 audit-move-delete = Deleted a move package
+audit-move-inspect = Checked a move package
+audit-move-download = Read a move package for another NAS
 
 ## Settings
 

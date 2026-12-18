@@ -4,6 +4,26 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.5.1
+
+- Neu: **Umzugspaket auf dem neuen NAS prüfen** (Seite „Umzug auf ein neues
+  NAS“). Ist der Paketordner auf das neue NAS kopiert, öffnet der Manager
+  mit der Passphrase jeden Teil, vergleicht Größe und Prüfsumme mit dem
+  Manifest, liest das Programm-Archiv nach den Regeln, die der Import
+  anwenden wird, und zeigt, was das Paket enthält (Versionen, Adresse,
+  Ordner, Webserver, Apps, Größen, die Namen der Geheimnisse, nie ihre
+  Werte).
+- Die Prüfung vergleicht das Paket mit dem neuen NAS: PHP-Version, Web
+  Station, Apache, Container Manager, Volumes und Platz, schon belegter
+  Ordner oder belegte Adresse, Architektur und was Sie selbst mitnehmen
+  (Datenordner und Zertifikat). Noch wird nichts eingerichtet oder
+  geändert.
+- Eine falsche Passphrase, ein fehlender oder beschädigter Teil und ein
+  verändertes Manifest bekommen je eine eigene Meldung.
+- Die API liefert die Dateien eines Pakets in Stücken von bis zu 4 MiB,
+  die Grundlage, um ein Paket in der nächsten Version direkt vom alten NAS
+  zu holen.
+
 ## 0.5.0
 
 - Neu: **Umzugspaket** für den Umzug auf ein neues NAS (Seite „Umzug auf ein

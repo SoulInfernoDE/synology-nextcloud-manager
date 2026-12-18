@@ -352,6 +352,8 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         }
         Request::MovePackageInfo { dir } => result(movepkg::info(&dir)),
         Request::MovePackageDelete { dir } => result(movepkg::delete(&dir)),
+        Request::MoveInspect { dir, passphrase } => result(movepkg::inspect(&dir, &passphrase)),
+        Request::MovePackageRead { dir, file, offset, length } => result(movepkg::read_chunk(&dir, &file, offset, length)),
     }
 }
 

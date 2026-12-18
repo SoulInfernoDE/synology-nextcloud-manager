@@ -307,6 +307,142 @@ pub fn dump_server_version(head: &str) -> String {
     String::new()
 }
 
+/// Largest piece of a package file read at once.
+pub const MAX_CHUNK: u64 = 4 << 20;
+
+/// A file of a package folder that may be read.
+pub fn package_file(name: &str) -> bool {
+    name == MANIFEST || PARTS.contains(&name)
+}
+
+fn php_string_pattern(key: &str) -> regex::Regex {
+    regex::Regex::new(&format!(r#"['"]{}['"]\s*=>\s*'((?:[^'\\]|\\.)*)'"#, regex::escape(key))).expect("regex")
+}
+
+fn php_unescape(v: &str) -> String {
+    v.replace("\\'", "'").replace("\\\\", "\\")
+}
+
+/// A plain string value of `config.php` (`'key' => 'value'`), read without
+/// running PHP. Values written as expressions are not found.
+pub fn php_config_string(text: &str, key: &str) -> Option<String> {
+    php_string_pattern(key).captures(text).map(|c| php_unescape(&c[1]))
+}
+
+/// A list of plain strings of `config.php` (`'key' => ['a', 'b']` or
+/// `array(0 => 'a', …)`).
+pub fn php_config_list(text: &str, key: &str) -> Vec<String> {
+    let start = regex::Regex::new(&format!(r#"['"]{}['"]\s*=>\s*(?:array\s*\(|\[)"#, regex::escape(key))).expect("regex");
+    let Some(m) = start.find(text) else { return Vec::new() };
+    let rest = &text[m.end()..];
+    let end = rest.find([')', ']']).unwrap_or(rest.len());
+    let item = regex::Regex::new(r"(?:\d+\s*=>\s*)?'((?:[^'\\]|\\.)*)'").expect("regex");
+    item.captures_iter(&rest[..end]).map(|c| php_unescape(&c[1])).collect()
+}
+
+/// The host of a URL such as `overwrite.cli.url`.
+pub fn url_host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    if host.starts_with('[') {
+        host.split(']').next().unwrap_or_default().trim_start_matches('[').to_string()
+    } else {
+        host.split(':').next().unwrap_or_default().to_string()
+    }
+}
+
+/// The volume of a path, e.g. `/volume1` for `/volume1/web/nextcloud`.
+pub fn volume_of(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix('/')?;
+    let first = rest.split('/').next()?;
+    (first.starts_with("volume") && first.len() > 6 && first[6..].chars().all(|c| c.is_ascii_digit())).then(|| &path[..=first.len()])
+}
+
+/// An installation the manager already knows on this NAS.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Known {
+    pub webroot: String,
+    pub hostname: String,
+}
+
+fn check(key: &str, state: ncm_api::Severity, args: &[(&str, String)]) -> ncm_api::MoveCheck {
+    ncm_api::MoveCheck { key: key.into(), state, args: args.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect() }
+}
+
+/// Whether this NAS can take a package: what the import needs, and what the
+/// user has to know before. Paths stay as they are until other volumes are
+/// supported.
+pub fn target_checks(i: &ncm_api::MoveInspection, facts: &ncm_api::SystemFacts, known: &[Known]) -> Vec<ncm_api::MoveCheck> {
+    use ncm_api::Severity::{Critical, Info, Ok, Warning};
+    let mut out = Vec::new();
+    let bytes = |n: u64| n.to_string();
+    if i.program_refused > 0 {
+        out.push(check("move-check-program-refused", Critical, &[("count", bytes(i.program_refused))]));
+    }
+    let php_ok = facts.php_versions.contains(&i.php_version) && facts.php_backends.contains_key(&i.php_version);
+    out.push(check("move-check-php", if php_ok { Ok } else { Critical }, &[("version", i.php_version.clone())]));
+    out.push(check("move-check-web-station", if facts.web_station { Ok } else { Critical }, &[]));
+    if i.backend == "apache" {
+        out.push(check("move-check-apache", if facts.apache24 { Ok } else { Critical }, &[]));
+    }
+    if !i.project_files.is_empty() {
+        out.push(check("move-check-container-manager", if facts.container_manager { Ok } else { Critical }, &[]));
+    }
+    let mut paths: Vec<&str> = vec![i.webroot.as_str(), i.data.as_str()];
+    if !i.project.is_empty() {
+        paths.push(&i.project);
+    }
+    for path in paths.into_iter().filter(|p| !p.is_empty()) {
+        let volume = volume_of(path).unwrap_or_default();
+        let found = facts.volumes.iter().find(|v| v.path == volume);
+        out.push(check(
+            "move-check-volume",
+            if found.is_some() { Ok } else { Critical },
+            &[("path", path.to_string()), ("volume", volume.to_string())],
+        ));
+    }
+    // Program and database come out of the package; the data folder is moved by the user.
+    let need = i.program_bytes + i.database_bytes.saturating_mul(3);
+    if let Some(v) = volume_of(&i.webroot).and_then(|vol| facts.volumes.iter().find(|v| v.path == vol)) {
+        let enough = v.free_bytes == 0 || v.free_bytes > need;
+        out.push(check(
+            "move-check-space",
+            if enough { Ok } else { Critical },
+            &[("need", bytes(need)), ("free", bytes(v.free_bytes)), ("volume", v.path.clone())],
+        ));
+    }
+    if let Some(v) = volume_of(&i.data).and_then(|vol| facts.volumes.iter().find(|v| v.path == vol))
+        && v.free_bytes > 0
+        && v.free_bytes < i.data_bytes
+    {
+        out.push(check(
+            "move-check-data-space",
+            Critical,
+            &[("need", bytes(i.data_bytes)), ("free", bytes(v.free_bytes)), ("volume", v.path.clone())],
+        ));
+    }
+    if known.iter().any(|k| k.webroot == i.webroot) {
+        out.push(check("move-check-webroot-taken", Critical, &[("path", i.webroot.clone())]));
+    }
+    if !i.hostname.is_empty() && known.iter().any(|k| k.hostname.eq_ignore_ascii_case(&i.hostname)) {
+        out.push(check("move-check-hostname-taken", Warning, &[("hostname", i.hostname.clone())]));
+    }
+    if !facts.arch.is_empty() && !i.architecture.is_empty() && facts.arch != i.architecture {
+        out.push(check("move-check-architecture", Info, &[("from", i.architecture.clone()), ("to", facts.arch.clone())]));
+    }
+    if !i.data_marker {
+        out.push(check("move-check-data-marker", Critical, &[]));
+    }
+    out.push(check(
+        "move-check-data-folder",
+        Info,
+        &[("path", i.data.clone()), ("files", bytes(i.data_files)), ("bytes", bytes(i.data_bytes))],
+    ));
+    out.push(check("move-check-certificate", Info, &[("hostname", i.hostname.clone())]));
+    out
+}
+
 /// Why a manifest cannot be used here.
 pub fn manifest_problem(m: &Manifest) -> Option<&'static str> {
     if m.format > FORMAT {
@@ -395,6 +531,108 @@ mod tests {
         assert!(!link_inside("a", ""));
         assert!(!link_inside("a", ".."));
         assert!(!link_inside("a/b", "../.."));
+    }
+
+    #[test]
+    fn config_php_values() {
+        let text = r#"<?php
+$CONFIG = array (
+  'instanceid' => 'oc1234',
+  'trusted_domains' =>
+  array (
+    0 => 'cloud.example.test',
+    1 => '192.0.2.5',
+  ),
+  'datadirectory' => '/volume1/nextcloud-data',
+  'overwrite.cli.url' => 'https://cloud.example.test',
+  'dbname' => 'it\'s',
+  "dbtype" => 'mysql',
+);"#;
+        assert_eq!(php_config_string(text, "datadirectory").as_deref(), Some("/volume1/nextcloud-data"));
+        assert_eq!(php_config_string(text, "dbtype").as_deref(), Some("mysql"));
+        assert_eq!(php_config_string(text, "dbname").as_deref(), Some("it's"));
+        assert_eq!(php_config_string(text, "missing"), None);
+        assert_eq!(php_config_list(text, "trusted_domains"), ["cloud.example.test", "192.0.2.5"]);
+        assert_eq!(php_config_list("'trusted_domains' => ['a', 'b'],", "trusted_domains"), ["a", "b"]);
+        assert_eq!(url_host("https://cloud.example.test:8443/nc"), "cloud.example.test");
+        assert_eq!(url_host("http://[::1]:80/"), "::1");
+        assert_eq!(volume_of("/volume12/web/x"), Some("/volume12"));
+        assert_eq!(volume_of("/volumeX/web"), None);
+        assert_eq!(volume_of("/etc"), None);
+    }
+
+    fn inspection() -> ncm_api::MoveInspection {
+        ncm_api::MoveInspection {
+            php_version: "8.4".into(),
+            architecture: "x86_64".into(),
+            hostname: "cloud.example.test".into(),
+            webroot: "/volume1/web/nextcloud".into(),
+            data: "/volume2/nextcloud-data".into(),
+            project: "/volume1/docker/ncstack".into(),
+            backend: "apache".into(),
+            project_files: vec!["compose.yaml".into()],
+            program_bytes: 800,
+            database_bytes: 100,
+            data_bytes: 5000,
+            data_marker: true,
+            ..Default::default()
+        }
+    }
+
+    fn facts() -> ncm_api::SystemFacts {
+        ncm_api::SystemFacts {
+            arch: "x86_64".into(),
+            php_versions: vec!["8.4".into()],
+            php_backends: [("8.4".to_string(), 13)].into_iter().collect(),
+            web_station: true,
+            container_manager: true,
+            apache24: true,
+            volumes: vec![
+                ncm_api::VolumeInfo { path: "/volume1".into(), free_bytes: 10_000, ..Default::default() },
+                ncm_api::VolumeInfo { path: "/volume2".into(), free_bytes: 10_000, ..Default::default() },
+            ],
+            ..Default::default()
+        }
+    }
+
+    fn states(checks: &[ncm_api::MoveCheck]) -> Vec<(String, ncm_api::Severity)> {
+        checks.iter().map(|c| (c.key.clone(), c.state)).collect()
+    }
+
+    #[test]
+    fn a_fitting_nas_passes() {
+        let checks = target_checks(&inspection(), &facts(), &[]);
+        assert!(checks.iter().all(|c| c.state <= ncm_api::Severity::Info), "{:?}", states(&checks));
+        assert_eq!(checks.iter().filter(|c| c.key == "move-check-volume").count(), 3);
+    }
+
+    #[test]
+    fn missing_parts_are_problems() {
+        use ncm_api::Severity::{Critical, Info, Warning};
+        let mut f = facts();
+        f.php_versions = vec!["8.3".into()];
+        f.apache24 = false;
+        f.container_manager = false;
+        f.volumes.truncate(1);
+        f.volumes[0].free_bytes = 500;
+        f.arch = "aarch64".into();
+        let mut i = inspection();
+        i.program_refused = 2;
+        let known = [Known { webroot: "/volume1/web/nextcloud".into(), hostname: "CLOUD.example.test".into() }];
+        let s = states(&target_checks(&i, &f, &known));
+        for (key, state) in [
+            ("move-check-program-refused", Critical),
+            ("move-check-php", Critical),
+            ("move-check-apache", Critical),
+            ("move-check-container-manager", Critical),
+            ("move-check-space", Critical),
+            ("move-check-webroot-taken", Critical),
+            ("move-check-hostname-taken", Warning),
+            ("move-check-architecture", Info),
+        ] {
+            assert!(s.contains(&(key.to_string(), state)), "{key} {state:?} in {s:?}");
+        }
+        assert!(s.contains(&("move-check-volume".to_string(), Critical)), "volume2 missing: {s:?}");
     }
 
     #[test]

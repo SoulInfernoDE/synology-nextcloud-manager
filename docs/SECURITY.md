@@ -129,6 +129,19 @@ database. What protects it:
   DSM administrator can do as much anyway. Making and deleting a package
   need the password confirmation and are in the audit log.
 
+## Changes in 0.5.1
+
+| Helper request | What it does | What stays refused |
+|---|---|---|
+| `MoveInspect` | opens every part of a package folder with the passphrase, compares size and SHA-256 with the manifest and the manifest with its encrypted copy, reads the program archive by the import's rules; answers names and counts, never a secret value | folders that are not package folders, short passphrases; the summary leaves out every value of `config.php` but folders, address and trusted domains |
+| `MovePackageRead` | a piece of up to 4 MiB of `manifest.json` or a part | other files, longer pieces |
+
+- The package content is treated as untrusted: an archive entry that leaves
+  the program folder (absolute path, `..`, a link pointing outside, a
+  special file) is counted as refused and shown as a problem.
+- Reading pieces of a package is in the audit log; the pieces are the
+  encrypted files as they lie on the disk.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

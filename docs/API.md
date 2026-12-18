@@ -123,6 +123,21 @@ Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password
 - `DELETE /api/v1/instances/{id}/move-packages/{name}` removes a package
   (step-up): its known files and the folder, nothing else.
 
+- `GET /api/v1/instances/{id}/move-packages/{name}/files/{file}?offset=N`
+  gives a piece (up to 4 MiB, base64) of `manifest.json` or a part, with
+  the file's `size` and `eof`; other names are refused. A NAS that copies a
+  package reads it piece by piece and checks it with the manifest.
+- `POST /api/v1/move/inspect` with `{"dir": "/volume1/backup/ncm-move-…",
+  "passphrase": …}` checks a package on this NAS (job `move-inspect`, nothing
+  changes): every part is opened, its size and SHA-256 compared with the
+  manifest, the program archive is read by the rules the import applies.
+  The job's `result` is a `MoveInspection`: versions, address, folders,
+  web server, counts and the names (never the values) of the secrets, plus
+  `checks` against this NAS (PHP version, Web Station, Apache, Container
+  Manager, volumes, room, a webroot or address already used, architecture,
+  data folder and certificate to bring along). A wrong passphrase fails the
+  job with `move-passphrase`.
+
 A package folder holds `manifest.json` (format, versions, architecture, the
 size and SHA-256 of each part; no names, paths or secrets) and four parts in
 the age format, encrypted with the passphrase (scrypt, work factor 2^18):

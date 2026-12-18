@@ -89,7 +89,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/instances/{id}/restore", post(restore))
         .route("/api/v1/instances/{id}/move-packages", get(move_packages).post(move_export))
         .route("/api/v1/instances/{id}/move-packages/{name}", axum::routing::delete(move_package_delete))
+        .route("/api/v1/instances/{id}/move-packages/{name}/files/{file}", get(move_package_file))
         .route("/api/v1/move/passphrase", post(move_passphrase))
+        .route("/api/v1/move/inspect", post(move_inspect))
         .route("/api/v1/install", post(install))
         .route("/api/v1/jobs", get(job_list))
         .route("/api/v1/jobs/{id}", get(job))
@@ -674,6 +676,57 @@ async fn move_package_delete(
             Ok(Json(json!({ "removed": true })))
         }
     }
+}
+
+#[derive(Deserialize)]
+struct ChunkQuery {
+    #[serde(default)]
+    offset: u64,
+}
+
+/// A piece of a file of a move package (encrypted parts and the manifest
+/// only), for copying a package to another NAS.
+async fn move_package_file(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path((id, name, file)): Path<(String, String, String)>,
+    Query(q): Query<ChunkQuery>,
+) -> R<ncm_api::MoveChunk> {
+    known(&app, &id)?;
+    if !ncm_core::movepkg::package_file(&file) {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let stored = app
+        .store
+        .read(|s| s.move_packages.iter().find(|p| p.instance == id && p.name == name).cloned())
+        .ok_or_else(|| fail(StatusCode::NOT_FOUND, "not-found"))?;
+    if q.offset == 0 {
+        record(&app, &caller, "move-download", &format!("{}/{file}", stored.dir), "ok");
+    }
+    let app2 = Arc::clone(&app);
+    let request =
+        ncm_core::protocol::Request::MovePackageRead { dir: stored.dir, file, offset: q.offset, length: ncm_core::movepkg::MAX_CHUNK };
+    let v = tokio::task::spawn_blocking(move || app2.ask(&request))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
+        .map_err(|e| Failure::from(crate::engine::helper_error(&e)))?;
+    serde_json::from_value(v).map(Json).map_err(|_| fail(StatusCode::BAD_GATEWAY, "helper-protocol"))
+}
+
+/// Checks a move package on this NAS (job); nothing changes.
+async fn move_inspect(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Json(req): Json<ncm_api::MoveInspectRequest>,
+) -> R<ncm_api::Job> {
+    let dir = req.dir.trim_end_matches('/').to_string();
+    if !ncm_core::movepkg::valid_package_dir(&dir) {
+        return Err(fail(StatusCode::BAD_REQUEST, "move-package-invalid"));
+    }
+    if !ncm_core::movepkg::valid_passphrase(&req.passphrase) {
+        return Err(fail(StatusCode::BAD_REQUEST, "move-passphrase-invalid"));
+    }
+    start(&app, &caller, Spec::MoveInspect { dir: dir.clone(), passphrase: req.passphrase }, "move-inspect", &dir)
 }
 
 /// A random passphrase for a move package: shown once, never stored.
