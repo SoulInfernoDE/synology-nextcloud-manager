@@ -113,6 +113,36 @@ x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
   `database_snippet` (das Soll als `[mysqld]`-Zeilen für eine eigene
   Datenbank des Nutzers).
 
+### Umzugspakete
+
+- `POST /api/v1/move/passphrase` liefert eine zufällige Passphrase (acht
+  Gruppen zu sechs Zeichen, 240 Bit); sie wird nirgends gespeichert.
+- `POST /api/v1/instances/{id}/move-packages` mit
+  `{"target_dir": "/volume1/backup", "passphrase": …}` erstellt ein
+  Umzugspaket (Step-up, Auftrag `move-export`, nur Installationen in Web
+  Station). Das Ziel ist ein Ordner auf einem Volume außerhalb von Webroot
+  und Datenordner; das Paket bekommt darin einen eigenen Ordner
+  `ncm-move-<Zeit>`. Eine eigene Passphrase hat mindestens 20 Zeichen.
+  Auftrag und Prüfprotokoll enthalten die Passphrase nie, deshalb wird ein
+  angehaltener Auftrag nicht fortgesetzt: Erstellen Sie ein neues Paket.
+- `GET /api/v1/instances/{id}/move-packages` listet die Pakete mit `size`,
+  `kind` (`trial`), `nextcloud_version`, `exists` und `complete` (jeder Teil
+  mit seiner Größe vorhanden).
+- `DELETE /api/v1/instances/{id}/move-packages/{name}` entfernt ein Paket
+  (Step-up): seine bekannten Dateien und den Ordner, sonst nichts.
+
+Ein Paketordner enthält `manifest.json` (Format, Versionen, Architektur,
+Größe und SHA-256 jedes Teils; keine Namen, Pfade oder Geheimnisse) und vier
+Teile im age-Format, verschlüsselt mit der Passphrase (scrypt,
+Arbeitsfaktor 2^18): `config.age` (gespeichertes Soll, `config/*.php`, die
+Geheimnisse des Managers, Dienst, Portal und PHP-Profil von Web Station, die
+Projektdateien des Managers, PHP-Einstellungen der Kommandozeile und Blöcke,
+Aufgaben für Hintergrundjobs, App-Liste, eine Kopie des Manifests),
+`program.tar.age` (der Webroot ohne `config.php` und Daten),
+`database.sql.age` (der Abzug) und `inventory.age` (Dateien und Bytes je
+Ordner oben im Datenordner, Prüfsummen von bis zu 200 Dateien). Jeder Teil
+lässt sich mit `age -d` und der Passphrase öffnen.
+
 ## Rust-Client
 
 `crates/ncm-client` übernimmt Anmeldung, Kopplung, Signieren,

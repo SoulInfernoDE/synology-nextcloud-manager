@@ -302,6 +302,31 @@ pub enum Request {
     CronDisable {
         name: String,
     },
+    /// Write a move package of an installation into a new folder below
+    /// `target_dir`: the clear manifest and the parts encrypted with
+    /// `passphrase` (see [`crate::movepkg`]). The passphrase is neither
+    /// stored nor returned.
+    MoveExport {
+        instance: InstanceRef,
+        target_dir: String,
+        passphrase: String,
+        kind: crate::movepkg::PackageKind,
+        /// The manager's project folder of the installation, if any.
+        #[serde(default)]
+        project: String,
+        /// The stored target, copied into the package.
+        #[serde(default)]
+        profile: Option<Box<ncm_api::Profile>>,
+    },
+    /// The clear manifest of a move package and whether its parts are there.
+    MovePackageInfo {
+        dir: String,
+    },
+    /// Remove a move package the manager wrote: its known files and the
+    /// folder, nothing else.
+    MovePackageDelete {
+        dir: String,
+    },
 }
 
 /// The helper's answer.
@@ -480,6 +505,30 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
                 Ok(())
             } else {
                 Err(Refused::Name(name.clone()))
+            }
+        }
+        Request::MoveExport { instance, target_dir, passphrase, kind, project, .. } => {
+            check_instance(instance)?;
+            if !crate::validate::valid_managed_path(target_dir) || target_dir.split('/').count() < 3 {
+                return Err(Refused::Path(target_dir.clone()));
+            }
+            if is_inside(target_dir, &instance.path) || (!project.is_empty() && !valid_project(project)) {
+                return Err(Refused::Path(target_dir.clone()));
+            }
+            if !crate::movepkg::valid_passphrase(passphrase) {
+                return Err(Refused::Content("passphrase".into()));
+            }
+            // The final state (maintenance mode, cron off) comes with the switch.
+            if *kind != crate::movepkg::PackageKind::Trial {
+                return Err(Refused::Command("move-final".into()));
+            }
+            Ok(())
+        }
+        Request::MovePackageInfo { dir } | Request::MovePackageDelete { dir } => {
+            if crate::movepkg::valid_package_dir(dir) {
+                Ok(())
+            } else {
+                Err(Refused::Path(dir.clone()))
             }
         }
         Request::ReadBlock { .. }
@@ -716,6 +765,37 @@ mod tests {
 
     fn native() -> InstanceRef {
         InstanceRef { kind: InstanceKind::Native, path: "/volume1/web/nextcloud".into(), container: String::new(), php: "8.4".into() }
+    }
+
+    #[test]
+    fn move_requests_are_checked() {
+        use crate::movepkg::PackageKind;
+        let export = |target: &str, pass: &str, kind: PackageKind, project: &str| Request::MoveExport {
+            instance: native(),
+            target_dir: target.into(),
+            passphrase: pass.into(),
+            kind,
+            project: project.into(),
+            profile: None,
+        };
+        let pass = "ABCDEF-GHJKMN-PQRSTV-WXYZ01";
+        assert!(precheck(&export("/volume1/backup", pass, PackageKind::Trial, "")).is_ok());
+        assert!(precheck(&export("/volume2/move", pass, PackageKind::Trial, "/volume1/docker/ncstack")).is_ok());
+        for (target, p, kind, project) in [
+            ("/volume1/backup", "short", PackageKind::Trial, ""),
+            ("/volume1/web/nextcloud", pass, PackageKind::Trial, ""),
+            ("/volume1/web/nextcloud/x", pass, PackageKind::Trial, ""),
+            ("/volume1/@appstore", pass, PackageKind::Trial, ""),
+            ("/volume1", pass, PackageKind::Trial, ""),
+            ("/etc", pass, PackageKind::Trial, ""),
+            ("/volume1/backup", pass, PackageKind::Final, ""),
+            ("/volume1/backup", pass, PackageKind::Trial, "/etc/x"),
+        ] {
+            assert!(precheck(&export(target, p, kind, project)).is_err(), "{target} {p} {kind:?} {project}");
+        }
+        assert!(precheck(&Request::MovePackageInfo { dir: "/volume1/backup/ncm-move-17".into() }).is_ok());
+        assert!(precheck(&Request::MovePackageDelete { dir: "/volume1/backup/other".into() }).is_err());
+        assert!(precheck(&Request::MovePackageDelete { dir: "/volume1/backup".into() }).is_err());
     }
 
     #[test]

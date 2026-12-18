@@ -4,6 +4,29 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.5.0
+
+- Neu: **Umzugspaket** für den Umzug auf ein neues NAS (Seite „Umzug auf ein
+  neues NAS“). Es enthält alles, was eine Installation in Web Station
+  braucht, um auf einem anderen Synology-NAS genau wie vorher zu laufen,
+  außer dem Datenordner: config.php mit allen Geheimnissen, das
+  gespeicherte Soll, Dienst, Portal und PHP-Profil von Web Station, so wie
+  Web Station sie hat, Container, Einstellungen und Aufgabe für
+  Hintergrundjobs des Managers, den Programmordner mit allen Apps, einen
+  konsistenten Datenbankabzug sowie Zählwerte und Prüfsummen des
+  Datenordners.
+- Jeder Teil mit Geheimnissen wird beim Schreiben mit age (scrypt)
+  verschlüsselt; der Abzug liegt nie unverschlüsselt auf einer Platte. Die
+  Passphrase erzeugt der Manager (240 Bit), oder der Nutzer wählt eine
+  eigene (mindestens 20 Zeichen); sie wird nirgends gespeichert. Die
+  Installation läuft weiter, an ihr ändert sich nichts.
+- Pakete werden mit Größe, Version und Vollständigkeit aufgelistet und
+  lassen sich löschen. Erstellen und Löschen brauchen die
+  Passwortbestätigung.
+- Das Einrichten aus dem Paket auf dem neuen NAS folgt in den nächsten
+  Versionen; bis dahin ist ein Paket eine verschlüsselte Sicherung der
+  kompletten Konfiguration, und jeder Teil lässt sich mit `age -d` öffnen.
+
 ## 0.4.5
 
 - Behoben: Eine einzelne Verbesserung („Beheben“ bei einer Prüfung,

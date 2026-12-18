@@ -87,6 +87,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/instances/{id}/update", get(update_info).post(update))
         .route("/api/v1/instances/{id}/backups", get(backups))
         .route("/api/v1/instances/{id}/restore", post(restore))
+        .route("/api/v1/instances/{id}/move-packages", get(move_packages).post(move_export))
+        .route("/api/v1/instances/{id}/move-packages/{name}", axum::routing::delete(move_package_delete))
+        .route("/api/v1/move/passphrase", post(move_passphrase))
         .route("/api/v1/install", post(install))
         .route("/api/v1/jobs", get(job_list))
         .route("/api/v1/jobs/{id}", get(job))
@@ -603,6 +606,82 @@ async fn restore(
         return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
     }
     start(&app, &caller, Spec::Restore { instance: id.clone(), backup: req.backup.clone() }, "restore", &format!("{id} {}", req.backup))
+}
+
+// ----------------------------------------------------------------- move
+
+async fn move_packages(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<Vec<ncm_api::MovePackage>> {
+    known(&app, &id)?;
+    let list = tokio::task::spawn_blocking(move || crate::engine::move_packages(&app, &id))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    Ok(Json(list))
+}
+
+async fn move_export(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(req): Json<ncm_api::MoveExportRequest>,
+) -> R<ncm_api::Job> {
+    let r = known(&app, &id)?;
+    if r.kind != ncm_api::InstanceKind::Native {
+        return Err(fail(StatusCode::BAD_REQUEST, "move-native-only"));
+    }
+    require_step_up(&app, &caller)?;
+    let target = req.target_dir.trim_end_matches('/').to_string();
+    if !ncm_core::validate::valid_managed_path(&target) || target.split('/').count() < 3 || ncm_core::validate::is_inside(&target, &r.path)
+    {
+        return Err(fail(StatusCode::BAD_REQUEST, "move-target-invalid"));
+    }
+    if !ncm_core::movepkg::valid_passphrase(&req.passphrase) {
+        return Err(fail(StatusCode::BAD_REQUEST, "move-passphrase-invalid"));
+    }
+    start(
+        &app,
+        &caller,
+        Spec::MoveExport { instance: id.clone(), target_dir: target.clone(), passphrase: req.passphrase },
+        "move-export",
+        &format!("{id} {target}"),
+    )
+}
+
+async fn move_package_delete(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path((id, name)): Path<(String, String)>,
+) -> R<Value> {
+    known(&app, &id)?;
+    require_step_up(&app, &caller)?;
+    let stored = app
+        .store
+        .read(|s| s.move_packages.iter().find(|p| p.instance == id && p.name == name).cloned())
+        .ok_or_else(|| fail(StatusCode::NOT_FOUND, "not-found"))?;
+    let app2 = Arc::clone(&app);
+    let dir = stored.dir.clone();
+    let answer = tokio::task::spawn_blocking(move || app2.ask(&ncm_core::protocol::Request::MovePackageDelete { dir }))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    // A package removed by hand leaves the list too.
+    match answer {
+        Err(e) if e.code() != "move-package-missing" => {
+            record(&app, &caller, "move-delete", &stored.dir, "failed");
+            Err(Failure::from(crate::engine::helper_error(&e)))
+        }
+        _ => {
+            app.store.write(|s| s.move_packages.retain(|p| !(p.instance == id && p.name == name)));
+            record(&app, &caller, "move-delete", &stored.dir, "ok");
+            Ok(Json(json!({ "removed": true })))
+        }
+    }
+}
+
+/// A random passphrase for a move package: shown once, never stored.
+async fn move_passphrase() -> R<ncm_api::MovePassphrase> {
+    use rand_core::RngCore;
+    let mut bytes = [0u8; 30];
+    rand_core::OsRng.fill_bytes(&mut bytes);
+    Ok(Json(ncm_api::MovePassphrase { passphrase: ncm_core::movepkg::passphrase_from(&bytes) }))
 }
 
 async fn install(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Json(req): Json<InstallRequest>) -> R<ncm_api::Job> {

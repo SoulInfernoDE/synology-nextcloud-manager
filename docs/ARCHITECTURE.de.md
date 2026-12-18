@@ -203,6 +203,23 @@ Passwörter für Datenbank, Redis und SMTP liegen in
 enthalten Platzhalter `@@NCM_SECRET:<name>@@`; der Helfer setzt die Werte
 beim Schreiben ein und macht sie beim Lesen unkenntlich.
 
+## Umzugspakete
+
+Ein Umzugspaket (`ncm_core::movepkg`) schreibt allein der Helfer
+(`MoveExport`): Er liest `config.php` und die gespeicherten Geheimnisse, geht
+Webroot und Datenordner über Verzeichnis-Handles durch, ohne Links zu
+folgen, und leitet den Datenbankabzug direkt in die Verschlüsselung, sodass
+kein Teil unverschlüsselt auf einer Platte liegt. Die age-Bibliothek
+verschlüsselt jeden Teil mit der Passphrase (scrypt, Arbeitsfaktor 2^18,
+etwa 256 MiB Speicher zum Öffnen; die eigene Wahl von age richtet sich nach
+der Geschwindigkeit des schreibenden NAS und könnte mehr verlangen, als ein
+kleines Ziel-NAS hat). Der Paketordner entsteht mit 0700 und wird erst,
+wenn er vollständig ist, `root:administrators` 0750 (Dateien 0640); bei
+einem Fehler wird er entfernt. Der Agent merkt sich die Ordner, die er
+bekommen hat (`state.json`, `move_packages`), und fragt den Helfer nach
+jedem Manifest (`MovePackageInfo`); `MovePackageDelete` entfernt nur die
+bekannten Dateien eines Ordners mit Manifest.
+
 ## Daten auf dem NAS
 
 | Pfad | Inhalt |
@@ -212,3 +229,4 @@ beim Schreiben ein und macht sie beim Lesen unkenntlich.
 | `/var/packages/NCManager/var/audit.jsonl` | Prüfprotokoll (geht auch an syslog) |
 | `/usr/local/etc/ncmanager/` | Geheimnisse, Sicherungen (nur root) |
 | `/run/ncm-helper/` | Programmdatei und Socket des Helfers |
+| `<gewählter Ordner>/ncm-move-<Zeit>/` | Umzugspakete (root:administrators, verschlüsselte Teile) |

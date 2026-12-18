@@ -17,6 +17,7 @@ export type Page =
   | 'install'
   | 'update'
   | 'backups'
+  | 'move'
   | 'diagnostics'
   | 'devices'
   | 'activity'

@@ -14,6 +14,7 @@ pub mod facts;
 pub mod fcgi;
 pub mod feeds;
 pub mod files;
+pub mod movepkg;
 pub mod observe;
 pub mod ops;
 pub mod perms;
@@ -339,6 +340,18 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         }
         Request::PackageRestart { .. } => result(redis::restart_package()),
         Request::CronDisable { name } => result(tasks::disable_cron(&name).map(|()| json!({}))),
+        Request::MoveExport { instance, target_dir, passphrase, kind, project, profile } => {
+            result(movepkg::export(&movepkg::ExportRequest {
+                instance: &instance,
+                target_dir: &target_dir,
+                passphrase: &passphrase,
+                kind,
+                project: &project,
+                profile: profile.map(|p| *p),
+            }))
+        }
+        Request::MovePackageInfo { dir } => result(movepkg::info(&dir)),
+        Request::MovePackageDelete { dir } => result(movepkg::delete(&dir)),
     }
 }
 

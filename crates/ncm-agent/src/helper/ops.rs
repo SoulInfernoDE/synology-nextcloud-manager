@@ -187,6 +187,26 @@ pub fn dump_database(i: &InstanceRef, target_dir: &str) -> Result<Value, String>
     // Hold the folder open: the dump is created in it without following links.
     let dir_fd = safe_fs::open_dir_nofollow(&dir).map_err(|e| e.to_string())?;
     rustix::fs::fchmod(&dir_fd, rustix::fs::Mode::from_raw_mode(0o700)).map_err(|e| e.to_string())?;
+    let (mut cmd, name) = dump_command(i)?;
+    let file_name = format!("{name}-{}.sql", ncm_core::now());
+    let file = dir.join(&file_name);
+    let output = safe_fs::create_new_at(dir_fd.as_fd(), OsStr::new(&file_name), 0o600).map_err(|e| e.to_string())?;
+    safe_fs::set_owner_mode(output.as_fd(), None, 0o600).map_err(|e| e.to_string())?;
+    let dump = output.try_clone().map_err(|e| e.to_string())?;
+    cmd.stdout(output).stderr(Stdio::piped());
+    let result = cmd.output().map_err(|e| e.to_string())?;
+    if !result.status.success() {
+        let _ = rustix::fs::unlinkat(&dir_fd, file_name.as_str(), rustix::fs::AtFlags::empty());
+        return Err(format!("dump-failed: {}", ncm_core::secrets::mask_and_shorten(&String::from_utf8_lossy(&result.stderr), 500)));
+    }
+    let size = dump.metadata().map(|m| m.len()).unwrap_or(0);
+    Ok(json!({ "file": file.to_string_lossy(), "size": size }))
+}
+
+/// The dump program for an installation's database and the database's
+/// name. The connection is read inside PHP and the password goes into the
+/// environment; standard output and error are left to the caller.
+pub fn dump_command(i: &InstanceRef) -> Result<(Command, String), String> {
     // Read the connection inside PHP; the password stays in this process.
     let code = "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode(['t'=>$CONFIG['dbtype']??'','h'=>$CONFIG['dbhost']??'','n'=>$CONFIG['dbname']??'','u'=>$CONFIG['dbuser']??'','p'=>$CONFIG['dbpassword']??'']);";
     let out = observe::php_code(i, code, 30);
@@ -196,11 +216,6 @@ pub fn dump_database(i: &InstanceRef, target_dir: &str) -> Result<Value, String>
     if !name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') || name.is_empty() {
         return Err("db-name".into());
     }
-    let file_name = format!("{name}-{}.sql", ncm_core::now());
-    let file = dir.join(&file_name);
-    let output = safe_fs::create_new_at(dir_fd.as_fd(), OsStr::new(&file_name), 0o600).map_err(|e| e.to_string())?;
-    safe_fs::set_owner_mode(output.as_fd(), None, 0o600).map_err(|e| e.to_string())?;
-    let dump = output.try_clone().map_err(|e| e.to_string())?;
     let mut cmd = match kind.as_str() {
         "mysql" if i.kind == InstanceKind::Native => {
             let (socket, tcp) =
@@ -253,14 +268,8 @@ pub fn dump_database(i: &InstanceRef, target_dir: &str) -> Result<Value, String>
         }
         _ => return Err("db-kind".into()),
     };
-    cmd.env("MYSQL_PWD", &password).stdin(Stdio::null()).stdout(output).stderr(Stdio::piped());
-    let result = cmd.output().map_err(|e| e.to_string())?;
-    if !result.status.success() {
-        let _ = rustix::fs::unlinkat(&dir_fd, file_name.as_str(), rustix::fs::AtFlags::empty());
-        return Err(format!("dump-failed: {}", ncm_core::secrets::mask_and_shorten(&String::from_utf8_lossy(&result.stderr), 500)));
-    }
-    let size = dump.metadata().map(|m| m.len()).unwrap_or(0);
-    Ok(json!({ "file": file.to_string_lossy(), "size": size }))
+    cmd.env("MYSQL_PWD", &password).stdin(Stdio::null());
+    Ok((cmd, name))
 }
 
 /// The container that mounts the folder of a socket at `/run/mysqld`.

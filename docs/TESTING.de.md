@@ -21,6 +21,7 @@ node tools/check-i18n.mjs       # catalogs complete and every key used exists
 | Property-Tests | `crates/ncm-core/tests/fuzz.rs` | Parser stürzen nie ab (kein Panic); das Unkenntlichmachen verbirgt Mailadressen, Adressen und Hostnamen auch nach dem Kürzen; verwaltete Blöcke sind idempotent; der Helfer lehnt Pfade außerhalb der Volumes ab, ebenso occ-Befehle außerhalb der Liste und Cron-Aufgaben, die etwas anderes als `cron.php` starten; erzeugte nginx-Regeln behalten die Sperrregeln |
 | Agent | `crates/ncm-agent/src/**` | Authentifizierung, Signaturen, Zwischenspeicher gegen Wiederholungen, Ratenbegrenzung, Passwortbestätigung, Aufträge, Zustandsdateien, aktuelles OpenAPI-Dokument |
 | Diagnosebericht | `crates/ncm-agent/src/helper/ops.rs` | Der Anonymisierer des Berichtsskripts auf DSM-ähnlichen Dateien: verkürzte Namen und Domains ohne Endung in Beschreibungen werden ersetzt, die Prüfung bleibt sauber |
+| Umzugspaket | `crates/ncm-core/src/movepkg.rs`, `crates/ncm-agent/src/helper/movepkg.rs` | Teile öffnen sich nur mit der Passphrase und werden nie überschrieben; das Programm-Archiv lässt `config.php`, den Datenordner, `@eaDir` und Links, die den Ordner verlassen, weg und behält die relativen Links von Nextcloud; der Bestand zählt je Ordner oben, findet `.ncdata` oder `.ocdata` und nimmt Prüfsummen von Stichproben; der Helfer lehnt Ziele in der Installation, kurze Passphrasen und den Endstand ab |
 | API-Vertrag | `crates/ncm-mockdsm/tests/contract.rs` | Der echte Agent gegen ein nachgebildetes NAS (Helfer und DSM-Passwortprüfung simuliert); jede Antwort wird gegen `docs/openapi.json` geprüft |
 | API-Fuzzing | `contract.rs::api_fuzzing` | 600 zufällige Anfragen (Methoden, Pfade, Inhalte, Header) gegen das Gateway; kein 5xx, jeder Fehler ist ein `ApiError` |
 
@@ -151,5 +152,20 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     zeigt die beiden als nicht angewendet, und „Soll auf den aktuellen Stand
     setzen“ gleicht sie an. Eine Zeitzone, die das Profil nicht setzt, kommt
     nicht hinzu.
+
+20. **Umzugspaket:** Für eine vom Manager eingerichtete Installation in Web
+    Station (Dienst, Portal, eigenes PHP-Profil, Projekt mit MariaDB und
+    Redis) entsteht ein Paket in etwa 20 Sekunden bei 800 MB
+    Programmdateien; Ordner und Teile gehören `root:administrators`
+    (0750/0640). Ein unabhängiges Programm mit der age-Bibliothek prüft jede
+    Prüfsumme, weist eine falsche Passphrase ab und findet `config.php` mit
+    `instanceid`, `passwordsalt`, `secret` und Datenbankpasswort, Dienst,
+    Portal und Profil von Web Station, die Projektdateien, die Blöcke, die
+    Aufgabe für Hintergrundjobs, 51 Apps, das Programm mit seinen 121
+    relativen Links und ohne `config.php`, einen konsistenten Abzug und den
+    Bestand. Nextcloud ist danach nicht im Wartungsmodus, kein Abzug liegt
+    unverschlüsselt auf einer Platte, und die Passphrase steht in keiner
+    Datei des Managers. Das Entfernen eines Pakets mit einer fremden Datei
+    im Ordner lässt diese Datei und den Ordner stehen.
 
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

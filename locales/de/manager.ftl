@@ -21,6 +21,7 @@ nav-expert = Experte
 nav-install = Neue Installation
 nav-update = { -nc } aktualisieren
 nav-backups = Änderungen und Rückgängig
+nav-move = Umzug auf ein neues NAS
 nav-diagnostics = Diagnosebericht
 nav-devices = Geräte und Fernzugriff
 nav-activity = Aktivität
@@ -109,6 +110,7 @@ review-why-optional = Geschmacks- oder Komfortsache. Behalten Sie es, wenn es zu
 review-higher = Ihr Wert ist größer als die Empfehlung: Kein Handlungsbedarf, solange das NAS den Speicher hat.
 review-keep = So lassen
 action-download = Herunterladen
+action-delete = Löschen
 action-revoke = Widerrufen
 action-copy = Kopieren
 action-confirm = Bestätigen
@@ -242,6 +244,7 @@ job-title-discover = { -nc } wird gesucht
 job-title-check = Prüfung
 job-title-apply = Änderungen werden ausgeführt
 job-title-restore = Wiederherstellung
+job-title-move-export = Umzugspaket wird erstellt
 job-title-update = { -nc } wird aktualisiert
 job-title-install = { -nc } wird eingerichtet
 job-title-diagnostics = Diagnosebericht wird erstellt
@@ -323,6 +326,42 @@ backups-items = { $count ->
 }
 backups-restore-confirm = Zum Stand vor dieser Änderung zurückkehren? Spätere Änderungen an denselben Dateien gehen verloren.
 
+## Umzug
+
+move-title = Umzug auf ein neues NAS
+move-text = Ein Umzugspaket enthält alles, was diese { -nc } braucht, um auf einem anderen Synology-NAS genau wie vorher zu laufen, außer dem Datenordner. Die Installation läuft weiter, während das Paket entsteht; an ihr ändert sich nichts. Das Einrichten aus dem Paket auf dem neuen NAS kommt mit einer späteren Version; bis dahin ist das Paket auch eine verschlüsselte Sicherung der kompletten Konfiguration.
+move-contains-title = Was im Paket ist
+move-contains-config = config.php mit allen Geheimnissen (Instanz-ID, Passwort-Salt, Secret, Datenbank- und Redis-Passwörter), das Soll des Managers und seine gespeicherten Passwörter
+move-contains-web = Dienst, Portal und PHP-Profil von Web Station, so wie Web Station sie hat, die PHP-, Webserver- und Kernel-Einstellungen des Managers, seine Datenbank- und Redis-Container und die Aufgabe für Hintergrundjobs
+move-contains-program = Der Programmordner mit allen Apps und Themes, damit das neue NAS genau dieselben Versionen bekommt
+move-contains-database = Ein konsistenter Abzug der Datenbank
+move-contains-inventory = Zählwerte und Prüfsummen des Datenordners, um ihn auf dem neuen NAS zu prüfen
+move-not-data = Der Datenordner ist nicht im Paket: Ziehen Sie ihn mit Snapshot Replication, rsync oder Hyper Backup um. Auch der Cache von Redis und die Browser-Sitzungen ziehen nicht mit.
+move-native-only = Umzugspakete gibt es vorerst für Installationen in Web Station; Container-Installationen folgen.
+move-create-title = Umzugspaket erstellen
+move-target = Ordner für das Paket
+move-target-hint = Ein freigegebener Ordner auf einem Volume, außerhalb von Programm- und Datenordner. Das Paket bekommt darin einen eigenen Ordner, lesbar für Administratoren.
+move-own-passphrase = Eigene Passphrase verwenden
+move-passphrase = Passphrase
+move-passphrase-repeat = Passphrase wiederholen
+move-passphrase-rule = Mindestens { $min } Zeichen, keine Leerzeichen am Anfang oder Ende, beide Eingaben gleich.
+move-passphrase-make = Passphrase erzeugen
+move-passphrase-copy = Kopieren
+move-passphrase-copied = Kopiert
+move-passphrase-warning = Alle Teile des Pakets mit Geheimnissen werden mit dieser Passphrase verschlüsselt. Der Manager speichert sie nicht: Ohne sie lässt sich das Paket nicht öffnen. Bewahren Sie sie getrennt vom Paket auf, zum Beispiel in einem Passwort-Manager.
+move-passphrase-noted = Ich habe die Passphrase aufbewahrt
+move-create = Paket erstellen
+move-list-title = Umzugspakete
+move-empty = Noch keine Umzugspakete.
+move-nextcloud = { -nc } { $version }
+move-kind-trial = Probe (Installation lief weiter)
+move-kind-final = Endstand
+move-complete = vollständig
+move-incomplete = unvollständig
+move-missing = nicht gefunden
+move-delete-confirm = Dieses Umzugspaket löschen? Es lässt sich nicht wiederherstellen.
+move-delete-hint = Ein Paket enthält alle Passwörter der Installation und ihre ganze Datenbank. Löschen Sie es, wenn der Umzug erledigt ist.
+
 ## Diagnose
 
 diag-title = Anonymisierter Diagnosebericht
@@ -376,6 +415,8 @@ audit-helper-restart = Helfer-Neustart angefordert
 audit-diagnostics = Diagnosebericht erstellt
 audit-download-report = Diagnosebericht heruntergeladen
 audit-drift = Abweichungsprüfung gestartet
+audit-move-export = Umzugspaket gestartet
+audit-move-delete = Umzugspaket gelöscht
 
 ## Einstellungen
 
@@ -461,6 +502,10 @@ error-step-up-wrong = Das Passwort war falsch.
 error-job-missing = Der Auftrag ist nicht mehr vorhanden.
 error-internal = Interner Fehler.
 error-helper = Der Helfer konnte das nicht ausführen.
+error-move-native-only = Umzugspakete gibt es vorerst für Installationen in Web Station.
+error-move-target-invalid = Der Ordner für das Paket muss auf einem Volume und außerhalb des Programmordners liegen, zum Beispiel /volume1/backup.
+error-move-passphrase-invalid = Die Passphrase ist zu kurz oder beginnt oder endet mit einem Leerzeichen.
+error-move-passphrase-missing = Die Passphrase wird nicht gespeichert, deshalb lässt sich dieses Paket nicht fortsetzen. Bitte erstellen Sie ein neues.
 error-helper-unreachable = Der Helfer antwortet nicht. Ist er eingerichtet?
 error-job-interrupted = Der Auftrag wurde unterbrochen.
 error-job-cancelled = Der Auftrag wurde abgebrochen.
@@ -567,6 +612,7 @@ step-check-deep = Gründlich prüfen
 step-facts = NAS auslesen
 step-discover = Installationen suchen
 step-restore = Sicherung wiederherstellen
+step-move-package = Verschlüsseltes Paket schreiben
 step-diagnostics = Sammeln, anonymisieren und prüfen
 step-maintenance-on = Wartungsmodus an
 step-maintenance-off = Wartungsmodus aus

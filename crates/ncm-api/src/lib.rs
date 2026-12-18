@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 /// Major version of the API; part of every path (`/api/v1/...`).
 pub const API_VERSION: u32 = 1;
 /// Minor version: grows when fields or endpoints are added.
-pub const API_MINOR: u32 = 1;
+pub const API_MINOR: u32 = 2;
 
 macro_rules! schema {
     ($($item:item)*) => {
@@ -752,6 +752,42 @@ pub struct RedisSources {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RedisPassword {
     pub password: String,
+}
+
+/// A move package of an installation: everything but the data folder,
+/// encrypted with a passphrase (`GET /api/v1/instances/{id}/move-packages`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MovePackage {
+    /// Name of the package folder, e.g. `ncm-move-1766000000`.
+    pub name: String,
+    /// Path of the package folder.
+    pub dir: String,
+    pub created_at: u64,
+    /// `trial` (the installation kept running) or `final`.
+    pub kind: String,
+    /// Size of all parts in bytes.
+    pub size: u64,
+    pub nextcloud_version: String,
+    /// The folder is there.
+    pub exists: bool,
+    /// Every part is there with its size.
+    pub complete: bool,
+}
+
+/// Make a move package (`POST /api/v1/instances/{id}/move-packages`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveExportRequest {
+    /// Folder on a volume below which the package gets its own folder.
+    pub target_dir: String,
+    /// Passphrase for the encrypted parts; neither stored nor logged.
+    pub passphrase: String,
+}
+
+/// A generated passphrase (`POST /api/v1/move/passphrase`); shown once,
+/// never stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MovePassphrase {
+    pub passphrase: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

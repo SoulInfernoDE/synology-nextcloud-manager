@@ -14,6 +14,7 @@
     install: 'M12 4v11m-5-5 5 5 5-5M5 20h14',
     update: 'M12 20V9m-5 5 5-5 5 5M5 4h14',
     backups: 'M4 12a8 8 0 1 0 3-6.2M4 4v5h5 M12 8v5l3 2',
+    move: 'M3 7h11v10H3z M14 10h4l3 3v4h-7 M7 20a1.5 1.5 0 1 0 0-.1 M17 20a1.5 1.5 0 1 0 0-.1',
     diagnostics: 'M4 12h4l2-6 4 12 2-6h4',
     devices: 'M7 3h10v18H7z M11 18h2',
     activity: 'M5 6h14 M5 12h14 M5 18h9',

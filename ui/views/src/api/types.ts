@@ -285,6 +285,17 @@ export interface Backup {
   restorable: boolean;
 }
 
+export interface MovePackage {
+  name: string;
+  dir: string;
+  created_at: number;
+  kind: 'trial' | 'final';
+  size: number;
+  nextcloud_version: string;
+  exists: boolean;
+  complete: boolean;
+}
+
 export interface UpdateInfo {
   current: string | null;
   next_major: number | null;

@@ -109,6 +109,27 @@ angeboten; der Helfer lehnt ihre Sockets in jeder Anfrage ab.
 Die Beobachtung enthält jetzt das gespeicherte Profil für Pläne, mit
 maskiertem Sitzungspasswort und maskierten Namen in der Beschreibung.
 
+## Änderungen in 0.5.0
+
+Ein Umzugspaket enthält jedes Geheimnis einer Installation und ihre ganze
+Datenbank. Was es schützt:
+
+| Helfer-Anfrage | Was sie tut | Was weiter abgelehnt wird |
+|---|---|---|
+| `MoveExport` | schreibt ein Paket in einen neuen Ordner unter einem Ordner auf einem Volume: das Manifest im Klartext und vier Teile, die beim Schreiben mit age (scrypt) verschlüsselt werden; liest nur unterhalb von Webroot und Datenordner der Installation, ohne Links zu folgen; die Passphrase wird benutzt und vergessen | ein Ziel im Webroot oder im Datenordner, `@`- und `#`-Ordner, ein vorhandener Paketordner, Passphrasen unter 20 Zeichen oder mit Zeilenumbrüchen, der Endstand (Wartungsmodus), solange der Umstieg nicht gebaut ist |
+| `MovePackageInfo` | liest das Manifest eines Paketordners und vergleicht die Größen seiner Teile | Ordner, deren Name nicht `ncm-move-<Ziffern>` ist |
+| `MovePackageDelete` | entfernt die bekannten Dateien eines Ordners mit gültigem Manifest, danach den Ordner, wenn er leer ist | alles andere im Ordner, Ordner ohne Manifest |
+
+- Die Passphrase wird nicht gespeichert: nicht im Auftrag, nicht im
+  Prüfprotokoll, nicht im Zustand. Ein angehaltener Auftrag wird nicht
+  fortgesetzt. Der Manager kann eine erzeugen (240 Bit) oder eine eigene
+  des Nutzers nehmen.
+- Der Agent sieht nur das Manifest und Zählwerte; Datei- und Benutzernamen
+  des Datenordners bleiben im verschlüsselten Bestand.
+- Das Paket ist für DSM-Administratoren lesbar, damit sie es kopieren
+  können; so viel kann ein DSM-Administrator ohnehin. Erstellen und Löschen
+  eines Pakets brauchen die Passwortbestätigung und stehen im Prüfprotokoll.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

@@ -56,6 +56,14 @@ preview of every change, a backup before it and an undo button after it.
   upgrade is not cut off: 24 hours count only as a safety net.
 - **Drift check:** after a DSM or PHP package update it notices settings that
   were reset and offers to put them back.
+- **Move package** for a move to a new NAS: everything a Web Station
+  installation needs to run there exactly as before (config.php with its
+  secrets, Web Station service, portal and PHP profile, the manager's
+  containers and settings, the program folder with every app, a database
+  dump and checksums of the data folder), encrypted with a passphrase that
+  is never stored. The installation keeps running meanwhile. The data
+  folder itself moves with Snapshot Replication, rsync or Hyper Backup;
+  setting the package up on the new NAS follows in a later version.
 - **Diagnostic report** with masked names, addresses and secrets, ready to
   attach to a forum post.
 - **Desktop and Android apps** (Linux, Windows, macOS, Android) that pair with

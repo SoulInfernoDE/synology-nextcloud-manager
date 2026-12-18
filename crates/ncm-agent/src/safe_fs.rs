@@ -367,6 +367,135 @@ pub fn walk<C>(
     Ok(changed)
 }
 
+/// One entry of a read-only walk; paths are relative to the root.
+pub enum Seen<'a> {
+    Dir {
+        rel: &'a str,
+        stat: &'a Stat,
+    },
+    /// A regular file, opened without following links.
+    File {
+        rel: &'a str,
+        stat: &'a Stat,
+        file: std::fs::File,
+    },
+    /// A symbolic link and its target (not followed).
+    Link {
+        rel: &'a str,
+        stat: &'a Stat,
+        target: &'a str,
+    },
+    /// A special file or a name that is not UTF-8; never opened.
+    Other,
+}
+
+/// Walks the tree below the open folder `root` without following links
+/// and without changing anything. `visit` answers for a folder whether to
+/// enter it; regular files come opened (`O_NOFOLLOW`, still regular after
+/// opening). A folder is seen before its content.
+pub fn read_walk(root: BorrowedFd<'_>, visit: &mut dyn FnMut(Seen<'_>) -> Result<bool, String>) -> Result<(), String> {
+    let dir = Dir::read_from(root).map_err(|e| e.to_string())?;
+    let mut stack: Vec<(Dir, String, usize)> = vec![(dir, String::new(), 0)];
+    while let Some((top, prefix, depth)) = stack.last_mut() {
+        let entry = match top.read() {
+            Some(entry) => entry.map_err(|e| format!("{prefix}: {e}"))?,
+            None => {
+                stack.pop();
+                continue;
+            }
+        };
+        let Some(name_c) = entry_name(&entry) else { continue };
+        let Ok(name) = std::str::from_utf8(name_c.to_bytes()) else {
+            visit(Seen::Other)?;
+            continue;
+        };
+        let rel = if prefix.is_empty() { name.to_string() } else { format!("{prefix}/{name}") };
+        let parent = top.fd().map_err(|e| e.to_string())?;
+        let st = match rustix::fs::statat(parent, name_c, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(st) => st,
+            Err(Errno::NOENT) => continue,
+            Err(e) => return Err(format!("stat {rel}: {e}")),
+        };
+        let depth = *depth + 1;
+        match FileType::from_raw_mode(st.st_mode) {
+            FileType::Directory => {
+                if !visit(Seen::Dir { rel: &rel, stat: &st })? {
+                    continue;
+                }
+                if depth > MAX_DEPTH {
+                    return Err(format!("too-deep: {rel}"));
+                }
+                let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+                let fd = match rustix::fs::openat(parent, name_c, flags, Mode::empty()) {
+                    Ok(fd) => fd,
+                    Err(Errno::NOENT | Errno::LOOP | Errno::NOTDIR) => continue,
+                    Err(e) => return Err(format!("open {rel}: {e}")),
+                };
+                let dir = Dir::new(fd).map_err(|e| e.to_string())?;
+                stack.push((dir, rel, depth));
+            }
+            FileType::RegularFile => {
+                let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
+                let fd = match rustix::fs::openat(parent, name_c, flags, Mode::empty()) {
+                    Ok(fd) => fd,
+                    Err(Errno::NOENT | Errno::LOOP | Errno::NXIO) => continue,
+                    Err(e) => return Err(format!("open {rel}: {e}")),
+                };
+                let st = rustix::fs::fstat(&fd).map_err(|e| e.to_string())?;
+                if FileType::from_raw_mode(st.st_mode) != FileType::RegularFile {
+                    visit(Seen::Other)?;
+                    continue;
+                }
+                visit(Seen::File { rel: &rel, stat: &st, file: std::fs::File::from(fd) })?;
+            }
+            FileType::Symlink => match rustix::fs::readlinkat(parent, name_c, Vec::new()) {
+                Ok(target) => match target.to_str() {
+                    Ok(target) => {
+                        visit(Seen::Link { rel: &rel, stat: &st, target })?;
+                    }
+                    Err(_) => {
+                        visit(Seen::Other)?;
+                    }
+                },
+                Err(Errno::NOENT) => {}
+                Err(e) => return Err(format!("readlink {rel}: {e}")),
+            },
+            _ => {
+                visit(Seen::Other)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Opens the regular file `rel` below the open folder `root`, every part
+/// looked up without following links.
+pub fn open_beneath(root: BorrowedFd<'_>, rel: &str) -> io::Result<std::fs::File> {
+    let parts: Vec<&str> = rel.split('/').collect();
+    if parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") || parts.len() > MAX_DEPTH {
+        return Err(refused("path"));
+    }
+    let (last, dirs) = parts.split_last().ok_or_else(|| refused("path"))?;
+    let mut current: Option<OwnedFd> = None;
+    for d in dirs {
+        let at = current.as_ref().map_or(root, AsFd::as_fd);
+        let fd = rustix::fs::openat(at, *d, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())?;
+        current = Some(fd);
+    }
+    let at = current.as_ref().map_or(root, AsFd::as_fd);
+    let fd = rustix::fs::openat(
+        at,
+        *last,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let st = rustix::fs::fstat(&fd)?;
+    if FileType::from_raw_mode(st.st_mode) != FileType::RegularFile {
+        return Err(refused("not a file"));
+    }
+    Ok(std::fs::File::from(fd))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,5 +624,58 @@ mod tests {
         assert!(!owned.contains(&(secret.dev(), secret.ino())));
         assert!(!owned.contains(&(outside_meta.dev(), outside_meta.ino())));
         assert_eq!(owned.len(), 4);
+    }
+
+    #[test]
+    fn read_walk_sees_folders_first_and_skips_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
+        std::fs::create_dir_all(root.join("skip")).unwrap();
+        std::fs::write(root.join("a/b/f.txt"), "hello").unwrap();
+        std::fs::write(root.join("skip/x"), "x").unwrap();
+        std::fs::write(root.join("top"), "t").unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", root.join("a/link")).unwrap();
+        let fd = open_dir_nofollow(root).unwrap();
+        let mut seen = Vec::new();
+        let mut other = 0;
+        read_walk(fd.as_fd(), &mut |s| {
+            match s {
+                Seen::Dir { rel, .. } => {
+                    seen.push(format!("d:{rel}"));
+                    return Ok(rel != "skip");
+                }
+                Seen::File { rel, mut file, .. } => {
+                    let mut text = String::new();
+                    std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+                    seen.push(format!("f:{rel}={text}"));
+                }
+                Seen::Link { rel, target, .. } => seen.push(format!("l:{rel}->{target}")),
+                Seen::Other => other += 1,
+            }
+            Ok(true)
+        })
+        .unwrap();
+        seen.sort();
+        assert_eq!(seen, ["d:a", "d:a/b", "d:skip", "f:a/b/f.txt=hello", "f:top=t", "l:a/link->/etc/passwd"]);
+        assert_eq!(other, 0);
+        let pos = |x: &str| seen.iter().position(|s| s == x).unwrap();
+        assert!(pos("d:a/b") < pos("f:a/b/f.txt=hello"));
+    }
+
+    #[test]
+    fn open_beneath_refuses_links_and_dots() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::write(root.join("a/f"), "ok").unwrap();
+        std::os::unix::fs::symlink(root.join("a"), root.join("l")).unwrap();
+        std::os::unix::fs::symlink(root.join("a/f"), root.join("a/lf")).unwrap();
+        let fd = open_dir_nofollow(root).unwrap();
+        assert!(open_beneath(fd.as_fd(), "a/f").is_ok());
+        assert!(open_beneath(fd.as_fd(), "l/f").is_err());
+        assert!(open_beneath(fd.as_fd(), "a/lf").is_err());
+        assert!(open_beneath(fd.as_fd(), "a/../a/f").is_err());
+        assert!(open_beneath(fd.as_fd(), "a").is_err());
     }
 }

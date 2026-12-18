@@ -1,0 +1,453 @@
+//! Move packages: everything an installation needs to run on another NAS,
+//! except its data folder.
+//!
+//! A package is a folder with a clear [`Manifest`] (versions, sizes and
+//! checksums, no names, paths or secrets) and parts encrypted with age
+//! (passphrase, scrypt). Only the root helper writes and reads the parts;
+//! the agent sees the manifest and counts.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// Version of the package format; a manager refuses newer ones.
+pub const FORMAT: u32 = 1;
+
+/// The clear manifest.
+pub const MANIFEST: &str = "manifest.json";
+/// Target, `config.php`, secrets, Web Station objects, the manager's files.
+pub const CONFIG: &str = "config.age";
+/// The program folder (webroot without `config.php` and data).
+pub const PROGRAM: &str = "program.tar.age";
+/// The database dump.
+pub const DATABASE: &str = "database.sql.age";
+/// Counts and sample checksums of the data folder.
+pub const INVENTORY: &str = "inventory.age";
+/// Encrypted parts in the order they are written.
+pub const PARTS: &[&str] = &[CONFIG, PROGRAM, DATABASE, INVENTORY];
+
+/// Prefix of a package folder's name.
+pub const DIR_PREFIX: &str = "ncm-move-";
+
+/// Shortest passphrase of the user's own.
+pub const MIN_PASSPHRASE: usize = 20;
+/// Longest passphrase.
+pub const MAX_PASSPHRASE: usize = 256;
+
+/// Files of the data folder whose checksum goes into the inventory.
+pub const SAMPLES: usize = 200;
+/// Largest file a sample may be (bigger files are only counted).
+pub const SAMPLE_MAX_BYTES: u64 = 64 << 20;
+
+/// Files that mark a Nextcloud data folder: `.ncdata` since Nextcloud 28,
+/// `.ocdata` before.
+pub const DATA_MARKERS: &[&str] = &[".ncdata", ".ocdata"];
+
+/// Trial package (the installation keeps running) or final state (taken in
+/// maintenance mode, for the switch).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PackageKind {
+    Trial,
+    Final,
+}
+
+/// One encrypted part as written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartFile {
+    pub name: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+/// What the target NAS checks before it asks for the passphrase.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Manifest {
+    pub format: u32,
+    /// Random id of this package.
+    pub id: String,
+    pub kind: PackageKind,
+    pub created_at: u64,
+    pub manager_version: String,
+    pub runtime: ncm_api::InstanceKind,
+    pub nextcloud_version: String,
+    pub php_version: String,
+    /// `mysql` or `pgsql`, as in `config.php`.
+    pub database: String,
+    /// Server version from the dump's header, e.g. `11.8.9-MariaDB`.
+    #[serde(default)]
+    pub database_version: String,
+    pub dsm_version: String,
+    /// `x86_64`, `aarch64`, `arm`.
+    pub architecture: String,
+    /// Empty in the copy inside [`CONFIG`] (it cannot hold its own checksum).
+    #[serde(default)]
+    pub files: Vec<PartFile>,
+}
+
+impl Manifest {
+    /// The manifest without its file list, as the encrypted copy holds it.
+    pub fn core(&self) -> Self {
+        Self { files: Vec::new(), ..self.clone() }
+    }
+
+    /// Size of all parts.
+    pub fn size(&self) -> u64 {
+        self.files.iter().map(|f| f.size).sum()
+    }
+}
+
+/// Web Station objects as Web Station has them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WebStationPart {
+    /// Service: root, backend, display name, timeouts.
+    #[serde(default)]
+    pub service: serde_json::Value,
+    /// Portal: host name, HTTPS, HSTS.
+    #[serde(default)]
+    pub portal: serde_json::Value,
+    /// The whole PHP profile, the user's own values included.
+    #[serde(default)]
+    pub php_profile: serde_json::Value,
+}
+
+/// Content of [`CONFIG`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Contents {
+    /// Copy of the manifest without the file list; must equal the clear one.
+    pub manifest: Manifest,
+    /// The stored target (with `kept`), if the installation is adopted.
+    #[serde(default)]
+    pub profile: Option<ncm_api::Profile>,
+    /// `config/*.config.php` and `config/config.php`, by file name.
+    pub config_files: BTreeMap<String, String>,
+    /// The manager's stored secrets, by name.
+    #[serde(default)]
+    pub secrets: BTreeMap<String, String>,
+    #[serde(default)]
+    pub web_station: WebStationPart,
+    /// The manager's project files (`compose.yaml`, `.env`, `conf/…`), by
+    /// path relative to the project folder.
+    #[serde(default)]
+    pub project_files: BTreeMap<String, String>,
+    /// PHP's command line settings of the manager.
+    #[serde(default)]
+    pub php_cli_ini: Option<String>,
+    /// The manager's blocks (`apache_user_conf`, `sysctl`, …), by file.
+    #[serde(default)]
+    pub blocks: BTreeMap<String, String>,
+    /// DSM tasks that run the installation's `cron.php`.
+    #[serde(default)]
+    pub cron_tasks: Vec<serde_json::Value>,
+    /// `occ app:list --output=json`.
+    #[serde(default)]
+    pub apps: serde_json::Value,
+}
+
+/// Counts of one folder at the top of the data folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderCount {
+    /// Name below the data folder; empty for files right in it.
+    pub name: String,
+    pub files: u64,
+    pub bytes: u64,
+    /// Newest modification time of a file in it.
+    pub newest: i64,
+}
+
+/// A file whose checksum is compared on the target.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sample {
+    /// Path below the data folder.
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+/// Content of [`INVENTORY`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Inventory {
+    pub folders: Vec<FolderCount>,
+    pub samples: Vec<Sample>,
+    /// Nextcloud's marker file (`.ncdata`, before Nextcloud 28 `.ocdata`)
+    /// is in the data folder.
+    pub marker: bool,
+    /// Links and special files, not counted.
+    pub skipped: u64,
+}
+
+impl Inventory {
+    /// Counts without names, for the agent.
+    pub fn summary(&self) -> InventorySummary {
+        InventorySummary {
+            folders: self.folders.len() as u64,
+            files: self.folders.iter().map(|f| f.files).sum(),
+            bytes: self.folders.iter().map(|f| f.bytes).sum(),
+            samples: self.samples.len() as u64,
+            marker: self.marker,
+        }
+    }
+}
+
+/// The inventory as the agent may see it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InventorySummary {
+    pub folders: u64,
+    pub files: u64,
+    pub bytes: u64,
+    pub samples: u64,
+    pub marker: bool,
+}
+
+/// Name of a new package folder.
+pub fn dir_name(now: u64) -> String {
+    format!("{DIR_PREFIX}{now}")
+}
+
+/// A package folder's name as [`dir_name`] makes it.
+pub fn valid_dir_name(name: &str) -> bool {
+    name.strip_prefix(DIR_PREFIX).is_some_and(|n| !n.is_empty() && n.len() <= 20 && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// A package folder: a volume path whose last part is a package name.
+pub fn valid_package_dir(path: &str) -> bool {
+    crate::validate::valid_managed_path(path) && path.rsplit('/').next().is_some_and(valid_dir_name)
+}
+
+/// A passphrase the helper accepts: long enough, printable, no line breaks.
+pub fn valid_passphrase(p: &str) -> bool {
+    let n = p.chars().count();
+    (MIN_PASSPHRASE..=MAX_PASSPHRASE).contains(&n) && !p.chars().any(char::is_control) && p.trim() == p
+}
+
+/// Crockford's base32 letters: no I, L, O, U, so nothing is misread.
+const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// A passphrase from random bytes: groups of five letters, 5 bits each
+/// (30 bytes give 48 letters, 240 bits).
+pub fn passphrase_from(random: &[u8]) -> String {
+    let mut letters = String::new();
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for b in random {
+        acc = (acc << 8) | u32::from(*b);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            letters.push(char::from(LETTERS[((acc >> bits) & 31) as usize]));
+        }
+        acc &= (1 << bits) - 1;
+    }
+    let chars: Vec<char> = letters.chars().collect();
+    chars.chunks(6).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-")
+}
+
+/// Whether a file of the program folder goes into the package. `rel` is
+/// relative to the webroot; data and the main `config.php` stay out (the
+/// latter travels encrypted in [`CONFIG`]), and so do DSM's index folders.
+pub fn program_entry(rel: &str, is_dir: bool) -> bool {
+    if rel.is_empty() || rel.starts_with('/') || rel.split('/').any(|p| p.is_empty() || p == ".." || p == ".") {
+        return false;
+    }
+    if rel.split('/').any(|p| p == "@eaDir" || p == "#recycle" || p == "#snapshot") {
+        return false;
+    }
+    if !is_dir && rel.starts_with("config/") && rel.ends_with(".php") && rel.matches('/').count() == 1 {
+        // config.php and *.config.php are in CONFIG.
+        return false;
+    }
+    true
+}
+
+/// A symbolic link of the program folder that goes into the package:
+/// relative, and its target stays inside the folder (Nextcloud ships such
+/// links, e.g. `*.js.map.license`, and its integrity check expects them).
+pub fn link_inside(rel: &str, target: &str) -> bool {
+    if target.is_empty() || target.len() > 1024 || target.starts_with('/') || target.contains('\0') {
+        return false;
+    }
+    let mut parts: Vec<&str> = rel.split('/').collect();
+    parts.pop();
+    for p in target.split('/') {
+        match p {
+            "" | "." => {}
+            ".." => {
+                if parts.pop().is_none() {
+                    return false;
+                }
+            }
+            p => parts.push(p),
+        }
+    }
+    !parts.is_empty()
+}
+
+/// A file in `config/` that Nextcloud reads as configuration.
+pub fn config_file_name(name: &str) -> bool {
+    !name.contains('/')
+        && (name == "config.php" || name.ends_with(".config.php"))
+        && name.len() <= 128
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+}
+
+/// The server version in the header of a MariaDB or PostgreSQL dump.
+pub fn dump_server_version(head: &str) -> String {
+    for line in head.lines().take(20) {
+        let rest = line
+            .strip_prefix("-- Server version")
+            .or_else(|| line.strip_prefix("-- Dumped from database version"))
+            .map(|r| r.trim_start_matches([':', ' ', '\t']).trim());
+        if let Some(v) = rest
+            && !v.is_empty()
+            && v.len() <= 64
+            && v.chars().all(|c| c.is_ascii_alphanumeric() || ".-_+ ".contains(c))
+        {
+            return v.to_string();
+        }
+    }
+    String::new()
+}
+
+/// Why a manifest cannot be used here.
+pub fn manifest_problem(m: &Manifest) -> Option<&'static str> {
+    if m.format > FORMAT {
+        return Some("move-format-newer");
+    }
+    if m.files.len() != PARTS.len() || PARTS.iter().zip(&m.files).any(|(p, f)| *p != f.name) {
+        return Some("move-parts");
+    }
+    if m.files.iter().any(|f| f.sha256.len() != 64 || !f.sha256.chars().all(|c| c.is_ascii_hexdigit())) {
+        return Some("move-parts");
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest() -> Manifest {
+        Manifest {
+            format: FORMAT,
+            id: "abc".into(),
+            kind: PackageKind::Trial,
+            created_at: 1,
+            manager_version: "0.5.0".into(),
+            runtime: ncm_api::InstanceKind::Native,
+            nextcloud_version: "35.0.3".into(),
+            php_version: "8.4".into(),
+            database: "mysql".into(),
+            database_version: "11.8.9-MariaDB".into(),
+            dsm_version: "7.3.1".into(),
+            architecture: "x86_64".into(),
+            files: PARTS.iter().map(|p| PartFile { name: (*p).into(), size: 10, sha256: "a".repeat(64) }).collect(),
+        }
+    }
+
+    #[test]
+    fn package_names() {
+        assert!(valid_dir_name(&dir_name(1_766_000_000)));
+        for bad in ["ncm-move-", "ncm-move-12a", "ncm-move-1/2", "other-1", "ncm-move-123456789012345678901"] {
+            assert!(!valid_dir_name(bad), "{bad}");
+        }
+        assert!(valid_package_dir("/volume1/backup/ncm-move-17"));
+        assert!(!valid_package_dir("/volume1/backup/other"));
+        assert!(!valid_package_dir("/volume1/@appstore/ncm-move-17"));
+        assert!(!valid_package_dir("/volume1/backup/../ncm-move-17"));
+    }
+
+    #[test]
+    fn passphrases() {
+        let p = passphrase_from(&[0xA5; 30]);
+        assert_eq!(p.len(), 48 + 7, "{p}");
+        assert!(valid_passphrase(&p));
+        assert!(p.chars().all(|c| c == '-' || LETTERS.contains(&(c as u8))));
+        assert_ne!(passphrase_from(&[1; 30]), passphrase_from(&[2; 30]));
+        assert!(!valid_passphrase("short"));
+        assert!(!valid_passphrase(" leading space is refused here"));
+        assert!(!valid_passphrase("line\nbreak in a long passphrase"));
+        assert!(valid_passphrase("a long passphrase of my own"));
+        assert!(!valid_passphrase(&"x".repeat(MAX_PASSPHRASE + 1)));
+    }
+
+    #[test]
+    fn program_entries() {
+        assert!(program_entry("index.php", false));
+        assert!(program_entry("apps/files/appinfo/info.xml", false));
+        assert!(program_entry("config", true));
+        assert!(program_entry("config/.htaccess", false));
+        assert!(program_entry("config/CAN_INSTALL", false));
+        assert!(!program_entry("config/config.php", false));
+        assert!(!program_entry("config/redis.config.php", false));
+        assert!(program_entry("apps/x/config/a.php", false));
+        assert!(!program_entry("apps/@eaDir/x", false));
+        assert!(!program_entry("../etc/passwd", false));
+        assert!(!program_entry("/etc/passwd", false));
+        assert!(!program_entry("a//b", false));
+        assert!(!program_entry("", true));
+    }
+
+    #[test]
+    fn links() {
+        assert!(link_inside("dist/a.js.map.license", "a.js.license"));
+        assert!(link_inside("apps/x/js/a.license", "../../../dist/a.license"));
+        assert!(!link_inside("apps/x/js/a.license", "../../../../etc/passwd"));
+        assert!(!link_inside("a", "/etc/passwd"));
+        assert!(!link_inside("a", ""));
+        assert!(!link_inside("a", ".."));
+        assert!(!link_inside("a/b", "../.."));
+    }
+
+    #[test]
+    fn config_files() {
+        assert!(config_file_name("config.php"));
+        assert!(config_file_name("s3.config.php"));
+        assert!(!config_file_name("config.sample.php"));
+        assert!(!config_file_name("../config.php"));
+        assert!(!config_file_name("a b.config.php"));
+    }
+
+    #[test]
+    fn dump_versions() {
+        let head = "-- MariaDB dump 10.19  Distrib 11.8.9-MariaDB, for debian-linux-gnu (x86_64)\n--\n-- Host: localhost    Database: nextcloud\n-- ------------------------------------------------------\n-- Server version\t11.8.9-MariaDB-ubu2404\n";
+        assert_eq!(dump_server_version(head), "11.8.9-MariaDB-ubu2404");
+        assert_eq!(dump_server_version("--\n-- Dumped from database version 17.2\n"), "17.2");
+        assert_eq!(dump_server_version("-- Server version\t$(rm -rf)\n"), "");
+        assert_eq!(dump_server_version("CREATE TABLE x;"), "");
+    }
+
+    #[test]
+    fn manifests() {
+        let m = manifest();
+        assert_eq!(manifest_problem(&m), None);
+        assert_eq!(m.size(), 40);
+        assert!(m.core().files.is_empty());
+        let mut newer = m.clone();
+        newer.format = FORMAT + 1;
+        assert_eq!(manifest_problem(&newer), Some("move-format-newer"));
+        let mut missing = m.clone();
+        missing.files.pop();
+        assert_eq!(manifest_problem(&missing), Some("move-parts"));
+        let mut bad = m;
+        bad.files[0].sha256 = "zz".into();
+        assert_eq!(manifest_problem(&bad), Some("move-parts"));
+        let json = serde_json::to_value(manifest()).unwrap();
+        assert_eq!(json["kind"], "trial");
+        assert_eq!(json["runtime"], "native");
+    }
+
+    #[test]
+    fn inventory_summary_has_no_names() {
+        let inv = Inventory {
+            folders: vec![
+                FolderCount { name: "alice".into(), files: 3, bytes: 30, newest: 5 },
+                FolderCount { name: String::new(), files: 2, bytes: 1, newest: 1 },
+            ],
+            samples: vec![Sample { path: "alice/files/a.txt".into(), size: 10, sha256: "b".repeat(64) }],
+            marker: true,
+            skipped: 0,
+        };
+        let s = inv.summary();
+        assert_eq!((s.folders, s.files, s.bytes, s.samples, s.marker), (2, 5, 31, 1, true));
+        assert!(!serde_json::to_string(&s).unwrap().contains("alice"));
+    }
+}

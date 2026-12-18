@@ -292,6 +292,8 @@ export class DemoTransport implements Transport {
     const [, , , resource, id, action] = path.split('?')[0].split('/');
     if (path === '/api/v1/info') return ok(this.info());
     if (path === '/api/v1/instances' && method === 'GET') return ok(this.summaries());
+    if (path === '/api/v1/move/passphrase')
+      return ok({ passphrase: 'K7QX2M-9TRB4H-W3NZ6P-CDV8JA-5GYE1F-HQ0RMS-X4TB7N-2KWZ9V' });
     if (path === '/api/v1/instances/discover')
       return ok(
         this.startJob('discover', ['step-facts', 'step-discover', 'step-check', 'step-check']),
@@ -617,6 +619,22 @@ export class DemoTransport implements Transport {
         ]);
       if (action === 'restore')
         return ok(this.startJob('restore', ['step-restore', 'step-check'], id));
+      if (action === 'move-packages' && method === 'POST')
+        return ok(this.startJob('move-export', ['step-move-package'], id));
+      if (action === 'move-packages' && method === 'DELETE') return ok({ removed: true });
+      if (action === 'move-packages')
+        return ok([
+          {
+            name: 'ncm-move-1766000000',
+            dir: '/volume1/backup/ncm-move-1766000000',
+            created_at: now() - 3600,
+            kind: 'trial',
+            size: 1.4e9,
+            nextcloud_version: '35.0.3',
+            exists: true,
+            complete: true,
+          },
+        ]);
     }
     if (path === '/api/v1/install')
       return ok(

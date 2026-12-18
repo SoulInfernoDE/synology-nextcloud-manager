@@ -14,6 +14,7 @@
   import GroupPage from './GroupPage.svelte';
   import HelperSetup from './HelperSetup.svelte';
   import InstallWizard from './InstallWizard.svelte';
+  import MovePage from './MovePage.svelte';
   import Overview from './Overview.svelte';
   import SettingsPage from './SettingsPage.svelte';
   import UpdatePage from './UpdatePage.svelte';
@@ -38,7 +39,7 @@
     'instance_settings',
     'expert',
   ];
-  const toolPages: Page[] = ['update', 'backups', 'install', 'diagnostics'];
+  const toolPages: Page[] = ['update', 'backups', 'move', 'install', 'diagnostics'];
   const managerPages: Page[] = ['devices', 'activity', 'settings'];
   const navKey: Record<Page, string> = {
     overview: 'nav-overview',
@@ -52,6 +53,7 @@
     install: 'nav-install',
     update: 'nav-update',
     backups: 'nav-backups',
+    move: 'nav-move',
     diagnostics: 'nav-diagnostics',
     devices: 'nav-devices',
     activity: 'nav-activity',
@@ -167,6 +169,7 @@
       {:else if s.page === 'install'}<InstallWizard />
       {:else if s.page === 'update'}<UpdatePage />
       {:else if s.page === 'backups'}<BackupsPage />
+      {:else if s.page === 'move'}<MovePage />
       {:else if s.page === 'diagnostics'}<DiagnosticsPage />
       {:else if s.page === 'devices'}<DevicesPage />
       {:else if s.page === 'activity'}<ActivityPage />

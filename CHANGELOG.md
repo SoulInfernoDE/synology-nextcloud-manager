@@ -4,6 +4,26 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.5.0
+
+- New: **move package** for the move to a new NAS (page "Move to a new
+  NAS"). It holds everything a Web Station installation needs to run on
+  another Synology NAS exactly as before, except the data folder:
+  config.php with all its secrets, the stored target, Web Station service,
+  portal and PHP profile as Web Station has them, the manager's containers,
+  settings and background job task, the program folder with every app, a
+  consistent database dump and counts and checksums of the data folder.
+- Every part with secrets is encrypted with age (scrypt) while it is
+  written; the dump never lies on a disk in clear. The passphrase is made
+  by the manager (240 bits) or chosen by the user (at least 20
+  characters) and is stored nowhere. The installation keeps running and
+  nothing on it changes.
+- Packages are listed with size, version and completeness and can be
+  deleted. Making and deleting need the password confirmation.
+- Setting a package up on the new NAS follows in the next versions; until
+  then a package is an encrypted backup of the complete configuration, and
+  every part opens with `age -d`.
+
 ## 0.4.5
 
 - Fixed: a single improvement ("Fix" on a finding, "Show and apply") planned

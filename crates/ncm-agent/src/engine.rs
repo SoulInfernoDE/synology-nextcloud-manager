@@ -600,7 +600,87 @@ pub fn run_job(run: &Run) -> Outcome {
             }
         }
         Spec::Drift => drift(run),
+        Spec::MoveExport { instance, target_dir, passphrase } => move_export(run, &instance, &target_dir, &passphrase),
     }
+}
+
+/// Writes a move package (trial): the installation keeps running and
+/// nothing on it changes.
+fn move_export(run: &Run, instance: &str, target_dir: &str, passphrase: &str) -> Outcome {
+    // A resumed job has no passphrase: it is never stored.
+    if passphrase.is_empty() {
+        return Err(ApiError::new("move-passphrase-missing", "error-move-passphrase-missing"));
+    }
+    let record = run.app.store.read(|s| s.instances.get(instance).cloned()).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
+    if record.kind != InstanceKind::Native {
+        return Err(ApiError::new("move-native-only", "error-move-native-only"));
+    }
+    let project = record
+        .profile
+        .as_ref()
+        .map(|p| p.paths.project.clone())
+        .filter(|p| ncm_core::protocol::valid_project(p) && record.surroundings.project_managed)
+        .unwrap_or_default();
+    let request = Request::MoveExport {
+        instance: record.reference(),
+        target_dir: target_dir.to_string(),
+        passphrase: passphrase.to_string(),
+        kind: ncm_core::movepkg::PackageKind::Trial,
+        project,
+        profile: record.profile.clone().map(Box::new),
+    };
+    run.set_steps(vec![step("step-move-package")]);
+    let answer = exec_steps(run, &[request], 0)?.pop().unwrap_or(Value::Null);
+    let dir = answer.get("dir").and_then(Value::as_str).unwrap_or_default().to_string();
+    let name = answer.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+    if !ncm_core::movepkg::valid_package_dir(&dir) {
+        return Err(ApiError::new("helper-protocol", "error-helper-protocol"));
+    }
+    let created_at = answer.pointer("/manifest/created_at").and_then(Value::as_u64).unwrap_or_else(ncm_core::now);
+    run.app.store.write(|s| {
+        s.move_packages.push(crate::state::StoredMovePackage {
+            instance: instance.to_string(),
+            name: name.clone(),
+            dir: dir.clone(),
+            created_at,
+        });
+    });
+    Ok(Some(json!({
+        "dir": dir,
+        "name": name,
+        "program": answer.get("program").cloned().unwrap_or(Value::Null),
+        "inventory": answer.get("inventory").cloned().unwrap_or(Value::Null),
+        "size": answer.get("manifest").and_then(|m| m.get("files")).and_then(Value::as_array).map_or(0, |f| f.iter().filter_map(|x| x.get("size").and_then(Value::as_u64)).sum::<u64>()),
+    })))
+}
+
+/// The move packages of an installation as they are on disk now.
+pub fn move_packages(app: &App, instance: &str) -> Vec<ncm_api::MovePackage> {
+    let stored: Vec<crate::state::StoredMovePackage> =
+        app.store.read(|s| s.move_packages.iter().filter(|p| p.instance == instance).cloned().collect());
+    let mut list: Vec<ncm_api::MovePackage> = stored
+        .into_iter()
+        .map(|p| {
+            let info = app.ask(&Request::MovePackageInfo { dir: p.dir.clone() }).ok();
+            let manifest =
+                info.as_ref().and_then(|v| serde_json::from_value::<ncm_core::movepkg::Manifest>(v.get("manifest")?.clone()).ok());
+            ncm_api::MovePackage {
+                name: p.name,
+                dir: p.dir,
+                created_at: p.created_at,
+                kind: manifest
+                    .as_ref()
+                    .map_or("trial", |m| if m.kind == ncm_core::movepkg::PackageKind::Final { "final" } else { "trial" })
+                    .into(),
+                size: manifest.as_ref().map_or(0, ncm_core::movepkg::Manifest::size),
+                nextcloud_version: manifest.as_ref().map(|m| m.nextcloud_version.clone()).unwrap_or_default(),
+                exists: info.is_some(),
+                complete: info.as_ref().and_then(|v| v.get("complete")).and_then(Value::as_bool).unwrap_or(false),
+            }
+        })
+        .collect();
+    list.sort_by_key(|p| std::cmp::Reverse(p.created_at));
+    list
 }
 
 fn discover(run: &Run, roots: &[String]) -> Outcome {

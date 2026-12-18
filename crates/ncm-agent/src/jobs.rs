@@ -43,6 +43,13 @@ pub enum Spec {
     },
     Diagnostics,
     Drift,
+    /// The passphrase is not stored: an interrupted package is made anew.
+    MoveExport {
+        instance: String,
+        target_dir: String,
+        #[serde(default)]
+        passphrase: String,
+    },
 }
 
 impl Spec {
@@ -56,6 +63,7 @@ impl Spec {
             Self::Install { .. } => "install",
             Self::Diagnostics => "diagnostics",
             Self::Drift => "drift",
+            Self::MoveExport { .. } => "move-export",
         }
     }
 
@@ -64,7 +72,8 @@ impl Spec {
             Self::Check { instance, .. }
             | Self::Apply { instance, .. }
             | Self::Restore { instance, .. }
-            | Self::Update { instance, .. } => Some(instance.clone()),
+            | Self::Update { instance, .. }
+            | Self::MoveExport { instance, .. } => Some(instance.clone()),
             _ => None,
         }
     }
@@ -76,6 +85,9 @@ impl Spec {
                 let mut r = request.clone();
                 r.admin_password = String::new();
                 Self::Install { request: r }
+            }
+            Self::MoveExport { instance, target_dir, .. } => {
+                Self::MoveExport { instance: instance.clone(), target_dir: target_dir.clone(), passphrase: String::new() }
             }
             other => other.clone(),
         }

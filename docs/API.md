@@ -106,6 +106,34 @@ Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password
   and `current_higher`, plus `database_managed` and `database_snippet`
   (the target as `[mysqld]` lines for a database of the user's own).
 
+### Move packages
+
+- `POST /api/v1/move/passphrase` gives a random passphrase (eight groups of
+  six letters, 240 bits); it is not stored anywhere.
+- `POST /api/v1/instances/{id}/move-packages` with
+  `{"target_dir": "/volume1/backup", "passphrase": …}` makes a move package
+  (step-up, job `move-export`, Web Station installations only). The target
+  is a folder on a volume outside the webroot and the data folder; the
+  package gets its own folder `ncm-move-<time>` in it. A passphrase of the
+  user's own has at least 20 characters. The job and the audit log never
+  hold the passphrase, so a stopped job is not resumed: make a new package.
+- `GET /api/v1/instances/{id}/move-packages` lists the packages with `size`,
+  `kind` (`trial`), `nextcloud_version`, `exists` and `complete` (every part
+  there with its size).
+- `DELETE /api/v1/instances/{id}/move-packages/{name}` removes a package
+  (step-up): its known files and the folder, nothing else.
+
+A package folder holds `manifest.json` (format, versions, architecture, the
+size and SHA-256 of each part; no names, paths or secrets) and four parts in
+the age format, encrypted with the passphrase (scrypt, work factor 2^18):
+`config.age` (stored target, `config/*.php`, the manager's secrets, Web
+Station service, portal and PHP profile, the manager's project files, PHP
+command line settings and blocks, background job tasks, app list, a copy of
+the manifest), `program.tar.age` (the webroot without `config.php` and
+data), `database.sql.age` (the dump) and `inventory.age` (files and bytes per
+folder at the top of the data folder, checksums of up to 200 files). Every
+part opens with `age -d` and the passphrase.
+
 ## Rust client
 
 `crates/ncm-client` wraps sign-in, pairing, signing, certificate pinning and

@@ -109,6 +109,26 @@ never offered; the helper refuses their sockets in every request.
 The observation now carries the stored profile for plans, with the session
 password masked and masked names in the description.
 
+## Changes in 0.5.0
+
+A move package holds every secret of an installation and its whole
+database. What protects it:
+
+| Helper request | What it does | What stays refused |
+|---|---|---|
+| `MoveExport` | writes a package into a new folder below a folder on a volume: the clear manifest and four parts encrypted with age (scrypt) while they are written; reads only below the installation's webroot and data folder, without following links; the passphrase is used and forgotten | a target inside the webroot or the data folder, `@` and `#` folders, an existing package folder, passphrases shorter than 20 characters or with line breaks, the final state (maintenance mode) until the switch is built |
+| `MovePackageInfo` | reads the clear manifest of a package folder and compares the sizes of its parts | folders whose name is not `ncm-move-<digits>` |
+| `MovePackageDelete` | removes the known files of a folder with a valid manifest, then the folder if it is empty | anything else in the folder, folders without a manifest |
+
+- The passphrase is not stored: not in the job, not in the audit log, not
+  in the state. A stopped job is not resumed. The manager can make one
+  (240 bits) or take one of the user's own.
+- The agent sees the manifest and counts only; file and user names of the
+  data folder stay in the encrypted inventory.
+- The package is readable for DSM administrators, so they can copy it; a
+  DSM administrator can do as much anyway. Making and deleting a package
+  need the password confirmation and are in the audit log.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

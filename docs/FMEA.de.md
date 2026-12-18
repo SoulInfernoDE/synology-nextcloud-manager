@@ -75,15 +75,28 @@ einer Nextcloud-Installation.
 | O3 | Zustandsdatei beschädigt | Einstellungen verloren | Stromausfall beim Schreiben | In eine temporäre Datei schreiben, fsync, umbenennen | 5 | 1 | 3 | 15 |
 | O4 | Paket entfernt | Nextcloud läuft ohne den Manager weiter | Deinstallation | `retire` entfernt die Startaufgabe und den Helfer; Nextcloud, seine Daten und seine Aufgabe für Hintergrundjobs bleiben, es läuft also weiter | 3 | 3 | 2 | 18 |
 
+## Umzug
+
+| ID | Fehlerart | Folge | Ursache | Maßnahmen | B | A | E | RPZ |
+|---|---|---|---|---|---|---|---|---|
+| M6 | Passphrase verloren | Das Paket lässt sich nicht öffnen | Nicht aufbewahrt | Die Installation ist unverändert, ein neues Paket ist jederzeit möglich; die Seite lässt bestätigen, dass die Passphrase aufbewahrt ist | 4 | 3 | 1 | 12 |
+| M7 | Paket gerät in fremde Hände | Alle Geheimnisse und die ganze Datenbank | Das Paket liegt auf einer Freigabe, wird kopiert oder gesichert | age mit scrypt; erzeugte Passphrase mit 240 Bit oder mindestens 20 Zeichen; Geheimnisse nur in verschlüsselten Teilen; die Seite bittet, das Paket nach dem Umzug zu löschen; Erstellen und Löschen im Prüfprotokoll | 9 | 2 | 5 | 90 |
+| M12 | Ein Link oder eine Spezialdatei in Webroot oder Datenordner | root liest eine Datei außerhalb der Installation ins Paket | Von `http` untergeschoben | Durchgang über Verzeichnis-Handles ohne Links zu folgen; Links und Spezialdateien werden gezählt, nicht gelesen | 8 | 1 | 1 | 8 |
+| M20 | Paket halb geschrieben | Ein unbrauchbares Paket | Platte voll, Abzug scheitert | Der Ordner bleibt 0700, bis er vollständig ist; bei einem Fehler wird er entfernt; die Liste zeigt `vollständig` anhand der Größen im Manifest | 4 | 3 | 1 | 12 |
+| M21 | Abzug nicht konsistent | Tabellen aus verschiedenen Zeitpunkten | Schreibzugriffe während des Abzugs | `--single-transaction`; der Endstand für den Umstieg entsteht im Wartungsmodus (spätere Version) | 6 | 2 | 3 | 36 |
+
 ## Größte verbleibende Risiken
 
 1. **S5 (80):** Der root-Helfer ist das größte Angriffsziel. Er wird klein und
    typisiert gehalten, und seine Eingabeprüfungen sind durch Property-Tests
    abgedeckt.
-2. **I7 (72):** Das Datenbankpasswort ist während der ersten Installation
+2. **M7 (90):** Ein Umzugspaket enthält jedes Geheimnis; es ist
+   verschlüsselt, aber seine Sicherheit hängt an der Passphrase und daran,
+   dass das Paket nach dem Umzug gelöscht wird.
+3. **I7 (72):** Das Datenbankpasswort ist während der ersten Installation
    kurz sichtbar.
-3. **F5 (72):** Eine Änderung von Hand in einem verwalteten Block zwischen
+4. **F5 (72):** Eine Änderung von Hand in einem verwalteten Block zwischen
    Vorschau und Anwenden wird überschrieben. Rückgängig bringt sie zurück.
-4. **U3 (60):** DSM-Updates verändern die Umgebung immer wieder; die
+5. **U3 (60):** DSM-Updates verändern die Umgebung immer wieder; die
    Abweichungsprüfung findet das, muss aber für neue DSM-Versionen aktuell
    gehalten werden.

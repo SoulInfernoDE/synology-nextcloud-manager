@@ -74,13 +74,25 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | O3 | State file damaged | Settings lost | Power loss while writing | Write to a temporary file, fsync, rename | 5 | 1 | 3 | 15 |
 | O4 | Package removed | Nextcloud keeps running without the manager | Uninstall | `retire` removes the boot task and the helper; Nextcloud, its data and its background job task stay, so it keeps running | 3 | 3 | 2 | 18 |
 
+## Move
+
+| ID | Failure mode | Effect | Cause | Measures | S | O | D | RPN |
+|---|---|---|---|---|---|---|---|---|
+| M6 | Passphrase lost | The package cannot be opened | Not kept | The installation is unchanged, a new package can be made at any time; the page asks to confirm the passphrase was kept | 4 | 3 | 1 | 12 |
+| M7 | Package gets into the wrong hands | Every secret and the whole database | The package lies on a shared folder, is copied or backed up | age with scrypt; generated passphrase of 240 bits or at least 20 characters; secrets only in encrypted parts; the page asks to delete the package after the move; making and deleting in the audit log | 9 | 2 | 5 | 90 |
+| M12 | A link or special file in the webroot or data folder | Root reads a file outside the installation into the package | Planted by `http` | Walk on directory handles without following links; links and special files are counted, not read | 8 | 1 | 1 | 8 |
+| M20 | Package half written | A package that cannot be used | Disk full, dump fails | The folder stays 0700 until it is complete; a failure removes it; the list shows `complete` by the sizes in the manifest | 4 | 3 | 1 | 12 |
+| M21 | Dump not consistent | Tables of different moments | Writes during the dump | `--single-transaction`; the final state for the switch is taken in maintenance mode (later version) | 6 | 2 | 3 | 36 |
+
 ## Highest remaining risks
 
 1. **S5 (80):** the root helper is the biggest target. It is kept small and
    typed, and its input checks are covered by property tests.
-2. **I7 (72):** the database password is briefly visible during the first
+2. **M7 (90):** a move package holds every secret; it is encrypted, but its
+   safety rests on the passphrase and on deleting the package after the move.
+3. **I7 (72):** the database password is briefly visible during the first
    installation.
-3. **F5 (72):** a manual change made between preview and apply inside a
+4. **F5 (72):** a manual change made between preview and apply inside a
    managed block is overwritten. Undo brings it back.
-4. **U3 (60):** DSM updates keep changing the environment; the drift check
+5. **U3 (60):** DSM updates keep changing the environment; the drift check
    finds this, but needs to be kept up to date with new DSM versions.

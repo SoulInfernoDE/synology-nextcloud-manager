@@ -188,6 +188,21 @@ Database, Redis and SMTP passwords are stored in
 contain placeholders `@@NCM_SECRET:<name>@@`; the helper fills them in when it
 writes and masks them when it reads.
 
+## Move packages
+
+A move package (`ncm_core::movepkg`) is written by the helper alone
+(`MoveExport`): it reads `config.php` and the stored secrets, walks the
+webroot and the data folder on directory handles without following links,
+and pipes the dump straight into the encryption, so no part exists in clear
+on a disk. The age library encrypts each part with the passphrase (scrypt,
+work factor 2^18, about 256 MiB of memory to open; age's own choice follows
+the speed of the writing NAS and could ask more than a small target has).
+The package folder is created 0700 and becomes `root:administrators` 0750
+(files 0640) only when it is complete; a failure removes it. The agent
+keeps the folders it got (`state.json`, `move_packages`) and asks the helper
+for each manifest (`MovePackageInfo`); `MovePackageDelete` removes only the
+known files of a folder with a manifest.
+
 ## Data on the NAS
 
 | Path | Content |
@@ -197,3 +212,4 @@ writes and masks them when it reads.
 | `/var/packages/NCManager/var/audit.jsonl` | audit log (also sent to syslog) |
 | `/usr/local/etc/ncmanager/` | secrets, backups (root only) |
 | `/run/ncm-helper/` | helper binary and socket |
+| `<chosen folder>/ncm-move-<time>/` | move packages (root:administrators, encrypted parts) |

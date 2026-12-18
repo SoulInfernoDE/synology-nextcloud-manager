@@ -51,6 +51,8 @@ pub struct Nas {
     pub cron: Option<ncm_api::CronTaskInfo>,
     /// SynoCommunity is one of Package Center's sources.
     pub synocommunity: bool,
+    /// Move packages written, by folder, with their manifest.
+    pub move_packages: BTreeMap<String, Value>,
 }
 
 impl Nas {
@@ -304,6 +306,32 @@ impl Nas {
                 ok(json!({ "added": added }))
             }
             Request::RedisCheck { .. } => ok(json!({ "pong": true })),
+            Request::MoveExport { target_dir, kind, .. } => {
+                let name = format!("ncm-move-{}", 1_766_000_000 + self.move_packages.len());
+                let dir = format!("{target_dir}/{name}");
+                let files: Vec<Value> =
+                    ncm_core::movepkg::PARTS.iter().map(|p| json!({ "name": p, "size": 1000, "sha256": "a".repeat(64) })).collect();
+                let manifest = json!({
+                    "format": ncm_core::movepkg::FORMAT, "id": "0123456789abcdef", "kind": kind, "created_at": 1_766_000_000u64,
+                    "manager_version": "mock", "runtime": "native", "nextcloud_version": "35.0.3", "php_version": "8.4",
+                    "database": "mysql", "database_version": "11.8.9-MariaDB", "dsm_version": "7.3.2-86009",
+                    "architecture": "x86_64", "files": files,
+                });
+                self.move_packages.insert(dir.clone(), manifest.clone());
+                ok(json!({
+                    "dir": dir, "name": name, "manifest": manifest, "complete": true,
+                    "program": { "files": 25000, "bytes": 900_000_000u64, "links": 121, "skipped": 0 },
+                    "inventory": { "folders": 3, "files": 120, "bytes": 5_000_000u64, "samples": 120, "marker": true },
+                }))
+            }
+            Request::MovePackageInfo { dir } => match self.move_packages.get(dir) {
+                Some(m) => ok(json!({ "manifest": m, "complete": true, "problem": null })),
+                None => Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() }),
+            },
+            Request::MovePackageDelete { dir } => match self.move_packages.remove(dir) {
+                Some(_) => ok(json!({ "removed": true })),
+                None => Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() }),
+            },
             _ => ok(json!({})),
         }
     }

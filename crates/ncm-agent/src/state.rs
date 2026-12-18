@@ -151,6 +151,18 @@ pub struct State {
     /// SHA-256 of the helper the DSM task was created for.
     #[serde(default)]
     pub helper_trusted: Option<String>,
+    /// Move packages the manager wrote.
+    #[serde(default)]
+    pub move_packages: Vec<StoredMovePackage>,
+}
+
+/// A move package the manager wrote, by installation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredMovePackage {
+    pub instance: String,
+    pub name: String,
+    pub dir: String,
+    pub created_at: u64,
 }
 
 /// The state behind a lock, saved after each change.

@@ -1329,6 +1329,86 @@
         },
         "type": "object"
       },
+      "MoveExportRequest": {
+        "description": "Make a move package (`POST /api/v1/instances/{id}/move-packages`).",
+        "properties": {
+          "passphrase": {
+            "description": "Passphrase for the encrypted parts; neither stored nor logged.",
+            "type": "string"
+          },
+          "target_dir": {
+            "description": "Folder on a volume below which the package gets its own folder.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_dir",
+          "passphrase"
+        ],
+        "type": "object"
+      },
+      "MovePackage": {
+        "description": "A move package of an installation: everything but the data folder,\nencrypted with a passphrase (`GET /api/v1/instances/{id}/move-packages`).",
+        "properties": {
+          "complete": {
+            "description": "Every part is there with its size.",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dir": {
+            "description": "Path of the package folder.",
+            "type": "string"
+          },
+          "exists": {
+            "description": "The folder is there.",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "`trial` (the installation kept running) or `final`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the package folder, e.g. `ncm-move-1766000000`.",
+            "type": "string"
+          },
+          "nextcloud_version": {
+            "type": "string"
+          },
+          "size": {
+            "description": "Size of all parts in bytes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "dir",
+          "created_at",
+          "kind",
+          "size",
+          "nextcloud_version",
+          "exists",
+          "complete"
+        ],
+        "type": "object"
+      },
+      "MovePassphrase": {
+        "description": "A generated passphrase (`POST /api/v1/move/passphrase`); shown once,\nnever stored.",
+        "properties": {
+          "passphrase": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "passphrase"
+        ],
+        "type": "object"
+      },
       "NextcloudSettings": {
         "properties": {
           "app_bundles": {
@@ -3401,7 +3481,7 @@
       "name": "GPL-3.0-or-later"
     },
     "title": "Manager for Nextcloud API",
-    "version": "1.1"
+    "version": "1.2"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4171,6 +4251,138 @@
         "summary": "Keep the current value of a setting; it is not offered as an improvement again until the recommendation changes"
       }
     },
+    "/api/v1/instances/{id}/move-packages": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MovePackage"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move packages of the installation and whether they are complete"
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Make a move package (job): everything but the data folder, encrypted with the passphrase; the installation keeps running",
+        "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/instances/{id}/move-packages/{name}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a move package",
+        "x-ncm-step-up": true
+      }
+    },
     "/api/v1/instances/{id}/plan": {
       "post": {
         "parameters": [
@@ -4597,6 +4809,33 @@
           }
         },
         "summary": "Resume a paused or failed job"
+      }
+    },
+    "/api/v1/move/passphrase": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovePassphrase"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A random passphrase for a move package (never stored)"
       }
     },
     "/api/v1/package-sources/synocommunity": {

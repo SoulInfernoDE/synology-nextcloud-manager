@@ -94,6 +94,16 @@ export class Api {
   backups = (id: string) => this.call<T.Backup[]>('GET', `/api/v1/instances/${id}/backups`);
   restore = (id: string, backup: string) =>
     this.call<T.Job>('POST', `/api/v1/instances/${id}/restore`, { backup });
+  movePackages = (id: string) =>
+    this.call<T.MovePackage[]>('GET', `/api/v1/instances/${id}/move-packages`);
+  moveExport = (id: string, targetDir: string, passphrase: string) =>
+    this.call<T.Job>('POST', `/api/v1/instances/${id}/move-packages`, {
+      target_dir: targetDir,
+      passphrase,
+    });
+  deleteMovePackage = (id: string, name: string) =>
+    this.call<unknown>('DELETE', `/api/v1/instances/${id}/move-packages/${name}`);
+  movePassphrase = () => this.call<{ passphrase: string }>('POST', '/api/v1/move/passphrase');
   install = (req: {
     profile: T.Profile;
     admin_user: string;

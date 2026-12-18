@@ -409,6 +409,88 @@ async fn a_single_improvement_plans_only_its_value() {
     assert!(d.contains("+memory_limit = 2G") && !d.contains("opcache.memory_consumption = 333"), "{d}");
 }
 
+/// A move package: step-up, a passphrase that is never stored, a target
+/// outside the installation, a job, the list and removal.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_package_is_made_listed_and_removed() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    let path = format!("/api/v1/instances/{id}/move-packages");
+
+    let made = c.call("POST", "/api/v1/move/passphrase", None).await.unwrap();
+    assert_eq!(made.status, 200);
+    conforms("MovePassphrase", &made.body);
+    let pass = made.body["passphrase"].as_str().unwrap().to_string();
+    assert!(ncm_core::movepkg::valid_passphrase(&pass), "{pass}");
+    let again = c.call("POST", "/api/v1/move/passphrase", None).await.unwrap().body;
+    assert_ne!(again["passphrase"], made.body["passphrase"]);
+
+    let body = |target: &str, pass: &str| Some(json!({ "target_dir": target, "passphrase": pass }));
+    let refused = c.call("POST", &path, body("/volume1/backup", &pass)).await.unwrap();
+    assert_eq!((refused.status, refused.body["code"].as_str()), (403, Some("step-up-required")));
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    for (target, pass, code) in [
+        ("/volume1/backup", "too short", "move-passphrase-invalid"),
+        ("/volume1/web/nextcloud/backup", pass.as_str(), "move-target-invalid"),
+        ("/volume1/@appstore/x", pass.as_str(), "move-target-invalid"),
+        ("relative/path", pass.as_str(), "move-target-invalid"),
+    ] {
+        let answer = c.call("POST", &path, body(target, pass)).await.unwrap();
+        assert_eq!((answer.status, answer.body["code"].as_str()), (400, Some(code)), "{target}");
+        conforms("ApiError", &answer.body);
+    }
+    let job = c.call("POST", &path, body("/volume1/backup", &pass)).await.unwrap();
+    assert_eq!(job.status, 200, "{job:?}");
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["kind"], "move-export");
+    assert_eq!(done["result"]["dir"], "/volume1/backup/ncm-move-1766000000");
+    // The passphrase is nowhere but in the helper's request.
+    assert!(!done.to_string().contains(&pass));
+    for entry in std::fs::read_dir(mock.app.paths.jobs()).unwrap() {
+        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(!text.contains(&pass), "passphrase stored in a job");
+    }
+    assert!(!std::fs::read_to_string(mock.app.paths.state()).unwrap().contains(&pass), "passphrase stored in the state");
+    let audit = c.call("GET", "/api/v1/audit", None).await.unwrap().body;
+    assert!(!audit.to_string().contains(&pass));
+    assert!(audit.as_array().unwrap().iter().any(|e| e["action"] == "move-export"));
+    let requests = mock.nas.lock().unwrap().requests.clone();
+    let export = requests.iter().find(|r| matches!(r, ncm_core::protocol::Request::MoveExport { .. })).expect("export request");
+    ncm_core::protocol::precheck(export).unwrap();
+    if let ncm_core::protocol::Request::MoveExport { kind, profile, .. } = export {
+        assert_eq!(*kind, ncm_core::movepkg::PackageKind::Trial);
+        assert!(profile.is_some(), "the target goes into the package");
+    }
+
+    let list = c.call("GET", &path, None).await.unwrap().body;
+    conforms_list("MovePackage", &list);
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(
+        (list[0]["complete"].as_bool(), list[0]["kind"].as_str(), list[0]["size"].as_u64()),
+        (Some(true), Some("trial"), Some(4000))
+    );
+
+    // A resumed job has no passphrase and does not write a package.
+    let resumed = c.call("POST", &format!("/api/v1/jobs/{}/resume", done["id"].as_str().unwrap()), None).await.unwrap();
+    if resumed.status == 200 {
+        let again = wait_job(&c, done["id"].as_str().unwrap()).await;
+        assert_ne!(again["state"], "done", "{again}");
+    }
+
+    let name = list[0]["name"].as_str().unwrap();
+    let gone = c.call("DELETE", &format!("{path}/{name}"), None).await.unwrap();
+    assert_eq!(gone.status, 200, "{gone:?}");
+    assert!(c.call("GET", &path, None).await.unwrap().body.as_array().unwrap().is_empty());
+    assert_eq!(c.call("DELETE", &format!("{path}/{name}"), None).await.unwrap().status, 404);
+    assert!(mock.nas.lock().unwrap().move_packages.is_empty());
+}
+
 /// A PHP profile shared with another website: a PHP change says so, and
 /// the installation can get a profile of its own first; the target follows
 /// its name, and the next change leaves the shared one alone.

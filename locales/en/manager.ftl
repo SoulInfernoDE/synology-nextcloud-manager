@@ -21,6 +21,7 @@ nav-expert = Expert
 nav-install = New installation
 nav-update = Update { -nc }
 nav-backups = Changes and undo
+nav-move = Move to a new NAS
 nav-diagnostics = Diagnostic report
 nav-devices = Devices and remote access
 nav-activity = Activity
@@ -109,6 +110,7 @@ review-why-optional = A matter of taste or convenience. Keep it if it suits you.
 review-higher = Your value is larger than the recommendation: nothing to do as long as the NAS has the memory.
 review-keep = Keep
 action-download = Download
+action-delete = Delete
 action-revoke = Revoke
 action-copy = Copy
 action-confirm = Confirm
@@ -242,6 +244,7 @@ job-title-discover = Searching for { -nc }
 job-title-check = Checking
 job-title-apply = Making the changes
 job-title-restore = Restoring
+job-title-move-export = Making the move package
 job-title-update = Updating { -nc }
 job-title-install = Setting up { -nc }
 job-title-diagnostics = Making the diagnostic report
@@ -323,6 +326,42 @@ backups-items = { $count ->
 }
 backups-restore-confirm = Go back to the state before this change? Changes made later to the same files are lost.
 
+## Move
+
+move-title = Move to a new NAS
+move-text = A move package holds everything this { -nc } needs to run on another Synology NAS exactly as before, except its data folder. The installation keeps running while the package is made; nothing on it changes. Setting the package up on the new NAS comes with a later version; until then the package is also an encrypted backup of the complete configuration.
+move-contains-title = What the package holds
+move-contains-config = config.php with all its secrets (instance id, password salt, secret, database and Redis passwords), the wanted state of the manager and its stored passwords
+move-contains-web = The Web Station service, portal and PHP profile as Web Station has them, the manager's PHP, web server and kernel settings, its database and Redis containers and the background job task
+move-contains-program = The program folder with every app and theme, so the new NAS gets exactly the same versions
+move-contains-database = A consistent dump of the database
+move-contains-inventory = Counts and checksums of the data folder, to check it on the new NAS
+move-not-data = The data folder is not in the package: move it with Snapshot Replication, rsync or Hyper Backup. Redis's cache and browser sessions are not moved either.
+move-native-only = Move packages are made for Web Station installations for now; container installations follow.
+move-create-title = Make a move package
+move-target = Folder for the package
+move-target-hint = A shared folder on a volume, outside the program and data folders. The package gets a folder of its own in it, readable for administrators.
+move-own-passphrase = Use a passphrase of my own
+move-passphrase = Passphrase
+move-passphrase-repeat = Passphrase again
+move-passphrase-rule = At least { $min } characters, no spaces at the start or end, both entries the same.
+move-passphrase-make = Make a passphrase
+move-passphrase-copy = Copy
+move-passphrase-copied = Copied
+move-passphrase-warning = Every part of the package with secrets is encrypted with this passphrase. The manager does not store it: without it the package cannot be opened. Keep it apart from the package, for example in a password manager.
+move-passphrase-noted = I have kept the passphrase
+move-create = Make the package
+move-list-title = Move packages
+move-empty = No move packages yet.
+move-nextcloud = { -nc } { $version }
+move-kind-trial = trial (installation kept running)
+move-kind-final = final state
+move-complete = complete
+move-incomplete = incomplete
+move-missing = not found
+move-delete-confirm = Delete this move package? It cannot be restored.
+move-delete-hint = A package holds every password of the installation and its whole database. Delete it once the move is done.
+
 ## Diagnostics
 
 diag-title = Anonymized diagnostic report
@@ -376,6 +415,8 @@ audit-helper-restart = Requested a helper restart
 audit-diagnostics = Made a diagnostic report
 audit-download-report = Downloaded a diagnostic report
 audit-drift = Started the drift check
+audit-move-export = Started a move package
+audit-move-delete = Deleted a move package
 
 ## Settings
 
@@ -461,6 +502,10 @@ error-step-up-wrong = The password was wrong.
 error-job-missing = The job is no longer there.
 error-internal = Internal error.
 error-helper = The helper could not do it.
+error-move-native-only = Move packages are made for Web Station installations for now.
+error-move-target-invalid = The folder for the package must be on a volume and outside the program folder, for example /volume1/backup.
+error-move-passphrase-invalid = The passphrase is too short or starts or ends with a space.
+error-move-passphrase-missing = The passphrase is not stored, so this package cannot be continued. Please make a new one.
 error-helper-unreachable = The helper does not answer. Is it set up?
 error-job-interrupted = The job was interrupted.
 error-job-cancelled = The job was cancelled.
@@ -567,6 +612,7 @@ step-check-deep = Thorough check
 step-facts = Read the NAS
 step-discover = Search for installations
 step-restore = Restore the backup
+step-move-package = Write the encrypted package
 step-diagnostics = Collect, anonymize and check
 step-maintenance-on = Maintenance mode on
 step-maintenance-off = Maintenance mode off

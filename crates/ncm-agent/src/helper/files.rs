@@ -337,9 +337,15 @@ pub fn write_block(file: BlockFile, body: &str, backup: &str) -> Result<String, 
 }
 
 pub fn read_block(file: BlockFile) -> String {
+    mask(&read_block_raw(file))
+}
+
+/// The manager's block of a file with its secrets filled in (for the
+/// encrypted move package only).
+pub fn read_block_raw(file: BlockFile) -> String {
     let (path, comment) = block_target(file);
     let text = resolve_parent(Path::new(path)).map(|p| read_nofollow(&p)).unwrap_or_default();
-    mask(&blocks::extract(&text, comment).unwrap_or_default())
+    blocks::extract(&text, comment).unwrap_or_default()
 }
 
 /// The real folder of `path` with the file name appended (not resolved).

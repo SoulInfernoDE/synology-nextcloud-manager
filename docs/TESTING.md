@@ -21,6 +21,7 @@ node tools/check-i18n.mjs       # catalogs complete and every key used exists
 | Property tests | `crates/ncm-core/tests/fuzz.rs` | Parsers never panic; masking hides mails, addresses and host names even after shortening; managed blocks are idempotent; the helper refuses paths outside volumes, occ commands outside the list and cron tasks that run anything but `cron.php`; generated nginx rules keep the deny rules |
 | Agent | `crates/ncm-agent/src/**` | Authentication, signatures, replay cache, rate limits, step-up, jobs, state files, OpenAPI document up to date |
 | Diagnostic report | `crates/ncm-agent/src/helper/ops.rs` | The sanitizer of the report script on DSM-like files: shortened names and domains without their ending in descriptions are replaced and the check stays clean |
+| Move package | `crates/ncm-core/src/movepkg.rs`, `crates/ncm-agent/src/helper/movepkg.rs` | Parts open only with the passphrase and are never written over; the program archive leaves out `config.php`, the data folder, `@eaDir` and links that leave the folder, and keeps Nextcloud's relative links; the inventory counts per top folder, finds `.ncdata` or `.ocdata` and samples checksums; the helper refuses targets inside the installation, short passphrases and the final state |
 | API contract | `crates/ncm-mockdsm/tests/contract.rs` | The real agent against a mock NAS (helper and DSM password check simulated); every answer is validated against `docs/openapi.json` |
 | API fuzzing | `contract.rs::api_fuzzing` | 600 random requests (methods, paths, bodies, headers) against the gateway; no 5xx, every error is an `ApiError` |
 
@@ -133,5 +134,19 @@ PHP 8.4 and Container Manager. Scenarios:
     `memory_limit` plans only `memory_limit`; the settings page shows the two
     as not applied and "set the target to the current state" makes them
     match. A time zone the profile does not set is not added.
+
+20. **Move package:** on a Web Station installation made by the manager
+    (service, portal, own PHP profile, MariaDB and Redis project), a package
+    is written in about 20 seconds for 800 MB of program files; the folder
+    and its parts belong to `root:administrators` (0750/0640). An
+    independent program with the age library checks every checksum, refuses
+    a wrong passphrase and finds `config.php` with `instanceid`,
+    `passwordsalt`, `secret` and the database password, Web Station service,
+    portal and profile, the project files, the blocks, the background job
+    task, 51 apps, the program with its 121 relative links and without
+    `config.php`, a consistent dump and the inventory. Nextcloud is not in
+    maintenance mode afterwards, no dump lies in clear on a disk, and the
+    passphrase is in no file of the manager. Removing a package with a
+    foreign file in its folder leaves that file and the folder.
 
 Test addresses use `example.test`; no real system is involved.

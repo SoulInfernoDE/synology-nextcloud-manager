@@ -63,6 +63,15 @@ einer Schaltfläche zum Rückgängigmachen danach.
 - **Abweichungsprüfung:** Nach einem Update von DSM oder einem PHP-Paket
   bemerkt der Manager zurückgesetzte Einstellungen und bietet an, sie
   wiederherzustellen.
+- **Umzugspaket** für den Umzug auf ein neues NAS: alles, was eine
+  Installation in Web Station braucht, um dort genau wie vorher zu laufen
+  (config.php mit ihren Geheimnissen, Dienst, Portal und PHP-Profil von Web
+  Station, Container und Einstellungen des Managers, der Programmordner mit
+  allen Apps, ein Datenbankabzug und Prüfsummen des Datenordners),
+  verschlüsselt mit einer Passphrase, die nirgends gespeichert wird. Die
+  Installation läuft dabei weiter. Der Datenordner selbst zieht mit Snapshot
+  Replication, rsync oder Hyper Backup um; das Einrichten aus dem Paket auf
+  dem neuen NAS folgt in einer späteren Version.
 - **Diagnosebericht** mit unkenntlich gemachten Namen, Adressen und
   Geheimnissen, bereit zum Anhängen an einen Forumsbeitrag.
 - **Apps für Desktop und Android** (Linux, Windows, macOS, Android), die sich
