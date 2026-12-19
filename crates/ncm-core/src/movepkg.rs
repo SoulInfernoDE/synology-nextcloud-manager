@@ -431,6 +431,19 @@ fn php_unescape(v: &str) -> String {
     v.replace("\\'", "'").replace("\\\\", "\\")
 }
 
+/// Whether `config.php` sets a key to `true` (`'key' => true`), read
+/// without running PHP.
+pub fn php_config_true(text: &str, key: &str) -> bool {
+    regex::Regex::new(&format!(r#"['"]{}['"]\s*=>\s*(?i:true)\b"#, regex::escape(key))).expect("regex").is_match(text)
+}
+
+/// Whether removing the folders `trees` leaves the data folder alone:
+/// neither may lie in the other.
+pub fn data_is_apart(data: &str, trees: &[&str]) -> bool {
+    use crate::validate::is_inside;
+    !data.is_empty() && trees.iter().filter(|t| !t.is_empty()).all(|t| !is_inside(data, t) && !is_inside(t, data))
+}
+
 /// A plain string value of `config.php` (`'key' => 'value'`), read without
 /// running PHP. Values written as expressions are not found.
 pub fn php_config_string(text: &str, key: &str) -> Option<String> {
@@ -866,6 +879,28 @@ mod tests {
         assert!(!valid_passphrase("line\nbreak in a long passphrase"));
         assert!(valid_passphrase("a long passphrase of my own"));
         assert!(!valid_passphrase(&"x".repeat(MAX_PASSPHRASE + 1)));
+    }
+
+    #[test]
+    fn maintenance_is_read_from_config() {
+        assert!(php_config_true("  'maintenance' => true,", "maintenance"));
+        assert!(php_config_true("\"maintenance\"=>TRUE", "maintenance"));
+        assert!(!php_config_true("  'maintenance' => false,", "maintenance"));
+        assert!(!php_config_true("  'maintenance_window_start' => true,", "maintenance"));
+        assert!(!php_config_true("", "maintenance"));
+    }
+
+    #[test]
+    fn data_folders_are_never_in_the_way() {
+        let trees = ["/volume1/web/nc", "/volume1/docker/nc/mariadb", ""];
+        assert!(data_is_apart("/volume1/nc-data", &trees));
+        assert!(data_is_apart("/volume1/web/nc-data", &trees));
+        assert!(!data_is_apart("/volume1/web/nc/data", &trees));
+        assert!(!data_is_apart("/volume1/web/nc", &trees));
+        // A program folder inside the data folder: the data stays whole.
+        assert!(!data_is_apart("/volume1/web", &trees));
+        // Not knowing where the data is means removing nothing.
+        assert!(!data_is_apart("", &trees));
     }
 
     fn plan() -> ncm_api::BackupPlan {

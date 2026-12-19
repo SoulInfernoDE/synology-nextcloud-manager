@@ -109,6 +109,9 @@ impl App {
             | Request::Occ { .. }
             | Request::DumpDatabase { .. }
             | Request::MoveExport { .. }
+            // A big database or program folder takes as long on the way in.
+            | Request::MoveImport { .. }
+            | Request::MoveDiscard { .. }
             | Request::MoveInspect { .. } => ncm_core::protocol::LONG_WORK_SECONDS + 600,
             Request::FetchNextcloud { .. } | Request::Compose { .. } => 3900,
             Request::Diagnostics | Request::Observe { deep: true, .. } => 1200,

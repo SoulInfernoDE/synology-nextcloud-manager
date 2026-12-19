@@ -4,6 +4,22 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.2
+
+- Neu: **Probe verwerfen** (Seite „Umzug auf ein neues NAS“ der Probe).
+  Entfernt, was der Probe-Import angelegt hat: den Dienst in Web Station mit
+  seiner Adresse, das PHP-Profil, den Programmordner, die Container des
+  Managers aus diesem Import und den Inhalt der Datenbank. Der Datenordner
+  wird nie angefasst. Eine Installation, die in Betrieb oder nicht im
+  Wartungsmodus ist, wird abgelehnt.
+- Behoben: Bei Datenbank und Redis in einem eigenen Compose-Projekt verlangte
+  ein zweiter Import (der Endstand nach einer Probe) ein root-Passwort, das
+  der Manager nicht hat, und brach ab. Jetzt leert das Konto der Installation
+  seine Datenbank selbst.
+- Behoben: Ein Importschritt wurde nach zehn Minuten aufgegeben, zu kurz für
+  eine große Datenbank. Er hat jetzt so lange Zeit wie das Erstellen des
+  Pakets.
+
 ## 0.6.1
 
 - Neu: **Regelmäßige Konfigurationssicherung** (Seite „Umzug auf ein neues

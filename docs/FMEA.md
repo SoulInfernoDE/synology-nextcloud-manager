@@ -101,6 +101,7 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | M31 | Two Compose projects use one database folder | Database refuses to start or is damaged | Project folder renamed during a move, project name not | Project and containers are renamed with the folder; a test compares the result with the file the manager writes itself | 9 | 1 | 2 | 18 |
 | M32 | Secret key of the regular backups lost | No backup can be opened | Not kept, or kept only on the NAS | Saving needs the confirmation that the key is kept; the page says it is stored nowhere and belongs apart from the NAS; a new key pair can be set at any time for later backups | 8 | 3 | 3 | 72 |
 | M33 | Regular backups stop unnoticed | The newest backup is old when it is needed | Folder gone, volume full | The page shows the last backup and the reason of a failure; it is tried again after six hours; earlier backups are removed only after a new one | 7 | 3 | 3 | 63 |
+| M34 | Discarding a trial removes something of value | Data or a live installation lost | Wrong installation, folder replaced, trial went live | Only what the helper recorded, by device and inode; the data folder is checked to lie apart; final state and installations outside maintenance mode are refused; password and confirmation needed | 10 | 1 | 1 | 10 |
 | M21 | Dump not consistent | Tables of different moments | Writes during the dump | `--single-transaction`; the final state for the switch is taken in maintenance mode (later version) | 6 | 2 | 3 | 36 |
 
 ## Highest remaining risks

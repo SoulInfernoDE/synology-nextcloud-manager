@@ -1165,6 +1165,66 @@ async fn regular_backups_use_a_public_key_and_keep_the_newest() {
     assert!(c.call("GET", &url, None).await.unwrap().body["plan"].is_null());
 }
 
+/// A trial can be discarded: with the password, only while it is one, and
+/// the installation is forgotten; afterwards it can be imported again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_trial_can_be_discarded() {
+    use ncm_core::protocol::Request;
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let source = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0].clone();
+    conforms("InstanceSummary", &source);
+    assert_eq!(source["trial"], false);
+    let source = source["id"].as_str().unwrap().to_string();
+    let no = c.call("POST", &format!("/api/v1/instances/{source}/move-discard"), None).await.unwrap();
+    assert_eq!((no.status, no.body["code"].as_str()), (403, Some("step-up-required")));
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    // An installation no trial made is never removed.
+    let no = c.call("POST", &format!("/api/v1/instances/{source}/move-discard"), None).await.unwrap();
+    assert_eq!((no.status, no.body["code"].as_str()), (409, Some("move-not-trial")));
+    let pass = ncm_core::movepkg::passphrase_from(&[13; 30]);
+    let package = |final_state: bool| json!({ "target_dir": "/volume1/backup", "passphrase": pass, "final_state": final_state });
+    let exports = format!("/api/v1/instances/{source}/move-packages");
+    let made = c.call("POST", &exports, Some(package(false))).await.unwrap();
+    let dir = wait_job(&c, made.body["id"].as_str().unwrap()).await["result"]["dir"].as_str().unwrap().to_string();
+    let import = Some(json!({ "dir": dir, "passphrase": pass }));
+    let find = |list: &Value| list.as_array().unwrap().iter().find(|i| i["path"] == "/volume1/web/moved").cloned();
+    for _ in 0..2 {
+        let job = c.call("POST", "/api/v1/move/import", import.clone()).await.unwrap();
+        assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+        let trial = find(&c.call("GET", "/api/v1/instances", None).await.unwrap().body).expect("imported");
+        assert_eq!(trial["trial"], true);
+        let url = format!("/api/v1/instances/{}", trial["id"].as_str().unwrap());
+        assert_eq!(c.call("GET", &url, None).await.unwrap().body["summary"]["trial"], true);
+        let job = c.call("POST", &format!("{url}/move-discard"), None).await.unwrap();
+        assert_eq!(job.status, 200, "{job:?}");
+        let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+        assert_eq!((done["state"].as_str(), done["kind"].as_str()), (Some("done"), Some("move-discard")), "{done}");
+        assert!(find(&c.call("GET", "/api/v1/instances", None).await.unwrap().body).is_none());
+        assert_eq!(c.call("POST", &format!("{url}/move-discard"), None).await.unwrap().status, 404);
+    }
+    let requests = mock.nas.lock().unwrap().requests.clone();
+    let discarded: Vec<&str> = requests
+        .iter()
+        .filter_map(|r| if let Request::MoveDiscard { instance } = r { Some(instance.path.as_str()) } else { None })
+        .collect();
+    assert_eq!(discarded, ["/volume1/web/moved", "/volume1/web/moved"]);
+    assert!(c.call("GET", "/api/v1/audit", None).await.unwrap().body.to_string().contains("move-discard"));
+
+    // The final state is no trial any more.
+    let made = c.call("POST", &exports, Some(package(true))).await.unwrap();
+    let dir = wait_job(&c, made.body["id"].as_str().unwrap()).await["result"]["dir"].as_str().unwrap().to_string();
+    let job = c.call("POST", "/api/v1/move/import", Some(json!({ "dir": dir, "passphrase": pass }))).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let live = find(&c.call("GET", "/api/v1/instances", None).await.unwrap().body).expect("imported");
+    assert_eq!(live["trial"], false);
+    let no = c.call("POST", &format!("/api/v1/instances/{}/move-discard", live["id"].as_str().unwrap()), None).await.unwrap();
+    assert_eq!((no.status, no.body["code"].as_str()), (409, Some("move-not-trial")));
+}
+
 /// Other folders on the new NAS: the checks and the import use the folders
 /// here; the target follows the folders and the PHP profile's name.
 #[tokio::test(flavor = "multi_thread")]

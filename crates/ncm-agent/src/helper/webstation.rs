@@ -223,6 +223,16 @@ pub fn delete_php_profile(uuid: &str) -> Result<(), String> {
     webapi("SYNO.WebStation.PHP.Profile", "delete", 1, &[("uuids", json!([uuid]))]).map(|_| ())
 }
 
+/// Removes a portal (Web Station calls it `remove`, with `ids`).
+pub fn remove_portal(id: &str) -> Result<(), String> {
+    webapi("SYNO.WebStation.WebService.Portal", "remove", 1, &[("ids", json!([id]))]).map(|_| ())
+}
+
+/// Removes a service; its portals go first.
+pub fn remove_service(id: &str) -> Result<(), String> {
+    webapi("SYNO.WebStation.WebService.Service", "remove", 1, &[("ids", json!([id]))]).map(|_| ())
+}
+
 pub fn create_portal(service: &str, fqdn: &str, hsts: bool) -> Result<String, String> {
     let portal = json!({
         "fqdn": fqdn, "http_port": [80], "https_port": [443], "hsts": hsts, "acl": null,
@@ -257,6 +267,21 @@ pub fn reverse_proxy_to(port: u16) -> Option<Value> {
         "https": entry.pointer("/frontend/protocol").and_then(Value::as_u64) == Some(1),
         "timeout": entry.get("proxy_read_timeout").cloned().unwrap_or(Value::Null),
     }))
+}
+
+/// Removes the reverse proxy rules that lead to a port of this NAS;
+/// answers how many.
+pub fn remove_reverse_proxy_to(port: u16) -> Result<usize, String> {
+    let list = webapi("SYNO.Core.AppPortal.ReverseProxy", "list", 1, &[])?;
+    let ids: Vec<Value> = list
+        .get("entries")
+        .and_then(Value::as_array)
+        .map(|l| l.iter().filter(|e| leads_to(e, port)).filter_map(|e| e.get("UUID").cloned()).collect())
+        .unwrap_or_default();
+    if !ids.is_empty() {
+        webapi("SYNO.Core.AppPortal.ReverseProxy", "delete", 1, &[("uuids", json!(ids))])?;
+    }
+    Ok(ids.len())
 }
 
 fn leads_to(entry: &Value, port: u16) -> bool {

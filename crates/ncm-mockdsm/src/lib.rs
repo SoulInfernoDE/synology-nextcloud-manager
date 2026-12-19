@@ -442,6 +442,7 @@ impl Nas {
                     "profile": profile,
                 }))
             }
+            Request::MoveDiscard { .. } => ok(json!({ "removed": ["service", "containers", "program"] })),
             Request::MoveBack { .. } => {
                 self.observed.maintenance = false;
                 ok(json!({ "started_tasks": ["Nextcloud cron (mock)"] }))

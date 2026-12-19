@@ -209,6 +209,10 @@ pub struct InstanceSummary {
     /// brought back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved_at: Option<u64>,
+    /// Set up by a trial import: it can be discarded
+    /// (`POST /api/v1/instances/{id}/move-discard`).
+    #[serde(default)]
+    pub trial: bool,
 }
 
 /// Traffic light.

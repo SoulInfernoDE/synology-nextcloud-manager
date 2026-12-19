@@ -93,6 +93,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/instances/{id}/move-packages", get(move_packages).post(move_export))
         .route("/api/v1/instances/{id}/move-packages/{name}", axum::routing::delete(move_package_delete))
         .route("/api/v1/instances/{id}/move-back", post(move_back))
+        .route("/api/v1/instances/{id}/move-discard", post(move_discard))
         .route("/api/v1/instances/{id}/backup-plan", get(backup_plan).put(backup_plan_put).delete(backup_plan_delete))
         .route("/api/v1/instances/{id}/backup-plan/run", post(backup_plan_run))
         .route("/api/v1/move/key", post(move_key))
@@ -410,7 +411,7 @@ async fn instance_settings(State(app): State<Arc<App>>, Path(id): Path<String>) 
 // -------------------------------------------------------------- instances
 
 async fn instances(State(app): State<Arc<App>>) -> R<Vec<ncm_api::InstanceSummary>> {
-    Ok(Json(app.store.read(|s| s.instances.values().map(crate::state::InstanceRecord::summary).collect())))
+    Ok(Json(app.store.read(|s| s.instances.values().map(|r| s.summary_of(r)).collect())))
 }
 
 async fn discover(
@@ -444,7 +445,7 @@ fn known(app: &App, id: &str) -> Result<crate::state::InstanceRecord, Failure> {
 async fn instance(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<InstanceDetail> {
     let r = known(&app, &id)?;
     Ok(Json(InstanceDetail {
-        summary: r.summary(),
+        summary: app.store.read(|s| s.summary_of(&r)),
         observed: r.observed.clone(),
         profile: r.profile.clone(),
         findings: r.findings.clone(),
@@ -744,6 +745,19 @@ fn not_moved(app: &App, id: &str) -> Result<(), Failure> {
         return Err(fail(StatusCode::CONFLICT, "move-instance-moved"));
     }
     Ok(())
+}
+
+/// Discards a trial import (job). Needs step-up.
+async fn move_discard(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<ncm_api::Job> {
+    let r = known(&app, &id)?;
+    require_step_up(&app, &caller)?;
+    if !app.store.read(|s| s.move_trials.contains(&r.path)) {
+        return Err(fail(StatusCode::CONFLICT, "move-not-trial"));
+    }
+    if busy(&app) {
+        return Err(fail(StatusCode::CONFLICT, "busy"));
+    }
+    start(&app, &caller, Spec::MoveDiscard { instance: id.clone() }, "move-discard", &format!("{id} {}", r.path))
 }
 
 /// The way back on the old NAS after a final state: maintenance mode off,
@@ -1110,6 +1124,7 @@ async fn job_resume(State(app): State<Arc<App>>, Extension(caller): Extension<Ca
             | Spec::Restore { .. }
             | Spec::MoveExport { .. }
             | Spec::ConfigBackup { .. }
+            | Spec::MoveDiscard { .. }
             | Spec::MoveFetch { .. }
             | Spec::MoveImport { .. }
     );

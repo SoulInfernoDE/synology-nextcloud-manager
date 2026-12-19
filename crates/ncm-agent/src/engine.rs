@@ -612,6 +612,7 @@ pub fn run_job(run: &Run) -> Outcome {
             move_export(run, &instance, &target_dir, &passphrase, final_state)
         }
         Spec::ConfigBackup { instance } => config_backup(run, &instance),
+        Spec::MoveDiscard { instance } => move_discard(run, &instance),
         Spec::MoveInspect { dir, passphrase, path_map } => move_inspect(run, &dir, &passphrase, &path_map),
         Spec::MoveFetch { source, instance, name, target_dir } => move_fetch(run, &source, &instance, &name, &target_dir),
         Spec::MoveImport { dir, passphrase, path_map, database_root_password } => {
@@ -997,7 +998,7 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
     }
     run_group(run, 10, &online)?;
 
-    let id = adopt_imported(app, &instance, &name, &p);
+    let id = adopt_imported(app, &instance, &name, &p, !final_state);
     let last = names.len() - 1;
     run.start_step(last);
     match check(app, &id, true) {
@@ -1007,12 +1008,32 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
     Ok(Some(json!({ "instance": id, "final": final_state, "data_matches": cmp.matches })))
 }
 
+/// Removes a trial import and forgets the installation. The helper decides
+/// from its own record what goes.
+fn move_discard(run: &Run, instance: &str) -> Outcome {
+    let app = &run.app;
+    let record = app.store.read(|s| s.instances.get(instance).cloned()).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
+    run.set_steps(vec![step("step-move-discard")]);
+    let answer = exec_steps(run, &[Request::MoveDiscard { instance: record.reference() }], 0)?.pop().unwrap_or(Value::Null);
+    app.store.write(|s| {
+        s.instances.remove(instance);
+        s.move_imported.retain(|p| *p != record.path);
+        s.move_trials.retain(|p| *p != record.path);
+        s.backup_plans.remove(instance);
+    });
+    Ok(Some(json!({ "removed": answer.get("removed").cloned().unwrap_or(Value::Null) })))
+}
+
 /// Registers an imported installation with the package's target.
-fn adopt_imported(app: &App, instance: &InstanceRef, name: &str, p: &Profile) -> String {
+fn adopt_imported(app: &App, instance: &InstanceRef, name: &str, p: &Profile, trial: bool) -> String {
     let id = instance_id(instance.kind, &instance.path);
     app.store.write(|s| {
         if !s.move_imported.contains(&instance.path) {
             s.move_imported.push(instance.path.clone());
+        }
+        s.move_trials.retain(|t| *t != instance.path);
+        if trial {
+            s.move_trials.push(instance.path.clone());
         }
         let record = s.instances.entry(id.clone()).or_insert_with(|| InstanceRecord {
             id: id.clone(),
@@ -1171,7 +1192,7 @@ fn import_containers(
         Vec::new()
     };
     run_group(run, 11, &online)?;
-    let id = adopt_imported(app, &instance, &name, p);
+    let id = adopt_imported(app, &instance, &name, p, !final_state);
     run.start_step(12);
     match check(app, &id, true) {
         Ok(f) => run.end_step(12, StepState::Done, &format!("{} findings", f.len())),

@@ -1118,6 +1118,10 @@
             "description": "Webroot (native) or project folder (Docker).",
             "type": "string"
           },
+          "trial": {
+            "description": "Set up by a trial import: it can be discarded\n(`POST /api/v1/instances/{id}/move-discard`).",
+            "type": "boolean"
+          },
           "version": {
             "type": [
               "string",
@@ -4988,6 +4992,44 @@
           }
         },
         "summary": "After a final state: maintenance mode off and the background job tasks on again here; the installation is not moved any more",
+        "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/instances/{id}/move-discard": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a trial import, never the data folder (job)",
         "x-ncm-step-up": true
       }
     },

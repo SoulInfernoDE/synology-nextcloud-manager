@@ -254,6 +254,20 @@ Socket, den `config.php` nennt.
   für den Endstand eines Umzugs. Entfernt werden nur Pakete dieses Plans und
   erst, wenn ein neues vollständig ist.
 
+## Änderungen in 0.6.2
+
+- Was beim Verwerfen einer Probe entfernt wird, entscheidet das eigene
+  Protokoll des Helfers (nur root), nicht die Anfrage: welche Ordner, nach
+  Gerät und Inode, welches Profil, Projekt und welche Datenbank, und ob es
+  eine Probe war. Der Endstand, eine Installation außerhalb des
+  Wartungsmodus oder ersetzte Ordner werden abgelehnt.
+- Bevor etwas entfernt wird, muss der Datenordner getrennt von jedem Ordner
+  liegen, der geht, mit aufgelösten Links. Ordner werden über
+  Verzeichnis-Handles entfernt; Links darin werden entfernt, nie verfolgt.
+- In einem Projektordner gehen nur die Dateien des Managers; alles andere
+  bleibt, und dann auch der Ordner. Geheimnisse bleiben, weil andere
+  Installationen sie nutzen können.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

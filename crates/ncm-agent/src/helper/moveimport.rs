@@ -33,6 +33,22 @@ pub struct ImportRecord {
     pub php_profile: Option<String>,
     /// Container and database name the dump went into.
     pub database: Option<(String, String)>,
+    /// Trial (`true`) or final state; unknown for imports before 0.6.2.
+    #[serde(default)]
+    pub trial: Option<bool>,
+    /// The data folder, which nothing here ever removes.
+    #[serde(default)]
+    pub data: String,
+    /// The manager's project folder, if this import was the first to put a
+    /// project there.
+    #[serde(default)]
+    pub project: Option<String>,
+    /// The database folder of that project: path, device and inode.
+    #[serde(default)]
+    pub database_dir: Option<(String, (u64, u64))>,
+    /// Being removed: a stopped removal goes on.
+    #[serde(default)]
+    pub discarding: bool,
 }
 
 fn records() -> std::collections::BTreeMap<String, ImportRecord> {
@@ -42,6 +58,13 @@ fn records() -> std::collections::BTreeMap<String, ImportRecord> {
 fn record(webroot: &str, f: impl FnOnce(&mut ImportRecord)) -> Result<(), String> {
     let mut all = records();
     f(all.entry(webroot.to_string()).or_default());
+    let bytes = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
+    safe_fs::write_atomic(&files::move_imports_path(), &bytes, 0o600, Some((0, 0))).map_err(|e| e.to_string())
+}
+
+fn forget(webroot: &str) -> Result<(), String> {
+    let mut all = records();
+    all.remove(webroot);
     let bytes = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
     safe_fs::write_atomic(&files::move_imports_path(), &bytes, 0o600, Some((0, 0))).map_err(|e| e.to_string())
 }
@@ -150,6 +173,7 @@ pub fn import(
         MoveImportPart::Config => import_config(&c, &paths, docker),
         MoveImportPart::AppImage => app_image(&c, &manifest),
         MoveImportPart::Database => {
+            note_database_dir(&c, &paths)?;
             import_database(fd.as_fd(), &manifest, passphrase, &paths, &old_data, database_root_password, docker.then_some(&c))
         }
         MoveImportPart::DataCheck => data_check(fd.as_fd(), &manifest, passphrase, &paths),
@@ -204,6 +228,12 @@ fn import_project(c: &Contents, paths: &Paths) -> Result<Value, String> {
     if c.project_files.is_empty() {
         return Ok(json!({ "files": 0 }));
     }
+    // Whether the project is this import's own is only known before its
+    // first file is there.
+    let database = c.profile.as_ref().map(|p| p.paths.database.clone()).unwrap_or_default();
+    let own = record_of(&paths.webroot).project.as_deref() == Some(paths.project.as_str())
+        || (!Path::new(&paths.project).join("compose.yaml").exists() && empty_or_missing(Path::new(&database)));
+    record(&paths.webroot, |r| r.project = own.then(|| paths.project.clone()))?;
     for (rel, text) in &c.project_files {
         let file = project_file(rel, &paths.project).ok_or_else(|| format!("content-refused: {rel}"))?;
         // Values become placeholders again; the write fills them in and checks.
@@ -414,7 +444,12 @@ fn import_program(dir: BorrowedFd<'_>, m: &movepkg::Manifest, passphrase: &str, 
     let owner = owners(docker)?.program;
     safe_fs::set_owner_mode(root.as_fd(), Some(owner), 0o750).map_err(|e| e.to_string())?;
     let id = rustix::fs::fstat(&root).map(|st| safe_fs::file_id(&st)).map_err(|e| e.to_string())?;
-    record(&paths.webroot, |r| r.webroot_id = Some(id))?;
+    record(&paths.webroot, |r| {
+        r.webroot_id = Some(id);
+        r.trial = Some(m.kind == movepkg::PackageKind::Trial);
+        r.data.clone_from(&paths.data);
+        r.discarding = false;
+    })?;
     let part = m.files.iter().find(|f| f.name == movepkg::PROGRAM).cloned().ok_or("move-parts")?;
     let (reader, tally) = pkg::open_part(dir, &part, passphrase)?;
     let (count, rest) = extract_program(root.as_fd(), reader, Some(owner))?;
@@ -505,6 +540,23 @@ impl Database {
         self.sql(&self.user, &self.password, &["-N", &self.name], sql)?.trim().parse().map_err(|_| "answer".to_string())
     }
 
+    /// Empties the database. Its own account may do that to its own
+    /// database; the manager knows no root password for a container of the
+    /// user's own, so that is only the second try.
+    fn empty(&self) -> Result<(), String> {
+        let sql = movepkg::empty_database_sql(&self.name);
+        let first = match self.sql(&self.user, &self.password, &[], &sql) {
+            Ok(_) => return Ok(()),
+            Err(e) => e,
+        };
+        if self.container.is_some()
+            && let Some(root) = files::secret(ncm_core::config::secret::DB_ROOT)
+        {
+            return self.sql("root", &root, &[], &sql).map(|_| ()).map_err(|e| format!("move-database-empty: {e}"));
+        }
+        Err(format!("move-database-empty: {first}"))
+    }
+
     /// Name of the place in the record of an import.
     fn place(&self) -> String {
         self.container.clone().unwrap_or_else(|| "package:MariaDB10".into())
@@ -566,9 +618,8 @@ fn container_database(c: &Contents, project: &str) -> Result<Database, String> {
 
 /// The database `config.php` in the webroot names, and whether it is the
 /// MariaDB 10 package.
-fn native_database(m: &movepkg::Manifest, paths: &Paths) -> Result<(Database, bool), String> {
-    let php = m.php_version.clone();
-    let instance = InstanceRef { kind: ncm_api::InstanceKind::Native, path: paths.webroot.clone(), container: String::new(), php };
+fn native_database(php: &str, webroot: &str) -> Result<(Database, bool), String> {
+    let instance = InstanceRef { kind: ncm_api::InstanceKind::Native, path: webroot.into(), container: String::new(), php: php.into() };
     let code = "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode(['t'=>$CONFIG['dbtype']??'','h'=>$CONFIG['dbhost']??'','n'=>$CONFIG['dbname']??'','u'=>$CONFIG['dbuser']??'','p'=>$CONFIG['dbpassword']??'']);";
     let out = observe::php_code(&instance, code, 30);
     let c: Value = out.stdout.split_once("@@NCM@@").and_then(|(_, j)| serde_json::from_str(j.trim()).ok()).ok_or("db-config")?;
@@ -599,7 +650,7 @@ fn import_database(
 ) -> Result<Value, String> {
     let (db, in_package) = match docker {
         Some(c) => (container_database(c, &paths.project)?, false),
-        None => native_database(m, paths)?,
+        None => native_database(&m.php_version, &paths.webroot)?,
     };
     let mut tables = db.tables();
     if in_package {
@@ -629,15 +680,7 @@ fn import_database(
             if record_of(&paths.webroot).database != here {
                 return Err("move-database-not-empty".into());
             }
-            let sql = movepkg::empty_database_sql(&db.name);
-            if in_package {
-                // Its own account may do this to its own database.
-                db.sql(&db.user, &db.password, &[], &sql)
-            } else {
-                let root_pw = files::secret(ncm_core::config::secret::DB_ROOT).ok_or("secret-missing: db_root_password")?;
-                db.sql("root", &root_pw, &[], &sql)
-            }
-            .map_err(|e| format!("move-database-empty: {e}"))?;
+            db.empty()?;
         }
     }
     record(&paths.webroot, |r| r.database = here)?;
@@ -667,6 +710,171 @@ fn import_database(
         storage = true;
     }
     Ok(json!({ "bytes": n, "storage_renamed": storage }))
+}
+
+fn empty_or_missing(dir: &Path) -> bool {
+    match std::fs::read_dir(dir) {
+        Ok(mut d) => d.next().is_none(),
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+/// Keeps which database folder belongs to the import's own project.
+fn note_database_dir(c: &Contents, paths: &Paths) -> Result<(), String> {
+    let Some(p) = &c.profile else { return Ok(()) };
+    if record_of(&paths.webroot).project.is_none() || p.paths.database.is_empty() {
+        return Ok(());
+    }
+    let Ok(dir) = safe_fs::open_dir_nofollow(Path::new(&p.paths.database)) else { return Ok(()) };
+    let id = rustix::fs::fstat(&dir).map(|st| safe_fs::file_id(&st)).map_err(|e| e.to_string())?;
+    record(&paths.webroot, |r| r.database_dir = Some((p.paths.database.clone(), id)))
+}
+
+/// Removes a folder of the import if it still is the one it made.
+fn remove_own_dir(path: &str, id: Option<(u64, u64)>) -> Result<bool, String> {
+    let (parent, name) = path.rsplit_once('/').ok_or("path-refused")?;
+    let Ok(parent_real) = std::fs::canonicalize(parent) else { return Ok(false) };
+    if !ncm_core::validate::valid_managed_path(&format!("{}/{name}", parent_real.display())) {
+        return Err("path-refused".into());
+    }
+    remove_own_dir_in(&parent_real, name, id)
+}
+
+fn remove_own_dir_in(parent: &Path, name: &str, id: Option<(u64, u64)>) -> Result<bool, String> {
+    let parent_fd = safe_fs::open_dir_nofollow(parent).map_err(|e| e.to_string())?;
+    let stat = match rustix::fs::statat(&parent_fd, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(s) => s,
+        Err(rustix::io::Errno::NOENT) => return Ok(false),
+        Err(e) => return Err(e.to_string()),
+    };
+    if rustix::fs::FileType::from_raw_mode(stat.st_mode) != rustix::fs::FileType::Directory || Some(safe_fs::file_id(&stat)) != id {
+        return Err("move-folder-changed".into());
+    }
+    let cname = std::ffi::CString::new(name).map_err(|e| e.to_string())?;
+    safe_fs::remove_tree_at(parent_fd.as_fd(), &cname, 0).map_err(|e| format!("{name}: {e}"))?;
+    Ok(true)
+}
+
+/// Removes the manager's files of a project folder. Anything else in it
+/// stays, and then so does the folder.
+fn remove_project_files(project: &Path) -> Result<(), String> {
+    let dir = match safe_fs::open_dir_nofollow(project) {
+        Ok(d) => d,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    // The marker last: without it a stopped removal could not go on.
+    for name in ["compose.yaml", ".env", "conf", "sockets", files::PROJECT_MARKER] {
+        let cname = std::ffi::CString::new(name).map_err(|e| e.to_string())?;
+        safe_fs::remove_tree_at(dir.as_fd(), &cname, 0).map_err(|e| format!("{name}: {e}"))?;
+    }
+    let _ = rustix::fs::unlinkat(&dir, "backups", AtFlags::REMOVEDIR);
+    drop(dir);
+    let _ = std::fs::remove_dir(project);
+    Ok(())
+}
+
+/// Removes a trial import. Only the record decides what goes; the data
+/// folder, secrets and settings other installations share stay.
+pub fn discard(i: &InstanceRef) -> Result<Value, String> {
+    let docker = i.kind != ncm_api::InstanceKind::Native;
+    let (webroot, r) = records()
+        .into_iter()
+        .find(|(w, r)| if docker { r.project.as_deref() == Some(i.path.as_str()) } else { *w == i.path })
+        .ok_or("move-not-trial")?;
+    match r.trial {
+        Some(true) => {}
+        Some(false) => return Err("move-trial-live".into()),
+        None => return Err("move-not-trial".into()),
+    }
+    // Where everything really is, links resolved.
+    let real = |p: &str| std::fs::canonicalize(p).map_or_else(|_| p.to_string(), |r| r.to_string_lossy().into_owned());
+    let project = r.project.clone().unwrap_or_default();
+    let in_project = |name: &str| if project.is_empty() { String::new() } else { format!("{project}/{name}") };
+    let mut trees = vec![webroot.clone(), in_project("conf"), in_project("sockets")];
+    trees.extend(r.database_dir.iter().map(|(p, _)| p.clone()));
+    let mut all: Vec<String> = trees.iter().filter(|t| !t.is_empty()).map(|t| real(t)).collect();
+    all.extend(trees);
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    if !movepkg::data_is_apart(&r.data, &all) || !movepkg::data_is_apart(&real(&r.data), &all) {
+        return Err("move-trial-data-inside".into());
+    }
+    let config = std::fs::read_to_string(format!("{webroot}/config/config.php")).unwrap_or_default();
+    if !r.discarding && !config.is_empty() && !movepkg::php_config_true(&config, "maintenance") {
+        return Err("move-trial-online".into());
+    }
+    record(&webroot, |x| x.discarding = true)?;
+
+    let mut removed: Vec<&str> = Vec::new();
+    // 1. The address, so nothing is served half removed.
+    if !docker && let Some(service) = webstation::service_for_root(&webroot) {
+        for (portal, _) in webstation::portals().iter().filter(|(_, s)| *s == service.id) {
+            webstation::remove_portal(&portal.id)?;
+        }
+        webstation::remove_service(&service.id)?;
+        if webstation::services().iter().any(|s| s.id == service.id) {
+            return Err("service-still-there".into());
+        }
+        remove_nginx_rules(&service.id)?;
+        removed.push("service");
+    }
+    // 2. Database and containers.
+    if project.is_empty() {
+        if r.database.is_some() && !config.is_empty() {
+            let (db, _) = native_database(&i.php, &webroot)?;
+            if r.database != Some((db.place(), db.name.clone())) {
+                return Err("move-database-changed".into());
+            }
+            db.empty()?;
+            removed.push("database content");
+        }
+    } else if Path::new(&project).join("compose.yaml").is_file() {
+        let port = std::fs::read_to_string(Path::new(&project).join("compose.yaml")).ok().and_then(|t| movepkg::compose_app_port(&t));
+        super::ops::compose(&project, ncm_core::protocol::ComposeAction::Down)?;
+        if let Some(port) = port {
+            webstation::remove_reverse_proxy_to(port)?;
+        }
+        removed.push("containers");
+    }
+    // 3. The PHP profile, unless another website took it up.
+    if let Some(name) = &r.php_profile
+        && let Some(uuid) = webstation::php_profile_by_name(name).and_then(|p| p.get("uuid").and_then(Value::as_str).map(str::to_string))
+        && !webstation::services().iter().any(|s| s.php_profile_uuid.as_deref() == Some(uuid.as_str()))
+    {
+        webstation::delete_php_profile(&uuid)?;
+        removed.push("PHP profile");
+    }
+    // 4. Program, database folder and project files.
+    if remove_own_dir(&webroot, r.webroot_id)? {
+        removed.push("program");
+    }
+    if let Some((path, id)) = &r.database_dir
+        && remove_own_dir(path, Some(*id))?
+    {
+        removed.push("database folder");
+    }
+    if !project.is_empty() {
+        remove_project_files(Path::new(&project))?;
+        removed.push("project");
+    }
+    forget(&webroot)?;
+    Ok(json!({ "removed": removed, "log": format!("removed: {}; kept: {}", removed.join(", "), r.data) }))
+}
+
+/// The manager's nginx rules of a service that is gone.
+fn remove_nginx_rules(service: &str) -> Result<(), String> {
+    let Some(path) = ncm_core::config::nginx::user_conf_path(service) else { return Ok(()) };
+    if !Path::new(&path).is_file() {
+        return Ok(());
+    }
+    std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    if let Some(dir) = Path::new(&path).parent() {
+        let _ = std::fs::remove_dir(dir);
+    }
+    if super::exec::Run::new("/usr/bin/nginx", ["-t"]).timeout(30).run().ok() {
+        let _ = super::exec::Run::new("/usr/syno/bin/synosystemctl", ["reload", "nginx"]).timeout(60).run();
+    }
+    Ok(())
 }
 
 /// Compares the data folder on this NAS with the package's inventory:
@@ -714,6 +922,68 @@ mod tests {
         // Unpacking again over existing files is refused, nothing is written over.
         let root = safe_fs::open_dir_nofollow(dst.path()).unwrap();
         assert!(extract_program(root.as_fd(), archive.as_slice(), None).is_err());
+    }
+
+    #[test]
+    fn only_the_imports_own_folder_is_removed() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let id = |p: &Path| std::fs::metadata(p).map(|m| (m.dev(), m.ino())).ok();
+        let own = dir.path().join("nc");
+        std::fs::create_dir_all(own.join("apps")).unwrap();
+        std::fs::write(own.join("apps/a"), "x").unwrap();
+        // Links in it are removed, never followed.
+        let data = dir.path().join("data");
+        std::fs::create_dir(&data).unwrap();
+        std::fs::write(data.join("file"), "keep").unwrap();
+        std::os::unix::fs::symlink(&data, own.join("data")).unwrap();
+        // Another folder of that name, or an unknown one, stays.
+        assert_eq!(remove_own_dir_in(dir.path(), "nc", id(&data)).unwrap_err(), "move-folder-changed");
+        assert_eq!(remove_own_dir_in(dir.path(), "nc", None).unwrap_err(), "move-folder-changed");
+        assert!(own.join("apps/a").is_file());
+        assert_eq!(remove_own_dir_in(dir.path(), "nc", id(&own)), Ok(true));
+        assert!(!own.exists());
+        assert_eq!(std::fs::read_to_string(data.join("file")).unwrap(), "keep");
+        // Going on after a stop: what is gone is fine.
+        assert_eq!(remove_own_dir_in(dir.path(), "nc", None), Ok(false));
+        // A link in its place is not followed either.
+        std::os::unix::fs::symlink(&data, dir.path().join("nc")).unwrap();
+        assert!(remove_own_dir_in(dir.path(), "nc", id(&data)).is_err());
+        assert!(data.join("file").is_file());
+    }
+
+    #[test]
+    fn a_project_folder_keeps_what_is_not_the_managers() {
+        let dir = tempfile::tempdir().unwrap();
+        let make = |name: &str| {
+            let p = dir.path().join(name);
+            std::fs::create_dir_all(p.join("conf")).unwrap();
+            std::fs::create_dir_all(p.join("sockets/mysqld")).unwrap();
+            std::fs::create_dir_all(p.join("backups")).unwrap();
+            for f in ["compose.yaml", ".env", "conf/redis.conf", files::PROJECT_MARKER] {
+                std::fs::write(p.join(f), "x").unwrap();
+            }
+            p
+        };
+        let clean = make("clean");
+        remove_project_files(&clean).unwrap();
+        assert!(!clean.exists());
+        remove_project_files(&clean).unwrap();
+        let used = make("used");
+        std::fs::write(used.join("backups/dump.sql"), "keep").unwrap();
+        std::fs::create_dir(used.join("mydata")).unwrap();
+        remove_project_files(&used).unwrap();
+        let mut left: Vec<String> =
+            std::fs::read_dir(&used).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["backups", "mydata"]);
+        assert!(empty_or_missing(&used.join("mydata")) && empty_or_missing(&used.join("none")) && !empty_or_missing(&used));
+    }
+
+    #[test]
+    fn records_of_older_versions_are_read() {
+        let r: ImportRecord = serde_json::from_str(r#"{"webroot_id":[1,2],"php_profile":"NC","database":["c","d"]}"#).unwrap();
+        assert_eq!((r.trial, r.project, r.discarding), (None, None, false));
     }
 
     #[test]

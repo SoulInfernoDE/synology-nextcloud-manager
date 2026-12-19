@@ -52,6 +52,10 @@ pub enum Spec {
         #[serde(default)]
         final_state: bool,
     },
+    /// Remove a trial import.
+    MoveDiscard {
+        instance: String,
+    },
     /// One regular configuration backup by the installation's plan.
     ConfigBackup {
         instance: String,
@@ -99,6 +103,7 @@ impl Spec {
             Self::Drift => "drift",
             Self::MoveExport { .. } => "move-export",
             Self::ConfigBackup { .. } => "config-backup",
+            Self::MoveDiscard { .. } => "move-discard",
             Self::MoveInspect { .. } => "move-inspect",
             Self::MoveFetch { .. } => "move-fetch",
             Self::MoveImport { .. } => "move-import",
@@ -112,6 +117,7 @@ impl Spec {
             | Self::Restore { instance, .. }
             | Self::Update { instance, .. }
             | Self::ConfigBackup { instance }
+            | Self::MoveDiscard { instance }
             | Self::MoveExport { instance, .. } => Some(instance.clone()),
             _ => None,
         }

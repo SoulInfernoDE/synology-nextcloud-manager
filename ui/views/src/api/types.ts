@@ -83,6 +83,7 @@ export interface InstanceSummary {
   counts: FindingCounts;
   checked_at: number | null;
   moved_at?: number | null;
+  trial?: boolean;
 }
 
 export interface Finding {

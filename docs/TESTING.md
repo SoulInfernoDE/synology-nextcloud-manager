@@ -243,4 +243,14 @@ PHP 8.4 and Container Manager. Scenarios:
     failure is noted and the earlier backups stay. Both installations keep
     running.
 
+31. **Discarding a trial:** for an nginx installation with the manager's own
+    project, one with a Compose project of the user's own and one in
+    containers, a trial is imported and discarded. Web Station's services,
+    portals and profiles are as before, program, project and database folder
+    are gone, and every file of the data folder has the same checksum. The
+    user's own containers keep running with an empty database, and importing
+    twice works there although the manager does not know the root password.
+    An installation no trial made and a trial outside maintenance mode are
+    refused by the helper itself.
+
 Test addresses use `example.test`; no real system is involved.

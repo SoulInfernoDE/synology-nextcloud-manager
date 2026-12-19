@@ -4,6 +4,20 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.2
+
+- New: **discard a trial** (page "Move to a new NAS" of the trial). Removes
+  what the trial import made: the Web Station service and its address, the
+  PHP profile, the program folder, the manager's containers of this import
+  and the content of the database. The data folder is never touched. An
+  installation that is live or not in maintenance mode is refused.
+- Fixed: with database and Redis in a Compose project of your own, importing
+  a second time (the final state after a trial) asked for a root password
+  the manager does not have, and stopped. The installation's own account
+  now empties its database.
+- Fixed: an import step was given up after ten minutes, too short for a big
+  database. It now has as long as making the package.
+
 ## 0.6.1
 
 - New: **regular configuration backup** (page "Move to a new NAS"). Every

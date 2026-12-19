@@ -355,6 +355,12 @@ pub enum Request {
     MoveBack {
         instance: InstanceRef,
     },
+    /// Remove a trial import: exactly what the helper's own record says the
+    /// import made, never the data folder, and only while the installation
+    /// is in maintenance mode.
+    MoveDiscard {
+        instance: InstanceRef,
+    },
     /// The clear manifest of a move package and whether its parts are there.
     MovePackageInfo {
         dir: String,
@@ -637,7 +643,7 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             }
             Ok(())
         }
-        Request::MoveBack { instance } => check_instance(instance),
+        Request::MoveBack { instance } | Request::MoveDiscard { instance } => check_instance(instance),
         Request::MovePackageInfo { dir } | Request::MovePackageDelete { dir } => {
             if crate::movepkg::valid_package_dir(dir) {
                 Ok(())

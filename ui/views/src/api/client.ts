@@ -102,6 +102,7 @@ export class Api {
       passphrase,
       final_state: finalState,
     });
+  moveDiscard = (id: string) => this.call<T.Job>('POST', `/api/v1/instances/${id}/move-discard`);
   moveBack = (id: string) => this.call<unknown>('POST', `/api/v1/instances/${id}/move-back`);
   deleteMovePackage = (id: string, name: string) =>
     this.call<unknown>('DELETE', `/api/v1/instances/${id}/move-packages/${name}`);

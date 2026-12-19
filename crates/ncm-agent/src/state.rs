@@ -122,6 +122,7 @@ impl InstanceRecord {
             counts,
             checked_at: self.checked_at,
             moved_at: self.moved_at,
+            trial: false,
         }
     }
 
@@ -167,9 +168,19 @@ pub struct State {
     /// Webroots set up by a move import (a later import may replace them).
     #[serde(default)]
     pub move_imported: Vec<String>,
+    /// Those of them that are still trials (by path).
+    #[serde(default)]
+    pub move_trials: Vec<String>,
     /// Regular configuration backups, by installation.
     #[serde(default)]
     pub backup_plans: BTreeMap<String, ncm_api::BackupPlanState>,
+}
+
+impl State {
+    /// The summary of an installation, with what only the whole state knows.
+    pub fn summary_of(&self, r: &InstanceRecord) -> InstanceSummary {
+        InstanceSummary { trial: self.move_trials.contains(&r.path), ..r.summary() }
+    }
 }
 
 /// A move package the manager wrote, by installation.

@@ -185,6 +185,13 @@ configuration, database and Redis containers, database, app, reverse proxy.
 Errors: `move-image-older`, `move-image-too-new`, `move-image-unreadable`,
 `move-app-timeout`.
 
+**Discarding a trial.** `trial` in an installation's summary says that a
+trial import set it up. `POST /api/v1/instances/{id}/move-discard` (step-up)
+removes it (job `move-discard`) and forgets the installation. The helper
+refuses with `move-trial-live` (final state), `move-trial-online` (not in
+maintenance mode), `move-trial-data-inside`, `move-folder-changed` and
+`move-not-trial`; a stopped removal goes on when it is started again.
+
 **Regular backups.** `POST /api/v1/move/key` answers a new key pair
 (`secret_key`, `recipient`); neither is stored. `PUT
 /api/v1/instances/{id}/backup-plan` (step-up) sets the plan: `enabled`,

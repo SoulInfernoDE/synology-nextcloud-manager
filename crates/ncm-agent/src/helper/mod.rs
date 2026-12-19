@@ -358,6 +358,7 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::MoveImport { dir, passphrase, part, path_map, database_root_password } => {
             result(moveimport::import(&dir, &passphrase, part, &path_map, &database_root_password))
         }
+        Request::MoveDiscard { instance } => result(moveimport::discard(&instance)),
         Request::MoveBack { instance } => {
             let off = observe::occ(&instance, &["maintenance:mode".to_string(), "--off".to_string()], 300);
             if !off.ok() {

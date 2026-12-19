@@ -25,6 +25,10 @@
   let copied = $state(false);
   let finalState = $state(false);
   const moved = $derived(!!s.current?.moved_at);
+  const trial = $derived(!!s.current?.trial);
+  // Discarding a trial: the installation is gone from the list afterwards.
+  let discardJob = $state<Job | null>(null);
+  let discardOk = $state(false);
 
   // All-in-One brings its own backup; the helper refuses foreign containers.
   const movable = $derived(s.current?.kind === 'native' || s.current?.kind === 'docker');
@@ -98,6 +102,18 @@
     }
   }
 
+  async function discard() {
+    if (!s.selected || !discardOk) return;
+    if (!(await s.ensureStepUp())) return;
+    error = null;
+    try {
+      discardJob = await s.api.moveDiscard(s.selected);
+      discardOk = false;
+    } catch (e) {
+      error = s.message(e);
+    }
+  }
+
   async function remove(p: MovePackage) {
     if (!s.selected || !confirm(t('move-delete-confirm'))) return;
     if (!(await s.ensureStepUp())) return;
@@ -113,6 +129,28 @@
 <div class="stack">
   <h1>{t('move-title')}</h1>
   <p>{t('move-text')}</p>
+  {#if trial}
+    <section class="card stack">
+      <h2>{t('move-trial-title')}</h2>
+      <p>{t('move-trial-text')}</p>
+      <label class="check"
+        ><input type="checkbox" bind:checked={discardOk} />
+        {t('move-trial-confirm', { path: s.current?.path ?? '' })}</label
+      >
+      <div>
+        <button
+          class="btn"
+          onclick={discard}
+          disabled={!discardOk || discardJob?.state === 'running'}>{t('move-trial-discard')}</button
+        >
+      </div>
+    </section>
+  {/if}
+  {#if discardJob}
+    <section class="card">
+      <JobProgress job={discardJob} ondone={() => s.refresh()} />
+    </section>
+  {/if}
   <section class="card stack">
     <h2>{t('move-contains-title')}</h2>
     <ul>

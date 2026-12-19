@@ -245,6 +245,19 @@ its empty database through the socket that `config.php` names.
   final state of a move. Only packages this plan made are removed, and only
   after a new one is complete.
 
+## Changes in 0.6.2
+
+- Discarding a trial is decided by the helper's own record (root only), not
+  by the request: which folders, by device and inode, which profile, project
+  and database, and whether it was a trial. The final state, an installation
+  outside maintenance mode, or folders that were replaced are refused.
+- Before anything is removed, the data folder must lie apart from every
+  folder that goes, with links resolved. Folders are removed on directory
+  handles; links in them are removed, never followed.
+- In a project folder only the manager's own files go; what else is in it
+  stays, and so does the folder. Secrets stay, since other installations may
+  use them.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

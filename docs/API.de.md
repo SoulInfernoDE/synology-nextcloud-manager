@@ -198,6 +198,14 @@ Konfiguration, Container für Datenbank und Redis, Datenbank, App, Reverse
 Proxy. Fehler: `move-image-older`, `move-image-too-new`,
 `move-image-unreadable`, `move-app-timeout`.
 
+**Eine Probe verwerfen.** `trial` in der Zusammenfassung einer Installation
+sagt, dass ein Probe-Import sie eingerichtet hat. `POST
+/api/v1/instances/{id}/move-discard` (Step-up) entfernt sie (Auftrag
+`move-discard`) und vergisst die Installation. Der Helfer lehnt ab mit
+`move-trial-live` (Endstand), `move-trial-online` (nicht im Wartungsmodus),
+`move-trial-data-inside`, `move-folder-changed` und `move-not-trial`; ein
+angehaltenes Entfernen geht weiter, wenn es erneut gestartet wird.
+
 **Regelmäßige Sicherungen.** `POST /api/v1/move/key` antwortet mit einem
 neuen Schlüsselpaar (`secret_key`, `recipient`); nichts davon wird
 gespeichert. `PUT /api/v1/instances/{id}/backup-plan` (Step-up) setzt den

@@ -273,4 +273,14 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     und die früheren Sicherungen bleiben. Beide Installationen laufen
     weiter.
 
+31. **Eine Probe verwerfen:** Für eine nginx-Installation mit dem Projekt des
+    Managers, eine mit einem eigenen Compose-Projekt des Nutzers und eine in
+    Containern wird eine Probe importiert und verworfen. Dienste, Portale und
+    Profile von Web Station sind wie vorher, Programm-, Projekt- und
+    Datenbank-Ordner sind weg, und jede Datei des Datenordners hat dieselbe
+    Prüfsumme. Die eigenen Container des Nutzers laufen mit leerer Datenbank
+    weiter, und zweimaliges Importieren klappt dort, obwohl der Manager das
+    root-Passwort nicht kennt. Eine Installation, die keine Probe ist, und
+    eine Probe außerhalb des Wartungsmodus lehnt der Helfer selbst ab.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.
