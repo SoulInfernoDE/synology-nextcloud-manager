@@ -133,6 +133,9 @@ pub struct SystemFacts {
     pub web_station: bool,
     pub container_manager: bool,
     pub apache24: bool,
+    /// SynoCommunity's Redis package.
+    #[serde(default)]
+    pub redis_package: bool,
     /// Network interfaces, e.g. `eth0`, `ovs_eth0`, `bond0`.
     pub interfaces: Vec<String>,
     pub volumes: Vec<VolumeInfo>,

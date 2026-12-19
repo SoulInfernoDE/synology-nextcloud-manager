@@ -64,6 +64,8 @@ pub struct Nas {
     /// Database and Redis of the packaged installation are a Compose
     /// project of the user's own.
     pub foreign_project: bool,
+    /// The packaged installation uses nginx and the Redis package.
+    pub nginx_package: bool,
 }
 
 impl Nas {
@@ -138,6 +140,7 @@ impl Nas {
                 web_station: true,
                 container_manager: true,
                 apache24: true,
+                redis_package: false,
                 interfaces: vec!["eth0".into()],
                 volumes: vec![ncm_api::VolumeInfo {
                     path: "/volume1".into(),
@@ -390,23 +393,29 @@ impl Nas {
                 }
                 let kind =
                     self.move_packages.get(dir).and_then(|m| m["kind"].as_str().map(str::to_string)).unwrap_or_else(|| "trial".into());
+                let mut profile = ncm_api::Profile {
+                    hostname: "cloud.example.test".into(),
+                    paths: ncm_api::Paths { webroot: "/volume1/web/moved".into(), ..Default::default() },
+                    ..Default::default()
+                };
+                if self.nginx_package {
+                    profile.runtime.web_server = ncm_api::WebServer::Nginx;
+                    profile.cache.kind = ncm_api::CacheKind::RedisPackage;
+                }
                 ok(json!({
                     "kind": kind, "created_at": 1_766_000_000u64, "manager_version": "mock", "nextcloud_version": "35.0.3",
                     "php_version": "8.4", "database": "mysql", "database_version": "11.8.9-MariaDB", "dsm_version": "7.3.2-86009",
                     "architecture": "x86_64", "size": 4000, "hostname": "cloud.example.test", "webroot": "/volume1/web/moved",
-                    "data": "/volume1/moved-data", "project": "/volume1/docker/moved", "backend": "apache", "php_profile": "NC",
+                    "data": "/volume1/moved-data", "project": "/volume1/docker/moved",
+                    "backend": if self.nginx_package { "nginx" } else { "apache" }, "php_profile": "NC",
                     "hsts": true, "trusted_domains": ["cloud.example.test"], "secrets": ["db_password", "redis_password"],
                     "config_files": ["config.php"],
                     "project_files": if self.foreign_project { json!([]) } else { json!(["compose.yaml", ".env"]) },
-                    "blocks": ["apache_user_conf"],
+                    "blocks": if self.nginx_package { json!(["redis_package_conf"]) } else { json!(["apache_user_conf"]) },
                     "cron_tasks": ["Nextcloud cron"], "apps": 51, "program_files": 28759, "program_bytes": 800_000_000u64,
                     "program_links": 121, "program_refused": 0, "database_bytes": 600_000, "data_folders": 3, "data_files": 81,
                     "data_bytes": 77_000_000u64, "data_marker": true, "checks": [],
-                    "profile": ncm_api::Profile {
-                        hostname: "cloud.example.test".into(),
-                        paths: ncm_api::Paths { webroot: "/volume1/web/moved".into(), ..Default::default() },
-                        ..Default::default()
-                    },
+                    "profile": profile,
                 }))
             }
             Request::MoveBack { .. } => {

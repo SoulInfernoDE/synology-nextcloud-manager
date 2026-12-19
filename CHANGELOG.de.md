@@ -4,6 +4,25 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.5.7
+
+- Neu: **Auch Installationen mit nginx ziehen um** (Seite „Umzug auf ein
+  neues NAS“). Der Import legt einen nginx-Dienst an und schreibt die Regeln
+  des Managers für Nextcloud, bevor die Adresse online geht. Eigene Regeln
+  sind nicht im Paket; die Prüfung sagt das, und Sie ergänzen sie danach
+  wieder.
+- Neu: **Redis aus dem Paket von SynoCommunity.** Die Prüfung sagt, ob das
+  Paket auf dem neuen NAS installiert ist; der Import übernimmt Socket,
+  Passwort und Speichergrenze und startet das Paket neu. Einstellungen, die
+  der Manager dort schon für eine andere Installation pflegt, bleiben, wie
+  sie sind.
+- Den Apache-Block des Managers übernehmen nur noch Installationen, die
+  Apache nutzen.
+- Behoben: Nach einem Probe-Import meldete die Prüfung eines neueren Pakets
+  den Ordner der Probe selbst als belegt, und die Seite bot dann keinen
+  Import an. Nach einer Probe ließ sich der Endstand so nicht über die Seite
+  einrichten.
+
 ## 0.5.6
 
 - Neu: **andere Ordner auf dem neuen NAS** (Seite „Umzug auf ein neues

@@ -3572,6 +3572,10 @@
             },
             "type": "array"
           },
+          "redis_package": {
+            "description": "SynoCommunity's Redis package.",
+            "type": "boolean"
+          },
           "timezone": {
             "type": "string"
           },

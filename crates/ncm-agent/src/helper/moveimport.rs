@@ -214,18 +214,32 @@ fn import_php_cli(c: &Contents, m: &movepkg::Manifest) -> Result<Value, String> 
     Ok(json!({ "written": true }))
 }
 
+/// The manager's blocks this installation needs. `redis_block_here` says
+/// whether the Redis package here already has one (another installation
+/// uses it): that one stays.
+fn wanted_block(name: &str, p: Option<&ncm_api::Profile>, redis_block_here: bool) -> Option<BlockFile> {
+    match name {
+        "apache_user_conf" if p.is_none_or(|p| p.runtime.web_server == ncm_api::WebServer::Apache) => Some(BlockFile::ApacheUserConf),
+        "sysctl" => Some(BlockFile::Sysctl),
+        "redis_package_conf" if p.is_some_and(|p| p.cache.kind == ncm_api::CacheKind::RedisPackage) && !redis_block_here => {
+            Some(BlockFile::RedisPackageConf)
+        }
+        _ => None,
+    }
+}
+
 fn import_blocks(c: &Contents) -> Result<Value, String> {
+    let redis_block_here = !files::read_block(BlockFile::RedisPackageConf).trim().is_empty();
     let mut written = 0;
     for (name, body) in &c.blocks {
-        let file = match name.as_str() {
-            "apache_user_conf" => BlockFile::ApacheUserConf,
-            "sysctl" => BlockFile::Sysctl,
-            // The packages' own blocks come with the packages, not here.
-            _ => continue,
-        };
+        let Some(file) = wanted_block(name, c.profile.as_ref(), redis_block_here) else { continue };
         let body = files::mask(body);
         ncm_core::config::guard::block_file(file, &body).map_err(|e| format!("content-refused: {}", e.0))?;
-        super::write_block(file, &body, "move-import")?;
+        let answer = super::write_block(file, &body, "move-import")?;
+        // The package reads its configuration only when it starts.
+        if file == BlockFile::RedisPackageConf && answer.get("changed").and_then(Value::as_bool) == Some(true) {
+            super::redis::restart_package()?;
+        }
         written += 1;
     }
     Ok(json!({ "blocks": written }))
@@ -539,6 +553,20 @@ mod tests {
         // Unpacking again over existing files is refused, nothing is written over.
         let root = safe_fs::open_dir_nofollow(dst.path()).unwrap();
         assert!(extract_program(root.as_fd(), archive.as_slice(), None).is_err());
+    }
+
+    #[test]
+    fn only_the_blocks_the_installation_needs() {
+        let mut p = ncm_api::Profile::default();
+        assert_eq!(wanted_block("apache_user_conf", Some(&p), false), Some(BlockFile::ApacheUserConf));
+        assert_eq!(wanted_block("redis_package_conf", Some(&p), false), None);
+        assert_eq!(wanted_block("mariadb10_cnf", Some(&p), false), None);
+        p.runtime.web_server = ncm_api::WebServer::Nginx;
+        p.cache.kind = ncm_api::CacheKind::RedisPackage;
+        assert_eq!(wanted_block("apache_user_conf", Some(&p), false), None);
+        assert_eq!(wanted_block("sysctl", Some(&p), false), Some(BlockFile::Sysctl));
+        assert_eq!(wanted_block("redis_package_conf", Some(&p), false), Some(BlockFile::RedisPackageConf));
+        assert_eq!(wanted_block("redis_package_conf", Some(&p), true), None);
     }
 
     fn evil(path: &str, kind: tar::EntryType, link: Option<&str>) -> Vec<u8> {

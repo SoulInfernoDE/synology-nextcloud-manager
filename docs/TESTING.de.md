@@ -230,4 +230,15 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     und Integritätsprüfung sind wie vorher. Ein Durchlauf, der nach dem
     Dienst und vor dem Portal stoppte, bekommt das Portal beim nächsten.
 
+27. **nginx und das Redis-Paket:** Eine nginx-Installation wird auf dem
+    Test-DSM aus ihrem Paket ein zweites Mal eingerichtet, mit anderen
+    Ordnern und anderer Adresse. Der neue Dienst ist ein nginx-Dienst mit den
+    Regeln des Managers und dem Socket des übernommenen PHP-Profils;
+    `config/`, `data/` und `occ` antworten mit 404, die Anmeldeseite mit 200,
+    WebDAV mit 401, während der Probe mit 503. Benutzer, Apps und
+    Integritätsprüfung gleichen der ersten Installation. Das Redis-Paket
+    bekommt den Block des Managers und antwortet mit dem übernommenen
+    Passwort; Apache-Block und Einstellungen der Kommandozeile bleiben, wie
+    sie waren.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

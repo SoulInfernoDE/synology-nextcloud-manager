@@ -434,6 +434,20 @@ pub fn target_checks(i: &ncm_api::MoveInspection, facts: &ncm_api::SystemFacts, 
     if i.backend == "apache" {
         out.push(check("move-check-apache", if facts.apache24 { Ok } else { Critical }, &[]));
     }
+    if let Some(p) = &i.profile {
+        // The user's own nginx rules are not in the package: the import
+        // writes the manager's.
+        if p.runtime.web_server == ncm_api::WebServer::Nginx && p.kept.leave_web_conf {
+            out.push(check("move-check-nginx-rules", Warning, &[]));
+        }
+        if p.cache.kind == ncm_api::CacheKind::RedisPackage {
+            out.push(check("move-check-redis-package", if facts.redis_package { Ok } else { Critical }, &[]));
+            // Set up by hand on the old NAS: so it has to be here.
+            if !i.blocks.iter().any(|b| b == "redis_package_conf") {
+                out.push(check("move-check-redis-package-own", Warning, &[]));
+            }
+        }
+    }
     // Database and Redis in a Compose project of the user's own: the
     // manager does not start foreign compose files as root; the user brings
     // the project (without its database folder) and starts it first.
@@ -736,6 +750,33 @@ $CONFIG = array (
         assert!(s.contains(&("move-check-container-manager".to_string(), ncm_api::Severity::Ok)), "{s:?}");
         i.project_files = vec!["compose.yaml".into()];
         assert!(!states(&target_checks(&i, &facts(), &[])).iter().any(|(k, _)| k == "move-check-own-containers"));
+    }
+
+    #[test]
+    fn nginx_and_the_redis_package_are_checked() {
+        use ncm_api::Severity::{Critical, Ok, Warning};
+        let mut i = inspection();
+        i.backend = "nginx".into();
+        let mut p = ncm_api::Profile::default();
+        p.runtime.web_server = ncm_api::WebServer::Nginx;
+        p.cache.kind = ncm_api::CacheKind::RedisPackage;
+        i.profile = Some(Box::new(p.clone()));
+        i.blocks = vec!["redis_package_conf".into()];
+        let mut f = facts();
+        f.apache24 = false;
+        let s = states(&target_checks(&i, &f, &[]));
+        assert!(s.contains(&("move-check-redis-package".to_string(), Critical)), "{s:?}");
+        assert!(!s.iter().any(|(k, _)| k.starts_with("move-check-apache") || k.starts_with("move-check-nginx")), "{s:?}");
+        f.redis_package = true;
+        let s = states(&target_checks(&i, &f, &[]));
+        assert!(s.contains(&("move-check-redis-package".to_string(), Ok)), "{s:?}");
+        assert!(s.iter().all(|(_, state)| *state < Warning), "{s:?}");
+        p.kept.leave_web_conf = true;
+        i.profile = Some(Box::new(p));
+        i.blocks.clear();
+        let s = states(&target_checks(&i, &f, &[]));
+        assert!(s.contains(&("move-check-nginx-rules".to_string(), Warning)), "{s:?}");
+        assert!(s.contains(&("move-check-redis-package-own".to_string(), Warning)), "{s:?}");
     }
 
     #[test]

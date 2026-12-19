@@ -143,7 +143,7 @@ x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
   gelesen. Das `result` des Auftrags ist eine `MoveInspection`: Versionen,
   Adresse, Ordner, Webserver, Zählwerte und die Namen (nie die Werte) der
   Geheimnisse, dazu `checks` gegen dieses NAS (PHP-Version, Web Station,
-  Apache, Container Manager, Volumes, Platz, schon belegter Webroot oder
+  Apache, Redis-Paket, eigene nginx-Regeln, Container Manager, Volumes, Platz, schon belegter Webroot oder
   belegte Adresse, Architektur, mitzunehmender Datenordner und
   mitzunehmendes Zertifikat). Eine falsche Passphrase lässt den Auftrag mit
   `move-passphrase` scheitern.

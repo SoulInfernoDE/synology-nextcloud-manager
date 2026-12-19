@@ -728,6 +728,13 @@ async fn a_trial_import_sets_the_installation_up() {
     for entry in std::fs::read_dir(mock.app.paths.jobs()).unwrap() {
         assert!(!std::fs::read_to_string(entry.unwrap().path()).unwrap().contains(&pass));
     }
+    // Checking a package again after the trial finds no problem: the app
+    // offers the import (and so the final state) only then.
+    let again = c.call("POST", "/api/v1/move/inspect", body.clone()).await.unwrap();
+    let report = wait_job(&c, again.body["id"].as_str().unwrap()).await;
+    let problems: Vec<&serde_json::Value> =
+        report["result"]["checks"].as_array().unwrap().iter().filter(|c| c["state"] == "critical").collect();
+    assert!(problems.is_empty(), "{problems:?}");
     // Again: allowed, the earlier import is not "another installation".
     let again = c.call("POST", "/api/v1/move/import", body).await.unwrap();
     assert_eq!(wait_job(&c, again.body["id"].as_str().unwrap()).await["state"], "done");
@@ -876,6 +883,75 @@ async fn own_containers_are_left_to_the_user() {
     assert!(!requests.iter().any(|r| matches!(r, Request::Compose { .. } | Request::EnsureFolder { .. })), "{requests:?}");
     assert!(!mock.nas.lock().unwrap().imported.contains(&Part::Project));
     assert!(mock.nas.lock().unwrap().imported.contains(&Part::Database));
+}
+
+/// nginx with the Redis package: the package must be here; the service is an
+/// nginx one and has the manager's rules before its portal goes online.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_nginx_package_gets_its_rules_first() {
+    use ncm_core::protocol::{ManagedFile, Request, WebStation};
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    {
+        let mut nas = mock.nas.lock().unwrap();
+        nas.nginx_package = true;
+        nas.observed.web_service.as_mut().unwrap().backend = "nginx".into();
+        nas.observed.nginx_user_conf_managed = true;
+    }
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    let pass = ncm_core::movepkg::passphrase_from(&[4; 30]);
+    let made = c
+        .call(
+            "POST",
+            &format!("/api/v1/instances/{id}/move-packages"),
+            Some(json!({ "target_dir": "/volume1/backup", "passphrase": pass })),
+        )
+        .await
+        .unwrap();
+    let dir = wait_job(&c, made.body["id"].as_str().unwrap()).await["result"]["dir"].as_str().unwrap().to_string();
+    let body = Some(json!({ "dir": dir, "passphrase": pass }));
+    // Rules the manager wrote are not the user's own in the package.
+    let exported = mock
+        .nas
+        .lock()
+        .unwrap()
+        .requests
+        .iter()
+        .find_map(|r| if let Request::MoveExport { profile, .. } = r { profile.clone() } else { None })
+        .expect("target in the package");
+    assert_eq!((exported.runtime.web_server, exported.kept.leave_web_conf), (ncm_api::WebServer::Nginx, false));
+    // Without the Redis package the import does not start.
+    let job = c.call("POST", "/api/v1/move/import", body.clone()).await.unwrap();
+    let failed = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(failed["error"]["code"], "move-not-ready", "{failed}");
+    assert!(failed.to_string().contains("move-check-redis-package"), "{failed}");
+    let before = {
+        let mut nas = mock.nas.lock().unwrap();
+        nas.facts.redis_package = true;
+        nas.requests.len()
+    };
+    let job = c.call("POST", "/api/v1/move/import", body).await.unwrap();
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let requests = mock.nas.lock().unwrap().requests[before..].to_vec();
+    let rules = requests
+        .iter()
+        .position(|r| matches!(r, Request::WriteFile { file: ManagedFile::NginxUserConf { .. }, content, .. } if content.contains("/run/php-fpm/php-2fe24e96-58dc-418d-a3ee-844c0b944456.sock")))
+        .expect("nginx rules");
+    for r in &requests {
+        ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
+        if let Request::WebStation { call: WebStation::CreateService { backend, .. }, .. } = r {
+            assert_eq!(*backend, 0);
+        }
+    }
+    if let Some(portal) = requests.iter().position(|r| matches!(r, Request::WebStation { call: WebStation::CreatePortal { .. }, .. })) {
+        assert!(rules < portal, "rules come before the portal");
+    }
 }
 
 /// Other folders on the new NAS: the checks and the import use the folders

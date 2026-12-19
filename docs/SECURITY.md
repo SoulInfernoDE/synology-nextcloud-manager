@@ -197,6 +197,16 @@ its empty database through the socket that `config.php` names.
   row, with the folders quoted for SQL and the table prefix limited to
   letters, digits and `_`.
 
+## Changes in 0.5.7
+
+- An nginx service set up from a package gets the manager's rules, written
+  from the target and tested with `nginx -t`, before its portal exists: nginx
+  ignores `.htaccess`, so without them `config/` and `data/` would be served.
+  nginx rules of the old NAS are never taken over from a package.
+- The manager's block of the Redis package passes the same allowlist as
+  before (socket, password, memory). A block that is already here is not
+  written over.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

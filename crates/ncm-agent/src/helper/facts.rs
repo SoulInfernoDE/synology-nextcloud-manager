@@ -90,6 +90,7 @@ pub fn facts() -> SystemFacts {
         web_station: installed("WebStation"),
         container_manager: installed("ContainerManager") || installed("Docker"),
         apache24: installed("Apache2.4"),
+        redis_package: installed("redis"),
         interfaces,
         volumes,
         timezone_label,

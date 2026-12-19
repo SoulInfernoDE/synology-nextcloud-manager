@@ -133,8 +133,8 @@ Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password
   manifest, the program archive is read by the rules the import applies.
   The job's `result` is a `MoveInspection`: versions, address, folders,
   web server, counts and the names (never the values) of the secrets, plus
-  `checks` against this NAS (PHP version, Web Station, Apache, Container
-  Manager, volumes, room, a webroot or address already used, architecture,
+  `checks` against this NAS (PHP version, Web Station, Apache, the Redis
+  package, nginx rules of the user's own, Container Manager, volumes, room, a webroot or address already used, architecture,
   data folder and certificate to bring along). A wrong passphrase fails the
   job with `move-passphrase`.
 

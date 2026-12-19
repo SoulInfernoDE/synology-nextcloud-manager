@@ -635,13 +635,22 @@ fn move_export(run: &Run, instance: &str, target_dir: &str, passphrase: &str, fi
         .map(|p| p.paths.project.clone())
         .filter(|p| ncm_core::protocol::valid_project(p) && record.surroundings.project_managed)
         .unwrap_or_default();
+    let mut profile = record.profile.clone();
+    // nginx rules belong to one service: if the manager wrote them, there
+    // are no rules of the user's own to point out on the new NAS.
+    if let Some(p) = &mut profile
+        && p.runtime.web_server == WebServer::Nginx
+        && record.observed.as_ref().is_some_and(|o| o.nginx_user_conf_managed)
+    {
+        p.kept.leave_web_conf = false;
+    }
     let request = Request::MoveExport {
         instance: record.reference(),
         target_dir: target_dir.to_string(),
         passphrase: passphrase.to_string(),
         kind: if final_state { ncm_core::movepkg::PackageKind::Final } else { ncm_core::movepkg::PackageKind::Trial },
         project,
-        profile: record.profile.clone().map(Box::new),
+        profile: profile.map(Box::new),
     };
     run.set_steps(vec![step("step-move-package")]);
     let answer = exec_steps(run, &[request], 0)?.pop().unwrap_or(Value::Null);
@@ -683,6 +692,21 @@ fn moved_inspection(i: ncm_api::MoveInspection, map: &ncm_core::movepkg::PathMap
         .map_err(|_| ApiError::new("move-path-map-invalid", "error-move-path-map-invalid"))
 }
 
+/// The installations a package must not collide with: not those an earlier
+/// import made, which a newer package replaces.
+fn other_installations(app: &App) -> Vec<ncm_core::movepkg::Known> {
+    app.store.read(|s| {
+        s.instances
+            .values()
+            .filter(|r| !s.move_imported.contains(&r.path))
+            .map(|r| ncm_core::movepkg::Known {
+                webroot: r.path.clone(),
+                hostname: r.profile.as_ref().map(|p| p.hostname.clone()).unwrap_or_default(),
+            })
+            .collect()
+    })
+}
+
 fn move_inspect(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::movepkg::PathMap) -> Outcome {
     if passphrase.is_empty() {
         return Err(ApiError::new("move-passphrase-missing", "error-move-passphrase-missing"));
@@ -696,16 +720,7 @@ fn move_inspect(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::mov
     let mut inspection = moved_inspection(inspection, path_map)?;
     run.start_step(1);
     let system = facts(&run.app);
-    let known: Vec<ncm_core::movepkg::Known> = run.app.store.read(|s| {
-        s.instances
-            .values()
-            .map(|r| ncm_core::movepkg::Known {
-                webroot: r.path.clone(),
-                hostname: r.profile.as_ref().map(|p| p.hostname.clone()).unwrap_or_default(),
-            })
-            .collect()
-    });
-    inspection.checks = ncm_core::movepkg::target_checks(&inspection, &system, &known);
+    inspection.checks = ncm_core::movepkg::target_checks(&inspection, &system, &other_installations(&run.app));
     let problems = inspection.checks.iter().filter(|c| c.state == Severity::Critical).count();
     run.end_step(1, StepState::Done, &format!("{problems} problems"));
     serde_json::to_value(&inspection).map(Some).map_err(|_| ApiError::new("internal", "error-generic"))
@@ -753,22 +768,12 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
         run.end_step(0, StepState::Failed, "no target");
         return Err(ApiError::new("move-no-profile", "error-move-no-profile"));
     };
-    if p.runtime.kind != RuntimeKind::Native || p.runtime.web_server != WebServer::Apache {
+    if p.runtime.kind != RuntimeKind::Native {
         run.end_step(0, StepState::Failed, "runtime");
         return Err(ApiError::new("move-runtime-later", "error-move-runtime-later"));
     }
     let system = facts(app);
-    let known: Vec<ncm_core::movepkg::Known> = app.store.read(|s| {
-        s.instances
-            .values()
-            .filter(|r| !s.move_imported.contains(&r.path))
-            .map(|r| ncm_core::movepkg::Known {
-                webroot: r.path.clone(),
-                hostname: r.profile.as_ref().map(|p| p.hostname.clone()).unwrap_or_default(),
-            })
-            .collect()
-    });
-    inspection.checks = ncm_core::movepkg::target_checks(&inspection, &system, &known);
+    inspection.checks = ncm_core::movepkg::target_checks(&inspection, &system, &other_installations(app));
     let problems: Vec<String> = inspection.checks.iter().filter(|c| c.state == Severity::Critical).map(|c| c.key.clone()).collect();
     if !problems.is_empty() {
         run.end_step(0, StepState::Failed, &problems.join(", "));
@@ -891,6 +896,7 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
         .and_then(|v| serde_json::from_value::<Observed>(v).ok());
     let service_there = observed.as_ref().and_then(|o| o.web_service.as_ref().map(|w| w.id.clone()));
     let portal_there = observed.as_ref().is_some_and(|o| o.portal.is_some());
+    let is_nginx = p.runtime.web_server == WebServer::Nginx;
     // A stopped earlier run may have made the service but not the portal.
     let web = match service_there {
         Some(service) if portal_there => Ok((service, false)),
@@ -899,7 +905,7 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
             .ask(&Request::WebStation {
                 call: WebStation::CreateService {
                     root: p.paths.webroot.clone(),
-                    backend: 2,
+                    backend: if is_nginx { 0 } else { 2 },
                     php_profile: profile_uuid.clone(),
                     display_name: format!("Nextcloud {}", p.hostname),
                     timeout: p.web.timeout_seconds,
@@ -909,6 +915,15 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
             .map(|v| (v.get("id").and_then(Value::as_str).unwrap_or_default().to_string(), true)),
     }
     .and_then(|(service, portal)| {
+        // The manager's rules before the address goes online: without them
+        // nginx would serve folders Nextcloud keeps closed.
+        if is_nginx {
+            app.ask(&Request::WriteFile {
+                file: ManagedFile::NginxUserConf { service: service.clone() },
+                content: nginx::native_user_conf(&p, &format!("/run/php-fpm/php-{profile_uuid}.sock")),
+                backup: "move-import".into(),
+            })?;
+        }
         if portal {
             app.ask(&Request::WebStation {
                 call: WebStation::CreatePortal { service: service.clone(), fqdn: p.hostname.clone(), hsts: p.web.hsts },
@@ -924,6 +939,10 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
             run.end_step(8, StepState::Failed, &format!("{}: {}", e.code(), e.log()));
             return Err(helper_error(&e));
         }
+    }
+    if is_nginx {
+        // The rules are the manager's from here on.
+        p.kept.leave_web_conf = false;
     }
     run_group(
         run,

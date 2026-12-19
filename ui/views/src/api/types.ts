@@ -37,6 +37,7 @@ export interface SystemFacts {
   web_station: boolean;
   container_manager: boolean;
   apache24: boolean;
+  redis_package?: boolean;
   interfaces: string[];
   volumes: {
     path: string;

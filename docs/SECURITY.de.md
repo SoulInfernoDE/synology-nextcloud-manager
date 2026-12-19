@@ -201,6 +201,17 @@ Socket, den `config.php` nennt.
   Datenordners, mit für SQL maskierten Ordnern und einem Tabellenpräfix aus
   Buchstaben, Ziffern und `_`.
 
+## Änderungen in 0.5.7
+
+- Ein aus einem Paket eingerichteter nginx-Dienst bekommt die Regeln des
+  Managers, aus dem Soll geschrieben und mit `nginx -t` getestet, bevor es
+  sein Portal gibt: nginx beachtet `.htaccess` nicht, ohne die Regeln wären
+  `config/` und `data/` abrufbar. nginx-Regeln des alten NAS werden nie aus
+  einem Paket übernommen.
+- Der Block des Managers im Redis-Paket durchläuft dieselbe Positivliste wie
+  bisher (Socket, Passwort, Speicher). Ein hier schon vorhandener Block wird
+  nicht überschrieben.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

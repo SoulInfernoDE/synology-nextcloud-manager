@@ -206,4 +206,13 @@ PHP 8.4 and Container Manager. Scenarios:
     web answers and the integrity check are as before. A run stopped after
     the service but before the portal gets the portal on the next run.
 
+27. **nginx and the Redis package:** an nginx installation is set up a second
+    time on the test DSM from its package, with other folders and another
+    address. The new service is an nginx one with the manager's rules and the
+    imported PHP profile's socket; `config/`, `data/` and `occ` answer 404,
+    the sign-in page 200, WebDAV 401, and 503 during the trial. Users, apps
+    and the integrity check equal the first installation. The Redis package
+    gets the manager's block and answers with the password taken over; the
+    Apache block and the command line settings stay as they were.
+
 Test addresses use `example.test`; no real system is involved.
