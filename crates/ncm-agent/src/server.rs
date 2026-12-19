@@ -93,6 +93,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/instances/{id}/move-packages", get(move_packages).post(move_export))
         .route("/api/v1/instances/{id}/move-packages/{name}", axum::routing::delete(move_package_delete))
         .route("/api/v1/instances/{id}/move-back", post(move_back))
+        .route("/api/v1/instances/{id}/backup-plan", get(backup_plan).put(backup_plan_put).delete(backup_plan_delete))
+        .route("/api/v1/instances/{id}/backup-plan/run", post(backup_plan_run))
+        .route("/api/v1/move/key", post(move_key))
         .route("/api/v1/instances/{id}/move-packages/{name}/files/{file}", get(move_package_file))
         .route("/api/v1/move/passphrase", post(move_passphrase))
         .route("/api/v1/move/inspect", post(move_inspect))
@@ -665,6 +668,76 @@ async fn move_export(
     start(&app, &caller, spec, action, &format!("{id} {target}"))
 }
 
+/// The regular configuration backup of an installation and how it went.
+async fn backup_plan(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<ncm_api::BackupPlanState> {
+    known(&app, &id)?;
+    Ok(Json(app.store.read(|s| s.backup_plans.get(&id).cloned()).unwrap_or_default()))
+}
+
+/// Sets the plan. Needs step-up: whoever sets the key can open every later
+/// backup.
+async fn backup_plan_put(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(mut plan): Json<ncm_api::BackupPlan>,
+) -> R<ncm_api::BackupPlanState> {
+    let r = known(&app, &id)?;
+    if r.kind == ncm_api::InstanceKind::Aio {
+        return Err(fail(StatusCode::BAD_REQUEST, "move-native-only"));
+    }
+    require_step_up(&app, &caller)?;
+    plan.target_dir = plan.target_dir.trim_end_matches('/').to_string();
+    if let Some(problem) = ncm_core::movepkg::backup_plan_problem(&plan) {
+        return Err(fail(StatusCode::BAD_REQUEST, problem));
+    }
+    if ncm_core::validate::is_inside(&plan.target_dir, &r.path) {
+        return Err(fail(StatusCode::BAD_REQUEST, "move-target-invalid"));
+    }
+    if crate::helper::movepkg::parse_recipient(&plan.recipient).is_none() {
+        return Err(fail(StatusCode::BAD_REQUEST, "backup-key-invalid"));
+    }
+    // The end of the key tells keys apart; all of it would flood the log.
+    let detail = format!("{id} {} …{}", plan.target_dir, &plan.recipient[plan.recipient.len().saturating_sub(12)..]);
+    let state = app.store.write(|s| {
+        let b = s.backup_plans.entry(id.clone()).or_default();
+        b.plan = Some(plan);
+        b.last_error = None;
+        b.clone()
+    });
+    record(&app, &caller, "backup-plan", &detail, "ok");
+    Ok(Json(state))
+}
+
+/// Ends the regular backup; backups made so far stay.
+async fn backup_plan_delete(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<Value> {
+    known(&app, &id)?;
+    require_step_up(&app, &caller)?;
+    app.store.write(|s| s.backup_plans.remove(&id));
+    record(&app, &caller, "backup-plan-delete", &id, "ok");
+    Ok(Json(json!({ "removed": true })))
+}
+
+/// Makes a backup by the plan now.
+async fn backup_plan_run(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<ncm_api::Job> {
+    known(&app, &id)?;
+    require_step_up(&app, &caller)?;
+    not_moved(&app, &id)?;
+    if app.store.read(|s| s.backup_plans.get(&id).is_none_or(|b| b.plan.is_none())) {
+        return Err(fail(StatusCode::NOT_FOUND, "backup-plan-missing"));
+    }
+    if busy(&app) {
+        return Err(fail(StatusCode::CONFLICT, "busy"));
+    }
+    start(&app, &caller, Spec::ConfigBackup { instance: id.clone() }, "config-backup", &id)
+}
+
+/// A new key pair for regular backups: shown once, never stored.
+async fn move_key() -> R<ncm_api::MoveKey> {
+    let (secret_key, recipient) = crate::helper::movepkg::new_key();
+    Ok(Json(ncm_api::MoveKey { secret_key, recipient }))
+}
+
 /// Changes refused while the installation counts as moved.
 fn not_moved(app: &App, id: &str) -> Result<(), Failure> {
     if app.store.read(|s| s.instances.get(id).is_some_and(|r| r.moved_at.is_some())) {
@@ -1036,6 +1109,7 @@ async fn job_resume(State(app): State<Arc<App>>, Extension(caller): Extension<Ca
             | Spec::Install { .. }
             | Spec::Restore { .. }
             | Spec::MoveExport { .. }
+            | Spec::ConfigBackup { .. }
             | Spec::MoveFetch { .. }
             | Spec::MoveImport { .. }
     );

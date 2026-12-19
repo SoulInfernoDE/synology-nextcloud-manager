@@ -48,10 +48,29 @@ impl<W: Write> Write for Counted<W> {
     }
 }
 
+/// What the parts are encrypted with.
+pub enum Lock<'a> {
+    Passphrase(&'a str),
+    /// A public key; whoever writes the package cannot open it again.
+    Recipient(age::pq::Recipient),
+}
+
+/// A public age key with a valid checksum.
+pub fn parse_recipient(text: &str) -> Option<age::pq::Recipient> {
+    ncm_core::movepkg::recipient_form(text).then(|| text.parse().ok()).flatten()
+}
+
+/// A new key pair: secret key and public key.
+pub fn new_key() -> (String, String) {
+    use age::secrecy::ExposeSecret;
+    let identity = age::pq::Identity::generate();
+    (identity.to_string().expose_secret().to_string(), identity.to_public().to_string())
+}
+
 /// Where and how the parts are written.
 pub struct Target<'a> {
     pub dir: BorrowedFd<'a>,
-    pub passphrase: &'a str,
+    pub lock: Lock<'a>,
     pub log_n: u8,
     /// Owner of the files (root and the administrators' group); `None` in tests.
     pub owner: Option<(u32, u32)>,
@@ -72,9 +91,15 @@ pub fn encrypt_part<T>(
 ) -> Result<(T, PartFile), String> {
     let file = create(t, name)?;
     let counted = Counted { inner: BufWriter::with_capacity(1 << 20, file), hasher: Sha256::new(), size: 0 };
-    let mut recipient = age::scrypt::Recipient::new(SecretString::from(t.passphrase.to_owned()));
-    recipient.set_work_factor(t.log_n);
-    let encryptor = age::Encryptor::with_recipients(std::iter::once(&recipient as &dyn age::Recipient)).map_err(|e| e.to_string())?;
+    let recipient: Box<dyn age::Recipient> = match &t.lock {
+        Lock::Passphrase(p) => {
+            let mut r = age::scrypt::Recipient::new(SecretString::from((*p).to_owned()));
+            r.set_work_factor(t.log_n);
+            Box::new(r)
+        }
+        Lock::Recipient(r) => Box::new(r.clone()),
+    };
+    let encryptor = age::Encryptor::with_recipients(std::iter::once(recipient.as_ref())).map_err(|e| e.to_string())?;
     let mut stream = encryptor.wrap_output(counted).map_err(|e| e.to_string())?;
     let answer = fill(&mut stream)?;
     let mut counted = stream.finish().map_err(|e| format!("{name}: {e}"))?;
@@ -85,12 +110,17 @@ pub fn encrypt_part<T>(
     Ok((answer, PartFile { name: name.into(), size, sha256: hex::encode(hasher.finalize()) }))
 }
 
-/// Opens an encrypted part (for checks and, later, the import).
+/// Opens an encrypted part, with its passphrase or a secret age key.
 pub fn decrypt_part<R: Read>(file: R, passphrase: &str) -> Result<impl Read + use<R>, String> {
     let decryptor = age::Decryptor::new(io::BufReader::new(file)).map_err(|e| format!("move-part-invalid: {e}"))?;
-    let mut identity = age::scrypt::Identity::new(SecretString::from(passphrase.to_owned()));
-    identity.set_max_work_factor(WORK_FACTOR + 2);
-    decryptor.decrypt(std::iter::once(&identity as &dyn age::Identity)).map_err(|e| format!("move-passphrase: {e}"))
+    let identity: Box<dyn age::Identity> = if passphrase.starts_with(ncm_core::movepkg::SECRET_KEY_PREFIX) {
+        Box::new(passphrase.parse::<age::pq::Identity>().map_err(|e| format!("move-passphrase: {e}"))?)
+    } else {
+        let mut i = age::scrypt::Identity::new(SecretString::from(passphrase.to_owned()));
+        i.set_max_work_factor(WORK_FACTOR + 2);
+        Box::new(i)
+    };
+    decryptor.decrypt(std::iter::once(identity.as_ref())).map_err(|e| format!("move-passphrase: {e}"))
 }
 
 /// What went into the program part.
@@ -474,6 +504,8 @@ pub struct ExportRequest<'a> {
     pub instance: &'a InstanceRef,
     pub target_dir: &'a str,
     pub passphrase: &'a str,
+    /// Public key instead of the passphrase; empty without one.
+    pub recipient: &'a str,
     pub kind: PackageKind,
     pub project: &'a str,
     pub profile: Option<ncm_api::Profile>,
@@ -482,6 +514,11 @@ pub struct ExportRequest<'a> {
 /// Writes a move package and answers its folder, manifest and counts.
 pub fn export(r: &ExportRequest<'_>) -> Result<Value, String> {
     let i = r.instance;
+    let lock = if r.recipient.is_empty() {
+        Lock::Passphrase(r.passphrase)
+    } else {
+        Lock::Recipient(parse_recipient(r.recipient).ok_or("backup-key-invalid")?)
+    };
     let nc = installation(i)?;
     if nc.version.is_empty() || nc.data.is_empty() {
         return Err("nextcloud-config".into());
@@ -526,7 +563,7 @@ pub fn export(r: &ExportRequest<'_>) -> Result<Value, String> {
         )
         .map_err(|e| e.to_string())?;
         let owner = (0, group_administrators());
-        let t = Target { dir: dir.as_fd(), passphrase: r.passphrase, log_n: WORK_FACTOR, owner: Some(owner) };
+        let t = Target { dir: dir.as_fd(), lock, log_n: WORK_FACTOR, owner: Some(owner) };
         let counts = write_package(r, &t, &place, &nc)?;
         safe_fs::set_owner_mode(dir.as_fd(), Some(owner), 0o750).map_err(|e| e.to_string())?;
         Ok(counts)
@@ -588,6 +625,7 @@ fn write_package(
         database_version: db_version,
         dsm_version: facts::facts().dsm_version,
         architecture: std::env::consts::ARCH.into(),
+        public_key: !r.recipient.is_empty(),
         files: Vec::new(),
     };
     let secrets: BTreeMap<String, String> =
@@ -966,7 +1004,7 @@ mod tests {
     use super::*;
 
     fn target<'a>(dir: &'a OwnedFd, pass: &'a str) -> Target<'a> {
-        Target { dir: dir.as_fd(), passphrase: pass, log_n: 10, owner: None }
+        Target { dir: dir.as_fd(), lock: Lock::Passphrase(pass), log_n: 10, owner: None }
     }
 
     #[test]
@@ -987,6 +1025,28 @@ mod tests {
         assert!(wrong.is_err());
         // A part is never written over.
         assert!(encrypt_part(&target(&dir, pass), "x.age", |_| Ok(())).is_err());
+    }
+
+    #[test]
+    fn parts_for_a_public_key_open_only_with_its_secret_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let fd = safe_fs::open_dir_nofollow(dir.path()).unwrap();
+        let (secret, public) = new_key();
+        assert!(secret.starts_with(ncm_core::movepkg::SECRET_KEY_PREFIX) && ncm_core::movepkg::valid_passphrase(&secret));
+        assert!(ncm_core::movepkg::recipient_form(&public), "{public}");
+        // One wrong letter breaks the checksum.
+        let last = if public.ends_with('q') { "p" } else { "q" };
+        assert!(parse_recipient(&format!("{}{last}", &public[..public.len() - 1])).is_none());
+        let t = Target { dir: fd.as_fd(), lock: Lock::Recipient(parse_recipient(&public).unwrap()), log_n: 10, owner: None };
+        encrypt_part(&t, movepkg::CONFIG, |w| w.write_all(b"secret content").map_err(|e| e.to_string())).unwrap();
+        let bytes = std::fs::read(dir.path().join(movepkg::CONFIG)).unwrap();
+        assert!(!bytes.windows(6).any(|w| w == b"secret"));
+        let mut text = String::new();
+        decrypt_part(bytes.as_slice(), &secret).unwrap().read_to_string(&mut text).unwrap();
+        assert_eq!(text, "secret content");
+        for wrong in [new_key().0.as_str(), public.as_str(), "a passphrase of some length", "AGE-SECRET-KEY-PQ-1broken-text"] {
+            assert!(decrypt_part(bytes.as_slice(), wrong).err().is_some_and(|e| e.starts_with("move-passphrase")), "{wrong}");
+        }
     }
 
     #[test]
@@ -1096,6 +1156,7 @@ mod tests {
             database_version: "11.8.9-MariaDB".into(),
             dsm_version: "7.4".into(),
             architecture: "x86_64".into(),
+            public_key: false,
             files: Vec::new(),
         };
         let contents = Contents {

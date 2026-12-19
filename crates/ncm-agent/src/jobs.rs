@@ -52,6 +52,10 @@ pub enum Spec {
         #[serde(default)]
         final_state: bool,
     },
+    /// One regular configuration backup by the installation's plan.
+    ConfigBackup {
+        instance: String,
+    },
     /// Check a move package on this NAS; the passphrase is not stored.
     MoveInspect {
         dir: String,
@@ -94,6 +98,7 @@ impl Spec {
             Self::Diagnostics => "diagnostics",
             Self::Drift => "drift",
             Self::MoveExport { .. } => "move-export",
+            Self::ConfigBackup { .. } => "config-backup",
             Self::MoveInspect { .. } => "move-inspect",
             Self::MoveFetch { .. } => "move-fetch",
             Self::MoveImport { .. } => "move-import",
@@ -106,6 +111,7 @@ impl Spec {
             | Self::Apply { instance, .. }
             | Self::Restore { instance, .. }
             | Self::Update { instance, .. }
+            | Self::ConfigBackup { instance }
             | Self::MoveExport { instance, .. } => Some(instance.clone()),
             _ => None,
         }

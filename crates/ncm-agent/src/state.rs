@@ -167,6 +167,9 @@ pub struct State {
     /// Webroots set up by a move import (a later import may replace them).
     #[serde(default)]
     pub move_imported: Vec<String>,
+    /// Regular configuration backups, by installation.
+    #[serde(default)]
+    pub backup_plans: BTreeMap<String, ncm_api::BackupPlanState>,
 }
 
 /// A move package the manager wrote, by installation.
@@ -176,6 +179,9 @@ pub struct StoredMovePackage {
     pub name: String,
     pub dir: String,
     pub created_at: u64,
+    /// Made by the regular configuration backup.
+    #[serde(default)]
+    pub scheduled: bool,
 }
 
 /// The state behind a lock, saved after each change.

@@ -341,11 +341,12 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         }
         Request::PackageRestart { .. } => result(redis::restart_package()),
         Request::CronDisable { name } => result(tasks::disable_cron(&name).map(|()| json!({}))),
-        Request::MoveExport { instance, target_dir, passphrase, kind, project, profile } => {
+        Request::MoveExport { instance, target_dir, passphrase, recipient, kind, project, profile } => {
             result(movepkg::export(&movepkg::ExportRequest {
                 instance: &instance,
                 target_dir: &target_dir,
                 passphrase: &passphrase,
+                recipient: &recipient,
                 kind,
                 project: &project,
                 profile: profile.map(|p| *p),

@@ -4,6 +4,22 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.1
+
+- Neu: **Regelmäßige Konfigurationssicherung** (Seite „Umzug auf ein neues
+  NAS“). Alle paar Tage erstellt der Manager zu einer gewählten Stunde ein
+  Umzugspaket der Installation: alles außer dem Datenordner. Überzählige
+  Sicherungen werden entfernt, nur die dieses Plans und erst, wenn eine neue
+  da ist.
+- Die Sicherungen werden für einen öffentlichen Schlüssel verschlüsselt. Der
+  Manager erzeugt das Schlüsselpaar, zeigt den geheimen Schlüssel einmal und
+  behält nur den öffentlichen. So kann er Sicherungen erstellen, aber nicht
+  öffnen. Es sind quantensichere age-Schlüssel.
+- Prüfen und Importieren eines Pakets nehmen statt der Passphrase auch den
+  geheimen Schlüssel.
+- Eine fehlgeschlagene Sicherung wird auf der Seite angezeigt und nach sechs
+  Stunden erneut versucht; ein NAS, das ausgeschaltet war, holt sie nach.
+
 ## 0.6.0
 
 - Neu: **Auch Container-Installationen ziehen um**, wenn der Manager sie

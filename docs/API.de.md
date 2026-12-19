@@ -198,6 +198,18 @@ Konfiguration, Container für Datenbank und Redis, Datenbank, App, Reverse
 Proxy. Fehler: `move-image-older`, `move-image-too-new`,
 `move-image-unreadable`, `move-app-timeout`.
 
+**Regelmäßige Sicherungen.** `POST /api/v1/move/key` antwortet mit einem
+neuen Schlüsselpaar (`secret_key`, `recipient`); nichts davon wird
+gespeichert. `PUT /api/v1/instances/{id}/backup-plan` (Step-up) setzt den
+Plan: `enabled`, `target_dir`, `recipient` (ein öffentlicher quantensicherer
+age-Schlüssel, `age1pq1…`), `every_days` (1 bis 30), `hour` (0 bis 23,
+Zeitzone des NAS), `keep` (1 bis 50). `GET` antwortet mit dem Plan und
+`last_at`, `last_try` und `last_error`, `DELETE` (Step-up) beendet ihn und
+lässt die Sicherungen stehen, `POST …/backup-plan/run` (Step-up) erstellt
+sofort eine (Auftrag `config-backup`). Solche Pakete haben `scheduled` und
+`public_key` gesetzt; Prüfen und Importieren nehmen den geheimen Schlüssel
+(`AGE-SECRET-KEY-PQ-1…`) in `passphrase`.
+
 **Endstand und Umschalten.** `POST /api/v1/instances/{id}/move-packages`
 mit `"final_state": true` schaltet den Wartungsmodus an und die Aufgaben für
 Hintergrundjobs der Installation aus, bevor das Paket entsteht (beides wird

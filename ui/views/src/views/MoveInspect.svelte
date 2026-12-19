@@ -102,7 +102,7 @@
     />
   </label>
   <label class="field"
-    >{t('move-passphrase')}<input
+    >{t('move-passphrase-or-key')}<input
       type="password"
       autocomplete="off"
       bind:value={passphrase}
@@ -195,7 +195,7 @@
           {t(report.kind === 'final' ? 'move-import-final-text' : 'move-import-text')}
         </p>
         <label class="field"
-          >{t('move-passphrase')}<input
+          >{t('move-passphrase-or-key')}<input
             type="password"
             autocomplete="off"
             bind:value={importPass}

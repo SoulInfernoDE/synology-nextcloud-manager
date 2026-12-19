@@ -83,6 +83,9 @@ fn schemas() -> Map<String, Value> {
     collect::<MovePackage>(&mut list);
     collect::<MoveExportRequest>(&mut list);
     collect::<MovePassphrase>(&mut list);
+    collect::<MoveKey>(&mut list);
+    collect::<BackupPlan>(&mut list);
+    collect::<BackupPlanState>(&mut list);
     collect::<MoveInspectRequest>(&mut list);
     collect::<MoveInspection>(&mut list);
     collect::<MoveCheck>(&mut list);
@@ -174,6 +177,18 @@ const ROUTES: &[Route] = &[
         "MoveChunk",
         false,
     ),
+    ("get", "/api/v1/instances/{id}/backup-plan", "The regular configuration backup and how it went", None, "BackupPlanState", false),
+    (
+        "put",
+        "/api/v1/instances/{id}/backup-plan",
+        "Set the regular configuration backup: a move package every few days, encrypted for a public key",
+        Some("BackupPlan"),
+        "BackupPlanState",
+        true,
+    ),
+    ("delete", "/api/v1/instances/{id}/backup-plan", "End the regular backup; backups made so far stay", None, "object", true),
+    ("post", "/api/v1/instances/{id}/backup-plan/run", "Make a backup by the plan now (job)", None, "Job", true),
+    ("post", "/api/v1/move/key", "A new key pair for regular backups (never stored)", None, "MoveKey", false),
     ("post", "/api/v1/move/passphrase", "A random passphrase for a move package (never stored)", None, "MovePassphrase", false),
     ("get", "/api/v1/move/received", "Move packages fetched from another NAS", None, "MovePackage[]", false),
     (

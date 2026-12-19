@@ -63,6 +63,9 @@ einer Schaltfläche zum Rückgängigmachen danach.
 - **Abweichungsprüfung:** Nach einem Update von DSM oder einem PHP-Paket
   bemerkt der Manager zurückgesetzte Einstellungen und bietet an, sie
   wiederherzustellen.
+- **Regelmäßige Konfigurationssicherung:** alle paar Tage alles außer dem
+  Datenordner, verschlüsselt für einen öffentlichen Schlüssel, dessen
+  geheime Hälfte nur Sie haben.
 - **Umzugspaket** für den Umzug auf ein neues NAS: alles, was eine
   Installation in Web Station oder in Containern, die der Manager
   eingerichtet hat, braucht, um dort genau wie vorher zu laufen

@@ -239,6 +239,21 @@ Socket, den `config.php` nennt.
 - Eine Reverse-Proxy-Regel derselben Adresse, die woanders hinführt, stoppt
   den Import; eine, die schon zum Port der Installation führt, bleibt.
 
+## Änderungen in 0.6.1
+
+- Regelmäßige Sicherungen enthalten alle Geheimnisse einer Installation und
+  werden deshalb für einen öffentlichen Schlüssel verschlüsselt (age,
+  ML-KEM-768 mit X25519). Der geheime Schlüssel entsteht auf Anforderung,
+  wird einmal angezeigt und nie gespeichert oder protokolliert: Weder der
+  Manager noch jemand, der das NAS später übernimmt, kann frühere Sicherungen
+  mit dem öffnen, was darauf liegt.
+- Den Plan zu setzen braucht Step-up, denn wer den Schlüssel setzt, kann jede
+  spätere Sicherung lesen; das Prüfprotokoll behält den Ordner und das Ende
+  des Schlüssels.
+- Der Helfer nimmt einen öffentlichen Schlüssel nur ohne Passphrase und nie
+  für den Endstand eines Umzugs. Entfernt werden nur Pakete dieses Plans und
+  erst, wenn ein neues vollständig ist.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

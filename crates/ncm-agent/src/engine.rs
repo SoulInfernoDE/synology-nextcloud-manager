@@ -611,6 +611,7 @@ pub fn run_job(run: &Run) -> Outcome {
         Spec::MoveExport { instance, target_dir, passphrase, final_state } => {
             move_export(run, &instance, &target_dir, &passphrase, final_state)
         }
+        Spec::ConfigBackup { instance } => config_backup(run, &instance),
         Spec::MoveInspect { dir, passphrase, path_map } => move_inspect(run, &dir, &passphrase, &path_map),
         Spec::MoveFetch { source, instance, name, target_dir } => move_fetch(run, &source, &instance, &name, &target_dir),
         Spec::MoveImport { dir, passphrase, path_map, database_root_password } => {
@@ -627,6 +628,18 @@ fn move_export(run: &Run, instance: &str, target_dir: &str, passphrase: &str, fi
     if passphrase.is_empty() {
         return Err(ApiError::new("move-passphrase-missing", "error-move-passphrase-missing"));
     }
+    run.set_steps(vec![step("step-move-package")]);
+    write_package(run, instance, target_dir, &Key::Passphrase(passphrase), final_state)
+}
+
+/// What a package is encrypted with.
+enum Key<'a> {
+    Passphrase(&'a str),
+    Recipient(&'a str),
+}
+
+/// Writes a package as the job's first step and keeps it in the list.
+fn write_package(run: &Run, instance: &str, target_dir: &str, key: &Key<'_>, final_state: bool) -> Outcome {
     let record = run.app.store.read(|s| s.instances.get(instance).cloned()).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
     if !matches!(record.kind, InstanceKind::Native | InstanceKind::Docker) {
         return Err(ApiError::new("move-native-only", "error-move-native-only"));
@@ -649,12 +662,12 @@ fn move_export(run: &Run, instance: &str, target_dir: &str, passphrase: &str, fi
     let request = Request::MoveExport {
         instance: record.reference(),
         target_dir: target_dir.to_string(),
-        passphrase: passphrase.to_string(),
+        passphrase: if let Key::Passphrase(p) = key { p.to_string() } else { String::new() },
+        recipient: if let Key::Recipient(r) = key { r.to_string() } else { String::new() },
         kind: if final_state { ncm_core::movepkg::PackageKind::Final } else { ncm_core::movepkg::PackageKind::Trial },
         project,
         profile: profile.map(Box::new),
     };
-    run.set_steps(vec![step("step-move-package")]);
     let answer = exec_steps(run, &[request], 0)?.pop().unwrap_or(Value::Null);
     let dir = answer.get("dir").and_then(Value::as_str).unwrap_or_default().to_string();
     let name = answer.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -668,6 +681,7 @@ fn move_export(run: &Run, instance: &str, target_dir: &str, passphrase: &str, fi
             name: name.clone(),
             dir: dir.clone(),
             created_at,
+            scheduled: matches!(key, Key::Recipient(_)),
         });
         if final_state && let Some(r) = s.instances.get_mut(instance) {
             r.moved_at = Some(created_at);
@@ -1258,6 +1272,7 @@ fn move_fetch(run: &Run, source: &str, instance: &str, name: &str, target_dir: &
             name: name.to_string(),
             dir: dir.clone(),
             created_at,
+            scheduled: false,
         });
     });
     Ok(Some(json!({ "dir": dir, "bytes": total })))
@@ -1275,6 +1290,8 @@ fn packages_on_disk(app: &App, stored: Vec<crate::state::StoredMovePackage>) -> 
                 name: p.name,
                 dir: p.dir,
                 created_at: p.created_at,
+                scheduled: p.scheduled,
+                public_key: manifest.as_ref().is_some_and(|m| m.public_key),
                 kind: manifest
                     .as_ref()
                     .map_or("trial", |m| if m.kind == ncm_core::movepkg::PackageKind::Final { "final" } else { "trial" })
@@ -1997,6 +2014,108 @@ pub fn drift_loop(app: Arc<App>) {
             }
         }
     });
+}
+
+/// The hour of the day in DSM's time zone.
+fn local_hour() -> u32 {
+    std::process::Command::new("date")
+        .arg("+%H")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
+        .unwrap_or_else(|| u32::try_from(ncm_core::now() / 3600 % 24).unwrap_or(0))
+}
+
+/// Installations whose regular backup is due.
+pub fn due_backups(app: &App, now: u64, hour: u32) -> Vec<String> {
+    app.store.read(|s| {
+        s.backup_plans
+            .iter()
+            .filter(|(id, _)| s.instances.get(*id).is_some_and(|r| r.moved_at.is_none()))
+            .filter(|(_, b)| b.plan.as_ref().is_some_and(|p| ncm_core::movepkg::backup_due(p, b.last_at, b.last_try, now, hour)))
+            .map(|(id, _)| id.clone())
+            .collect()
+    })
+}
+
+/// Starts regular configuration backups that are due (in the background),
+/// one at a time and never beside another job.
+pub fn backup_loop(app: Arc<App>) {
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(300));
+            let Some(id) = due_backups(&app, ncm_core::now(), local_hour()).into_iter().next() else { continue };
+            let busy = app
+                .jobs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .values()
+                .any(|j| !j.state.finished() && j.state != ncm_api::JobState::Paused);
+            if !busy {
+                jobs::start(&app, Spec::ConfigBackup { instance: id }, "system");
+            }
+        }
+    });
+}
+
+/// One regular backup, then the surplus ones of the plan are removed.
+fn config_backup(run: &Run, instance: &str) -> Outcome {
+    let app = &run.app;
+    let note = |f: &dyn Fn(&mut ncm_api::BackupPlanState)| {
+        app.store.write(|s| {
+            if let Some(b) = s.backup_plans.get_mut(instance) {
+                f(b);
+            }
+        });
+    };
+    note(&|b| b.last_try = Some(ncm_core::now()));
+    let outcome = config_backup_steps(run, instance);
+    match &outcome {
+        Ok(_) => note(&|b| {
+            b.last_at = Some(ncm_core::now());
+            b.last_error = None;
+        }),
+        Err(e) => note(&|b| b.last_error = Some(e.clone())),
+    }
+    outcome
+}
+
+fn config_backup_steps(run: &Run, instance: &str) -> Outcome {
+    let app = &run.app;
+    let plan = app
+        .store
+        .read(|s| s.backup_plans.get(instance).and_then(|b| b.plan.clone()))
+        .ok_or_else(|| ApiError::new("backup-plan-missing", "error-backup-plan-missing"))?;
+    if app.store.read(|s| s.instances.get(instance).is_some_and(|r| r.moved_at.is_some())) {
+        return Err(ApiError::new("move-instance-moved", "error-move-instance-moved"));
+    }
+    run.set_steps(vec![step("step-move-package"), step("step-backup-surplus")]);
+    let made = write_package(run, instance, &plan.target_dir, &Key::Recipient(&plan.recipient), false)?;
+    // Only backups this plan made, and only after a new one is there.
+    run.start_step(1);
+    let stored: Vec<(String, u64, String)> = app.store.read(|s| {
+        s.move_packages
+            .iter()
+            .filter(|p| p.instance == instance && p.scheduled)
+            .map(|p| (p.name.clone(), p.created_at, p.dir.clone()))
+            .collect()
+    });
+    let surplus = ncm_core::movepkg::backups_to_remove(stored.iter().map(|(n, at, _)| (n.clone(), *at)).collect(), plan.keep);
+    let mut removed = 0;
+    for (name, _, dir) in stored.iter().filter(|(n, ..)| surplus.contains(n)) {
+        match app.ask(&Request::MovePackageDelete { dir: dir.clone() }) {
+            Err(e) if e.code() != "move-package-missing" => {
+                run.end_step(1, StepState::Failed, &format!("{}: {}", e.code(), e.log()));
+                return Err(helper_error(&e));
+            }
+            _ => {
+                app.store.write(|s| s.move_packages.retain(|p| !(p.instance == instance && p.name == *name)));
+                removed += 1;
+            }
+        }
+    }
+    run.end_step(1, StepState::Done, &format!("{removed} removed, {} kept", stored.len() - removed));
+    Ok(made)
 }
 
 /// Makes what is there the wanted state of an installation; with a

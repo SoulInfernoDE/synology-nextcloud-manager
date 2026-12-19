@@ -232,6 +232,19 @@ its empty database through the socket that `config.php` names.
 - A reverse proxy rule of the same address that leads somewhere else stops
   the import; one that already leads to the installation's port is kept.
 
+## Changes in 0.6.1
+
+- Regular backups hold every secret of an installation, so they are
+  encrypted for a public key (age, ML-KEM-768 with X25519). The secret key is
+  made on request, shown once and never stored or logged: neither the manager
+  nor someone who takes over the NAS later can open earlier backups with what
+  is on it.
+- Setting the plan needs step-up, because whoever sets the key can read every
+  later backup; the audit log keeps the folder and the end of the key.
+- The helper takes a public key only without a passphrase and never for the
+  final state of a move. Only packages this plan made are removed, and only
+  after a new one is complete.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

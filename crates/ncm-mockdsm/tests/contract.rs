@@ -1074,6 +1074,97 @@ async fn containers_start_the_app_last() {
     assert_eq!(wait_job(&c, again.body["id"].as_str().unwrap()).await["state"], "done");
 }
 
+/// The regular configuration backup: set with the password, made for a
+/// public key the manager cannot open, and only its own surplus goes.
+#[tokio::test(flavor = "multi_thread")]
+async fn regular_backups_use_a_public_key_and_keep_the_newest() {
+    use ncm_core::protocol::Request;
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    let url = format!("/api/v1/instances/{id}/backup-plan");
+    let none = c.call("GET", &url, None).await.unwrap();
+    conforms("BackupPlanState", &none.body);
+    assert!(none.body["plan"].is_null());
+    let key = c.call("POST", "/api/v1/move/key", None).await.unwrap().body;
+    conforms("MoveKey", &key);
+    let secret = key["secret_key"].as_str().unwrap().to_string();
+    let plan = json!({
+        "enabled": true, "target_dir": "/volume1/backup/", "recipient": key["recipient"], "every_days": 7, "hour": 3, "keep": 2,
+    });
+    let refused = c.call("PUT", &url, Some(plan.clone())).await.unwrap();
+    assert_eq!((refused.status, refused.body["code"].as_str()), (403, Some("step-up-required")));
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let missing = c.call("POST", &format!("{url}/run"), None).await.unwrap();
+    assert_eq!((missing.status, missing.body["code"].as_str()), (404, Some("backup-plan-missing")));
+    // A secret key or a key with a typing error is no public key.
+    let good = key["recipient"].as_str().unwrap();
+    let typo = format!("{}{}", &good[..good.len() - 1], if good.ends_with('q') { "p" } else { "q" });
+    for bad in [secret.clone(), typo] {
+        let mut p = plan.clone();
+        p["recipient"] = json!(bad);
+        let r = c.call("PUT", &url, Some(p)).await.unwrap();
+        assert_eq!((r.status, r.body["code"].as_str()), (400, Some("backup-key-invalid")), "{r:?}");
+    }
+    let set = c.call("PUT", &url, Some(plan.clone())).await.unwrap();
+    assert_eq!(set.status, 200, "{set:?}");
+    conforms("BackupPlanState", &set.body);
+    assert_eq!(set.body["plan"]["target_dir"], "/volume1/backup");
+
+    // A package made by hand is never counted or removed.
+    let pass = ncm_core::movepkg::passphrase_from(&[12; 30]);
+    let made = c
+        .call(
+            "POST",
+            &format!("/api/v1/instances/{id}/move-packages"),
+            Some(json!({ "target_dir": "/volume1/backup", "passphrase": pass })),
+        )
+        .await
+        .unwrap();
+    let by_hand = wait_job(&c, made.body["id"].as_str().unwrap()).await["result"]["name"].as_str().unwrap().to_string();
+    let mut names = Vec::new();
+    for _ in 0..3 {
+        let job = c.call("POST", &format!("{url}/run"), None).await.unwrap();
+        assert_eq!(job.status, 200, "{job:?}");
+        let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+        assert_eq!((done["state"].as_str(), done["kind"].as_str()), (Some("done"), Some("config-backup")), "{done}");
+        names.push(done["result"]["name"].as_str().unwrap().to_string());
+    }
+    let list = c.call("GET", &format!("/api/v1/instances/{id}/move-packages"), None).await.unwrap().body;
+    conforms_list("MovePackage", &list);
+    let mut left: Vec<(String, bool)> =
+        list.as_array().unwrap().iter().map(|p| (p["name"].as_str().unwrap().to_string(), p["scheduled"].as_bool().unwrap())).collect();
+    left.sort();
+    assert_eq!(left, [(by_hand, false), (names[1].clone(), true), (names[2].clone(), true)]);
+    let requests = mock.nas.lock().unwrap().requests.clone();
+    let exports: Vec<(String, String)> = requests
+        .iter()
+        .filter_map(|r| {
+            ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}"));
+            if let Request::MoveExport { passphrase, recipient, .. } = r { Some((passphrase.clone(), recipient.clone())) } else { None }
+        })
+        .collect();
+    assert_eq!(exports.len(), 4);
+    assert!(exports[1..].iter().all(|(p, r)| p.is_empty() && r == key["recipient"].as_str().unwrap()));
+    // The secret key is nowhere on the NAS.
+    assert!(!std::fs::read_to_string(mock.app.paths.state()).unwrap_or_default().contains(&secret));
+    assert!(!c.call("GET", "/api/v1/audit", None).await.unwrap().body.to_string().contains(&secret));
+    let state = c.call("GET", &url, None).await.unwrap().body;
+    let last = state["last_at"].as_u64().expect("last backup");
+    assert!(state["last_error"].is_null());
+    // Not due right after; due a week later at its hour; not once moved.
+    assert!(ncm_agent::engine::due_backups(&mock.app, last + 3600, 3).is_empty());
+    assert_eq!(ncm_agent::engine::due_backups(&mock.app, last + 7 * 86400, 3), std::slice::from_ref(&id));
+    mock.app.store.write(|s| s.instances.get_mut(&id).unwrap().moved_at = Some(1));
+    assert!(ncm_agent::engine::due_backups(&mock.app, last + 7 * 86400, 3).is_empty());
+    mock.app.store.write(|s| s.instances.get_mut(&id).unwrap().moved_at = None);
+    assert_eq!(c.call("DELETE", &url, None).await.unwrap().status, 200);
+    assert!(c.call("GET", &url, None).await.unwrap().body["plan"].is_null());
+}
+
 /// Other folders on the new NAS: the checks and the import use the folders
 /// here; the target follows the folders and the PHP profile's name.
 #[tokio::test(flavor = "multi_thread")]

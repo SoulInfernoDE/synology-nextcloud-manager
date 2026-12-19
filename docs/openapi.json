@@ -122,6 +122,94 @@
         ],
         "type": "object"
       },
+      "BackupPlan": {
+        "description": "The regular configuration backup of an installation\n(`PUT /api/v1/instances/{id}/backup-plan`): a move package made every\nfew days and encrypted for a public key.",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "every_days": {
+            "description": "Days between two backups (1 to 30).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "hour": {
+            "description": "Hour of the day in the NAS's time zone (0 to 23).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "keep": {
+            "description": "Backups kept; older ones made by this plan are removed (1 to 50).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "recipient": {
+            "description": "Public age key (`age1pq1…`, hybrid post-quantum). Only the secret key, which the manager\ndoes not have, opens the backups.",
+            "type": "string"
+          },
+          "target_dir": {
+            "description": "Folder on a volume below which each backup gets its own folder.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "target_dir",
+          "recipient",
+          "every_days",
+          "hour",
+          "keep"
+        ],
+        "type": "object"
+      },
+      "BackupPlanState": {
+        "description": "The plan and how it went (`GET /api/v1/instances/{id}/backup-plan`).",
+        "properties": {
+          "last_at": {
+            "description": "Last backup that was made.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "last_error": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ApiError",
+                "description": "Why the last attempt failed."
+              }
+            ]
+          },
+          "last_try": {
+            "description": "Last attempt.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BackupPlan"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "CacheKind": {
         "enum": [
           "redis_container",
@@ -1716,6 +1804,24 @@
         ],
         "type": "object"
       },
+      "MoveKey": {
+        "description": "A new key pair (`POST /api/v1/move/key`): shown once, never stored.",
+        "properties": {
+          "recipient": {
+            "description": "`age1pq1…`; goes into the plan.",
+            "type": "string"
+          },
+          "secret_key": {
+            "description": "`AGE-SECRET-KEY-PQ-1…`; opens the backups.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret_key",
+          "recipient"
+        ],
+        "type": "object"
+      },
       "MovePackage": {
         "description": "A move package of an installation: everything but the data folder,\nencrypted with a passphrase (`GET /api/v1/instances/{id}/move-packages`).",
         "properties": {
@@ -1746,6 +1852,14 @@
           },
           "nextcloud_version": {
             "type": "string"
+          },
+          "public_key": {
+            "description": "Opened with a secret key instead of a passphrase.",
+            "type": "boolean"
+          },
+          "scheduled": {
+            "description": "Made by the regular configuration backup.",
+            "type": "boolean"
           },
           "size": {
             "description": "Size of all parts in bytes.",
@@ -4558,6 +4672,163 @@
         "x-ncm-step-up": true
       }
     },
+    "/api/v1/instances/{id}/backup-plan": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "End the regular backup; backups made so far stay",
+        "x-ncm-step-up": true
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupPlanState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The regular configuration backup and how it went"
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupPlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupPlanState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set the regular configuration backup: a move package every few days, encrypted for a public key",
+        "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/instances/{id}/backup-plan/run": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Make a backup by the plan now (job)",
+        "x-ncm-step-up": true
+      }
+    },
     "/api/v1/instances/{id}/backups": {
       "get": {
         "parameters": [
@@ -5406,6 +5677,33 @@
           }
         },
         "summary": "Check a move package on this NAS (job; the result is a MoveInspection without secrets); nothing changes"
+      }
+    },
+    "/api/v1/move/key": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveKey"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A new key pair for regular backups (never stored)"
       }
     },
     "/api/v1/move/passphrase": {

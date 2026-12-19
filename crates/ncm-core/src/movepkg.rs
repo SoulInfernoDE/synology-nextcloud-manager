@@ -80,6 +80,9 @@ pub struct Manifest {
     pub dsm_version: String,
     /// `x86_64`, `aarch64`, `arm`.
     pub architecture: String,
+    /// The parts open with a secret key instead of a passphrase.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub public_key: bool,
     /// Empty in the copy inside [`CONFIG`] (it cannot hold its own checksum).
     #[serde(default)]
     pub files: Vec<PartFile>,
@@ -263,6 +266,63 @@ pub fn valid_package_dir(path: &str) -> bool {
 pub fn valid_passphrase(p: &str) -> bool {
     let n = p.chars().count();
     (MIN_PASSPHRASE..=MAX_PASSPHRASE).contains(&n) && !p.chars().any(char::is_control) && p.trim() == p
+}
+
+/// Start of a secret age key. Only hybrid post-quantum keys are used
+/// (ML-KEM-768 with X25519): backups may lie around for years.
+pub const SECRET_KEY_PREFIX: &str = "AGE-SECRET-KEY-PQ-1";
+
+/// Length of a public key: prefix, 1216 bytes in base32, checksum.
+const RECIPIENT_LEN: usize = 1959;
+
+/// Whether a text has the form of a public age key; the agent and the
+/// helper also check its checksum.
+pub fn recipient_form(r: &str) -> bool {
+    r.len() == RECIPIENT_LEN
+        && r.strip_prefix("age1pq1").is_some_and(|k| k.bytes().all(|b| b"023456789acdefghjklmnpqrstuvwxyz".contains(&b)))
+}
+
+/// Why a backup plan cannot be used; its target folder is checked against
+/// the installation by the agent.
+pub fn backup_plan_problem(p: &ncm_api::BackupPlan) -> Option<&'static str> {
+    if !crate::validate::valid_managed_path(&p.target_dir) || p.target_dir.split('/').count() < 3 {
+        return Some("move-target-invalid");
+    }
+    if !recipient_form(&p.recipient) {
+        return Some("backup-key-invalid");
+    }
+    if !(1..=30).contains(&p.every_days) || p.hour > 23 || !(1..=50).contains(&p.keep) {
+        return Some("invalid");
+    }
+    None
+}
+
+/// Seconds before a failed backup is tried again.
+const BACKUP_RETRY: u64 = 6 * 3600;
+
+/// Whether a backup is due. `hour` is the NAS's hour now. The plan's hour
+/// counts, with room for summer time; a NAS that was off then catches up
+/// once a day has passed.
+pub fn backup_due(p: &ncm_api::BackupPlan, last_at: Option<u64>, last_try: Option<u64>, now: u64, hour: u32) -> bool {
+    const DAY: u64 = 24 * 3600;
+    if !p.enabled || last_try.is_some_and(|t| now < t.saturating_add(BACKUP_RETRY)) {
+        return false;
+    }
+    let period = u64::from(p.every_days) * DAY;
+    match last_at {
+        None => hour == p.hour || last_try.is_some(),
+        Some(last) => {
+            let age = now.saturating_sub(last);
+            (hour == p.hour && age + 3 * 3600 >= period) || age >= period + DAY
+        }
+    }
+}
+
+/// Backups beyond the `keep` newest, oldest first; `made` holds name and time.
+pub fn backups_to_remove(mut made: Vec<(String, u64)>, keep: u32) -> Vec<String> {
+    made.sort_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
+    let surplus = made.len().saturating_sub(usize::try_from(keep).unwrap_or(usize::MAX).max(1));
+    made.into_iter().take(surplus).map(|(name, _)| name).collect()
 }
 
 /// Crockford's base32 letters: no I, L, O, U, so nothing is misread.
@@ -777,6 +837,7 @@ mod tests {
             database_version: "11.8.9-MariaDB".into(),
             dsm_version: "7.3.1".into(),
             architecture: "x86_64".into(),
+            public_key: false,
             files: PARTS.iter().map(|p| PartFile { name: (*p).into(), size: 10, sha256: "a".repeat(64) }).collect(),
         }
     }
@@ -805,6 +866,63 @@ mod tests {
         assert!(!valid_passphrase("line\nbreak in a long passphrase"));
         assert!(valid_passphrase("a long passphrase of my own"));
         assert!(!valid_passphrase(&"x".repeat(MAX_PASSPHRASE + 1)));
+    }
+
+    fn plan() -> ncm_api::BackupPlan {
+        ncm_api::BackupPlan {
+            enabled: true,
+            target_dir: "/volume1/backup".into(),
+            recipient: format!("age1pq1{}", "q".repeat(RECIPIENT_LEN - 7)),
+            every_days: 7,
+            hour: 3,
+            keep: 2,
+        }
+    }
+
+    #[test]
+    fn backup_plans_are_checked() {
+        assert_eq!(backup_plan_problem(&plan()), None);
+        for (bad, why) in [
+            (ncm_api::BackupPlan { target_dir: "/etc".into(), ..plan() }, "move-target-invalid"),
+            (ncm_api::BackupPlan { target_dir: "/volume1/@appdata/x".into(), ..plan() }, "move-target-invalid"),
+            (ncm_api::BackupPlan { recipient: "a passphrase is no key".into(), ..plan() }, "backup-key-invalid"),
+            (ncm_api::BackupPlan { recipient: plan().recipient.to_uppercase(), ..plan() }, "backup-key-invalid"),
+            (ncm_api::BackupPlan { every_days: 0, ..plan() }, "invalid"),
+            (ncm_api::BackupPlan { hour: 24, ..plan() }, "invalid"),
+            (ncm_api::BackupPlan { keep: 0, ..plan() }, "invalid"),
+        ] {
+            assert_eq!(backup_plan_problem(&bad), Some(why), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn backups_come_due() {
+        let (p, day, hour) = (plan(), 24 * 3600, 3600);
+        let now = 100 * day;
+        // The first one waits for its hour.
+        assert!(!backup_due(&p, None, None, now, 2));
+        assert!(backup_due(&p, None, None, now, 3));
+        // Then every seven days, also when the clock changes.
+        assert!(!backup_due(&p, Some(now - 6 * day), Some(now - 6 * day), now, 3));
+        assert!(backup_due(&p, Some(now - 7 * day), Some(now - 7 * day), now, 3));
+        assert!(backup_due(&p, Some(now - 7 * day + hour), Some(now - 7 * day + hour), now, 3));
+        assert!(!backup_due(&p, Some(now - 7 * day), Some(now - 7 * day), now, 12));
+        // Switched off at that hour: made up for later.
+        assert!(backup_due(&p, Some(now - 8 * day), Some(now - 8 * day), now, 12));
+        // A failure is tried again after a while, at any hour.
+        assert!(!backup_due(&p, Some(now - 9 * day), Some(now - hour), now, 3));
+        assert!(backup_due(&p, None, Some(now - 7 * hour), now, 12));
+        assert!(!backup_due(&ncm_api::BackupPlan { enabled: false, ..p }, None, None, now, 3));
+    }
+
+    #[test]
+    fn only_surplus_backups_go() {
+        let made = |n: &[(&str, u64)]| n.iter().map(|(a, b)| ((*a).to_string(), *b)).collect::<Vec<_>>();
+        assert_eq!(backups_to_remove(made(&[("c", 3), ("a", 1), ("b", 2)]), 2), ["a"]);
+        assert_eq!(backups_to_remove(made(&[("b", 1), ("a", 1), ("c", 1)]), 1), ["a", "b"]);
+        assert!(backups_to_remove(made(&[("a", 1)]), 5).is_empty());
+        // Never the last one, whatever the plan says.
+        assert!(backups_to_remove(made(&[("a", 1)]), 0).is_empty());
     }
 
     #[test]

@@ -783,6 +783,56 @@ pub struct MovePackage {
     pub exists: bool,
     /// Every part is there with its size.
     pub complete: bool,
+    /// Made by the regular configuration backup.
+    #[serde(default)]
+    pub scheduled: bool,
+    /// Opened with a secret key instead of a passphrase.
+    #[serde(default)]
+    pub public_key: bool,
+}
+
+/// The regular configuration backup of an installation
+/// (`PUT /api/v1/instances/{id}/backup-plan`): a move package made every
+/// few days and encrypted for a public key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupPlan {
+    pub enabled: bool,
+    /// Folder on a volume below which each backup gets its own folder.
+    pub target_dir: String,
+    /// Public age key (`age1pq1…`, hybrid post-quantum). Only the secret key, which the manager
+    /// does not have, opens the backups.
+    pub recipient: String,
+    /// Days between two backups (1 to 30).
+    pub every_days: u32,
+    /// Hour of the day in the NAS's time zone (0 to 23).
+    pub hour: u32,
+    /// Backups kept; older ones made by this plan are removed (1 to 50).
+    pub keep: u32,
+}
+
+/// The plan and how it went (`GET /api/v1/instances/{id}/backup-plan`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BackupPlanState {
+    #[serde(default)]
+    pub plan: Option<BackupPlan>,
+    /// Last backup that was made.
+    #[serde(default)]
+    pub last_at: Option<u64>,
+    /// Last attempt.
+    #[serde(default)]
+    pub last_try: Option<u64>,
+    /// Why the last attempt failed.
+    #[serde(default)]
+    pub last_error: Option<ApiError>,
+}
+
+/// A new key pair (`POST /api/v1/move/key`): shown once, never stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveKey {
+    /// `AGE-SECRET-KEY-PQ-1…`; opens the backups.
+    pub secret_key: String,
+    /// `age1pq1…`; goes into the plan.
+    pub recipient: String,
 }
 
 /// Make a move package (`POST /api/v1/instances/{id}/move-packages`).

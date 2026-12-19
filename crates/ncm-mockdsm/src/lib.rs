@@ -70,6 +70,8 @@ pub struct Nas {
     pub mariadb10_package: bool,
     /// The packaged installation runs in containers of the manager.
     pub docker_package: bool,
+    /// Packages removed (names are never used twice).
+    pub removed_packages: usize,
 }
 
 impl Nas {
@@ -339,7 +341,7 @@ impl Nas {
             }
             Request::RedisCheck { .. } => ok(json!({ "pong": true })),
             Request::MoveExport { target_dir, kind, .. } => {
-                let name = format!("ncm-move-{}", 1_766_000_000 + self.move_packages.len());
+                let name = format!("ncm-move-{}", 1_766_000_000 + self.move_packages.len() + self.removed_packages);
                 let dir = format!("{target_dir}/{name}");
                 // Real bytes, one part over 4 MiB, so a copy goes in pieces.
                 let sizes = [1000usize, (5 << 20) + 123, 2000, 300];
@@ -477,6 +479,7 @@ impl Nas {
             Request::MovePackageDelete { dir } => match self.move_packages.remove(dir) {
                 Some(_) => {
                     self.package_files.remove(dir);
+                    self.removed_packages += 1;
                     ok(json!({ "removed": true }))
                 }
                 None => Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() }),

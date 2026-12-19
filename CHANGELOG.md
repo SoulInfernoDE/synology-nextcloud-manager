@@ -4,6 +4,20 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.1
+
+- New: **regular configuration backup** (page "Move to a new NAS"). Every
+  few days, at an hour you choose, the manager makes a move package of the
+  installation: everything but the data folder. Surplus backups are
+  removed, only those this plan made and only after a new one is there.
+- The backups are encrypted for a public key. The manager makes the key
+  pair, shows the secret key once and keeps only the public one, so it can
+  make backups but not open them. The keys are post-quantum age keys.
+- Checking and importing a package take the secret key in place of the
+  passphrase.
+- A failed backup is shown on the page and tried again after six hours; a
+  NAS that was switched off makes it up.
+
 ## 0.6.0
 
 - New: **container installations move too**, if the manager set them up.

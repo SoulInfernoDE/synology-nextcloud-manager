@@ -265,4 +265,12 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     einer Aufgabe für den neuen Container online. Der Rückweg gibt der
     Quelle Aufgabe und Adresse zurück.
 
+30. **Regelmäßige Sicherungen:** Für eine Installation in Web Station und
+    eine in Containern lassen drei Sicherungen eines Plans, der zwei
+    aufhebt, die beiden neuesten stehen. Nur der geheime Schlüssel öffnet
+    sie, kein anderer und nicht der öffentliche; er steht weder im Zustand
+    noch in einem Auftrag. Fehlt der Zielordner, wird der Fehler vermerkt,
+    und die früheren Sicherungen bleiben. Beide Installationen laufen
+    weiter.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

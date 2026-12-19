@@ -185,6 +185,17 @@ configuration, database and Redis containers, database, app, reverse proxy.
 Errors: `move-image-older`, `move-image-too-new`, `move-image-unreadable`,
 `move-app-timeout`.
 
+**Regular backups.** `POST /api/v1/move/key` answers a new key pair
+(`secret_key`, `recipient`); neither is stored. `PUT
+/api/v1/instances/{id}/backup-plan` (step-up) sets the plan: `enabled`,
+`target_dir`, `recipient` (a public post-quantum age key, `age1pq1…`),
+`every_days` (1 to 30), `hour` (0 to 23, the NAS's time zone), `keep` (1 to
+50). `GET` answers the plan with `last_at`, `last_try` and `last_error`,
+`DELETE` (step-up) ends it and leaves the backups, `POST …/backup-plan/run`
+(step-up) makes one now (job `config-backup`). Such packages have `scheduled`
+and `public_key` set; inspect and import take the secret key
+(`AGE-SECRET-KEY-PQ-1…`) in `passphrase`.
+
 **The final state and the switch.** `POST
 /api/v1/instances/{id}/move-packages` with `"final_state": true` switches
 maintenance mode on and the installation's background job tasks off before

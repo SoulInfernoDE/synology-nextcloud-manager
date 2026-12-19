@@ -297,6 +297,29 @@ export interface MovePackage {
   nextcloud_version: string;
   exists: boolean;
   complete: boolean;
+  scheduled?: boolean;
+  public_key?: boolean;
+}
+
+export interface BackupPlan {
+  enabled: boolean;
+  target_dir: string;
+  recipient: string;
+  every_days: number;
+  hour: number;
+  keep: number;
+}
+
+export interface BackupPlanState {
+  plan: BackupPlan | null;
+  last_at: number | null;
+  last_try: number | null;
+  last_error: { code: string; message: string; args?: Record<string, string> } | null;
+}
+
+export interface MoveKey {
+  secret_key: string;
+  recipient: string;
 }
 
 export interface MoveSource {

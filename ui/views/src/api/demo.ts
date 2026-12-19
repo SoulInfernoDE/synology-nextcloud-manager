@@ -296,6 +296,17 @@ export class DemoTransport implements Transport {
     if (path === '/api/v1/info') return ok(this.info());
     if (path === '/api/v1/instances' && method === 'GET') return ok(this.summaries());
     if (path === '/api/v1/move/received') return ok([]);
+    if (path === '/api/v1/move/key')
+      return ok({
+        secret_key: 'AGE-SECRET-KEY-PQ-1DEMODEMODEMODEMODEMODEMODEMODEMODEMODEMODEMODEMODEMO',
+        recipient: 'age1pq1' + 'demo'.repeat(488),
+      });
+    if (path.endsWith('/backup-plan/run'))
+      return ok(this.startJob('config-backup', ['step-move-package', 'step-backup-surplus']));
+    if (path.endsWith('/backup-plan')) {
+      const plan = method === 'PUT' ? body : null;
+      return ok({ plan, last_at: null, last_try: null, last_error: null });
+    }
     if (path === '/api/v1/move/import')
       return ok(
         this.startJob('move-import', [

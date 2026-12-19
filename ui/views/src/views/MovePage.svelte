@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Job, MovePackage } from '../api/types';
   import JobProgress from '../components/JobProgress.svelte';
+  import BackupPlan from './BackupPlan.svelte';
   import MoveFetch from './MoveFetch.svelte';
   import MoveInspect from './MoveInspect.svelte';
   import { bytes, date, t } from '../i18n.svelte';
@@ -229,6 +230,8 @@
 
   <MoveInspect bind:dir={inspectDir} />
 
+  {#if movable && !moved}<BackupPlan onmade={() => load()} />{/if}
+
   <h2>{t('move-list-title')}</h2>
   {#if list.length === 0}<p class="muted">{t('move-empty')}</p>{/if}
   {#each list as p (p.name)}
@@ -238,7 +241,7 @@
         <div class="muted small">
           <code>{p.dir}</code><br />
           {#if p.exists}{bytes(p.size)} · {t('move-nextcloud', { version: p.nextcloud_version })} ·
-            {t(`move-kind-${p.kind}`)} ·
+            {p.scheduled ? t('move-kind-scheduled') : t(`move-kind-${p.kind}`)} ·
           {/if}
           {#if !p.exists}<span class="badge warning">{t('move-missing')}</span>
           {:else if p.complete}<span class="badge ok">{t('move-complete')}</span>

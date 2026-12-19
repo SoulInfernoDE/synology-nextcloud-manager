@@ -339,6 +339,9 @@ pub enum Request {
         instance: InstanceRef,
         target_dir: String,
         passphrase: String,
+        /// Public age key instead of a passphrase (regular backups).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        recipient: String,
         kind: crate::movepkg::PackageKind,
         /// The manager's project folder of the installation, if any.
         #[serde(default)]
@@ -580,7 +583,7 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
                 Err(Refused::Name(name.clone()))
             }
         }
-        Request::MoveExport { instance, target_dir, passphrase, kind, project, .. } => {
+        Request::MoveExport { instance, target_dir, passphrase, recipient, kind, project, .. } => {
             check_instance(instance)?;
             if !crate::validate::valid_managed_path(target_dir) || target_dir.split('/').count() < 3 {
                 return Err(Refused::Path(target_dir.clone()));
@@ -588,10 +591,15 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             if is_inside(target_dir, &instance.path) || (!project.is_empty() && !valid_project(project)) {
                 return Err(Refused::Path(target_dir.clone()));
             }
-            if !crate::movepkg::valid_passphrase(passphrase) {
+            let key_ok = if recipient.is_empty() {
+                crate::movepkg::valid_passphrase(passphrase)
+            } else {
+                // Never both, and never the final state of a move.
+                passphrase.is_empty() && crate::movepkg::recipient_form(recipient) && *kind == crate::movepkg::PackageKind::Trial
+            };
+            if !key_ok {
                 return Err(Refused::Content("passphrase".into()));
             }
-            let _ = kind;
             Ok(())
         }
         Request::MoveImport { path_map, .. } if !crate::movepkg::valid_path_map(path_map) => Err(Refused::Path("path map".into())),
@@ -880,6 +888,7 @@ mod tests {
             instance: native(),
             target_dir: target.into(),
             passphrase: pass.into(),
+            recipient: String::new(),
             kind,
             project: project.into(),
             profile: None,

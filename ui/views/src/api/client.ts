@@ -105,6 +105,15 @@ export class Api {
   moveBack = (id: string) => this.call<unknown>('POST', `/api/v1/instances/${id}/move-back`);
   deleteMovePackage = (id: string, name: string) =>
     this.call<unknown>('DELETE', `/api/v1/instances/${id}/move-packages/${name}`);
+  backupPlan = (id: string) =>
+    this.call<T.BackupPlanState>('GET', `/api/v1/instances/${id}/backup-plan`);
+  setBackupPlan = (id: string, plan: T.BackupPlan) =>
+    this.call<T.BackupPlanState>('PUT', `/api/v1/instances/${id}/backup-plan`, plan);
+  deleteBackupPlan = (id: string) =>
+    this.call<unknown>('DELETE', `/api/v1/instances/${id}/backup-plan`);
+  runBackupPlan = (id: string) =>
+    this.call<T.Job>('POST', `/api/v1/instances/${id}/backup-plan/run`);
+  moveKey = () => this.call<T.MoveKey>('POST', '/api/v1/move/key');
   movePassphrase = () => this.call<{ passphrase: string }>('POST', '/api/v1/move/passphrase');
   moveInspect = (dir: string, passphrase: string, pathMap: Record<string, string> = {}) =>
     this.call<T.Job>('POST', '/api/v1/move/inspect', { dir, passphrase, path_map: pathMap });

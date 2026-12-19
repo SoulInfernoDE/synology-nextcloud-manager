@@ -236,4 +236,11 @@ PHP 8.4 and Container Manager. Scenarios:
     online with a task for the new container. The way back gives the source
     its task and address again.
 
+30. **Regular backups:** for an installation in Web Station and one in
+    containers, three backups by a plan that keeps two leave the two newest.
+    Only the secret key opens them, not another one and not the public key;
+    it is in neither the state nor a job. With the target folder gone the
+    failure is noted and the earlier backups stay. Both installations keep
+    running.
+
 Test addresses use `example.test`; no real system is involved.
