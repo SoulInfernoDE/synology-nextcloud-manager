@@ -273,4 +273,16 @@ PHP 8.4 and Container Manager. Scenarios:
     plans nothing. With one value removed, card and finding name that value,
     the block holds only it, and the lines of the user's own are unchanged.
 
+35. **A file of the user's own for PHP's command line:** with a
+    `user_settings.ini` that loads APCu and Redis and allows 20G, the memory
+    is a warning that names the file. The preview says 20G, the file and the
+    new value, writes this one line, and `occ` runs without "already loaded".
+    The next plan is empty and the user's file is unchanged. Without the file
+    the missing extensions are found and come back; a move package holds them.
+
+36. **A fix or a guide:** an adopted installation with a Redis and database of
+    the user's own and the quota `200,3 MB`: every finding has one of the two,
+    each button leads to a preview with that change, and the quota is applied
+    as `200.3 MB`. Before, the quota had blocked every other preview.
+
 Test addresses use `example.test`; no real system is involved.

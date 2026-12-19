@@ -95,6 +95,10 @@ Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password
 - `POST /api/v1/instances/{id}/keep` with `{"key": …}` keeps the current
   value of a setting; it is not offered as an improvement again until the
   recommendation changes (`kept` in the settings report).
+- `POST /api/v1/validate?instance=…` checks a profile as the new target of an
+  installation: problems its stored target has already are warnings.
+- Findings without `fixable` and settings of a database the user runs carry a
+  `guide`: `text` (locale key, with `args`), `snippets` to copy, `page`.
 - `POST /api/v1/instances/discover` takes an optional `{"path": …}`, a
   folder on a volume to look at besides the usual places.
 - Findings carry `settings`: the settings they are about; fixing them means

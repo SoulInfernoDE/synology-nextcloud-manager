@@ -14,7 +14,7 @@ use crate::config::{nextcloud, php, sysctl};
 use crate::units::parse_size;
 
 fn difference(name: &str, current: Option<String>, wanted: impl Into<String>) -> Difference {
-    Difference { name: name.into(), current, wanted: wanted.into() }
+    Difference { name: name.into(), current, wanted: wanted.into(), source: None }
 }
 
 fn on(v: &str) -> bool {
@@ -59,7 +59,16 @@ pub fn php_cli(o: &Observed, p: &Profile, facts: &SystemFacts) -> Vec<Difference
         let now = o.php_cli.get(key).filter(|v| *v != "false")?;
         (wanted && !on(now)).then(|| difference(key, Some("0".into()), "1"))
     };
-    out.extend(flag("apc.enable_cli", apcu && p.php.apcu_enable_cli));
+    let apcu_on = apcu && p.php.apcu_enable_cli;
+    // Without the module PHP does not know its settings: the files tell
+    // whether loading it is enough.
+    let unknown = o.php_cli.get("apc.enable_cli").is_some_and(|v| v == "false");
+    let in_files = crate::config::cli_ini::effective(o.php_cli_files.as_deref().unwrap_or_default(), "apc.enable_cli");
+    if apcu_on && unknown && !in_files.is_some_and(|(v, _)| on(v)) {
+        out.push(difference("apc.enable_cli", in_files.map(|_| "0".into()), "1"));
+    } else {
+        out.extend(flag("apc.enable_cli", apcu_on));
+    }
     out.extend(flag("opcache.enable_cli", p.php.opcache_enable_cli));
     if let Some(now) = o.php_cli.get("date.timezone")
         && !p.php.timezone.is_empty()
@@ -67,6 +76,29 @@ pub fn php_cli(o: &Observed, p: &Profile, facts: &SystemFacts) -> Vec<Difference
     {
         out.push(difference("date.timezone", Some(now.clone()).filter(|v| !v.is_empty()), p.php.timezone.clone()));
     }
+    // Where the value in effect comes from.
+    let files = o.php_cli_files.as_deref().unwrap_or_default();
+    for d in &mut out {
+        d.source = crate::config::cli_ini::effective(files, &d.name).map(|(_, file)| file.to_string());
+    }
+    out
+}
+
+/// The command line settings that belong to the settings `keys`, for a plan
+/// that changes these only.
+pub fn php_cli_keys(keys: &[&str], o: &Observed, p: &Profile, facts: &SystemFacts) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for key in keys {
+        match *key {
+            "php.cli_memory_limit" => out.push("memory_limit".into()),
+            "php.timezone" => out.push("date.timezone".into()),
+            "kept.leave_php_cli" => out.extend(php_cli(o, p, facts).into_iter().map(|d| d.name)),
+            k if k.starts_with("cache.") => out.push("extension".into()),
+            _ => {}
+        }
+    }
+    out.sort();
+    out.dedup();
     out
 }
 
@@ -393,6 +425,12 @@ mod tests {
             o.php_cli.insert(k.into(), v.into());
         }
         assert!(php_cli(&o, &p, &facts()).is_empty());
+        // APCu not loaded: switching it on belongs to it.
+        o.php_extensions_cli.retain(|e| e != "apcu");
+        o.php_cli.insert("apc.enable_cli".into(), "false".into());
+        assert_eq!(names(&php_cli(&o, &p, &facts())), ["extension", "apc.enable_cli"]);
+        o.php_extensions_cli.push("apcu".into());
+        o.php_cli.insert("apc.enable_cli".into(), "1".into());
         // Not loaded on the command line: no setting to change.
         o.php_cli.insert("opcache.enable_cli".into(), "false".into());
         assert!(php_cli(&o, &p, &facts()).is_empty());

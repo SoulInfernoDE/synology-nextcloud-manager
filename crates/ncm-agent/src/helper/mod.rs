@@ -439,7 +439,11 @@ pub(crate) fn write_managed(file: &ManagedFile, content: &str, backup: &str) -> 
             files::write_file(&marker, b"Managed by Manager for Nextcloud.\n", 0o644, 0, 0)?;
         }
     }
-    let filled = files::fill(content).map_err(|name| format!("secret-missing: {name}"))?;
+    let mut filled = files::fill(content).map_err(|name| format!("secret-missing: {name}"))?;
+    if let ManagedFile::PhpCliIni { php } = file {
+        // A file of the user's own may load the extensions already.
+        filled = ncm_core::config::cli_ini::without_loaded(&filled, &observe::php_cli_files(php));
+    }
     // What root (or a program root starts) will read: checked filled in.
     guard::managed_file(file, &filled).map_err(|e| format!("content-refused: {e}"))?;
     files::backup_file(backup, &t.path)?;

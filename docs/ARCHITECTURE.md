@@ -121,6 +121,21 @@ whether the recommendation changed since the target was saved.
   differs is named (`SettingState::differences`); without any there is no
   improvement (`in_place`), and a plan writes only those. A value that lives
   in a part left as found hands that part over when it is changed.
+- Every open finding has a fix or a guide (`guides.rs`, `Finding::guide`).
+  The agent plans each fix once during the check; one that would change
+  nothing is not offered. Asking for a single fix hands over the part it
+  lives in for this plan. A test asks for every plan of an adopted
+  installation.
+- A new target is compared with the stored one: a problem that was there
+  before is a warning, only a new one is refused (`target_validation`).
+- PHP's command line reads `php.ini` and every `*.ini` of `cli/conf.d` by
+  name, the last value wins. The helper reads them all (`php_cli_files`: only
+  settings the manager knows, secrets masked) and never changes another file.
+  `config/cli_ini.rs` writes into the manager's file only what the others do
+  not set, judged without its own file so that nothing goes and comes back,
+  and names each value that changes with its source (`Change::values`). A
+  single setting changes its own line only (`Surroundings::cli`). Extensions
+  another file loads are dropped again by the helper at the write.
 - Targets saved before 0.4.0 get `kept` once at the next check: the values a
   plan would write differently stay as found, and so do the parts the
   manager did not set up itself.

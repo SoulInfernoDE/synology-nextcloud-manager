@@ -63,7 +63,7 @@
         if (key === 'kept.open_basedir') put(p, key, v.trim() === rec ? '' : v.trim());
         else put(p, key, kinds[key] === 'number' ? Number(v) : v.trim());
       }
-      const check = await s.api.validate(p);
+      const check = await s.api.validate(p, s.selected ?? undefined);
       issues = check.issues.filter((i) => i.severity !== 'ok');
       if (!check.ok) return;
       target = { profile: p, areas: [...new Set(states.map((x) => x.area))] };

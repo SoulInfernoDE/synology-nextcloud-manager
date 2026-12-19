@@ -281,6 +281,32 @@ pub struct Finding {
     /// taking the recommendation of these settings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<String>,
+    /// What to do where the manager changes nothing itself. An open finding
+    /// has this or a fix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guide: Option<Guide>,
+}
+
+/// How a person solves something the manager does not change itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Guide {
+    /// Locale key of the text.
+    pub text: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
+    /// Lines to copy: commands or configuration.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snippets: Vec<Snippet>,
+    /// A page of the app that helps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+}
+
+/// Lines to copy; `title` is the locale key that says where they go.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Snippet {
+    pub title: String,
+    pub text: String,
 }
 
 /// Detail of one installation.
@@ -319,6 +345,10 @@ pub struct Observed {
     pub php_cli: BTreeMap<String, String>,
     pub php_extensions_fpm: Vec<String>,
     pub php_extensions_cli: Vec<String>,
+    /// The ini files PHP's command line reads, in the order it reads them;
+    /// `None` when not looked at yet (a check of an older version).
+    #[serde(default)]
+    pub php_cli_files: Option<Vec<CliIni>>,
     /// Whether `extension_list.json` of the PHP package lists `redis`.
     pub redis_in_extension_list: Option<bool>,
     pub open_basedir: Option<String>,
@@ -355,6 +385,15 @@ pub struct Observed {
     pub log: Option<LogSummary>,
     pub runtime: Option<RuntimeStats>,
     pub docker: Option<DockerInfo>,
+}
+
+/// One ini file of PHP's command line: the settings the manager knows and
+/// the extensions it loads.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliIni {
+    pub file: String,
+    pub values: BTreeMap<String, String>,
+    pub extensions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -492,6 +531,10 @@ pub struct Change {
     pub target: String,
     /// Unified diff of the text before and after; secrets are masked.
     pub diff: String,
+    /// Values in effect that are different afterwards, where the diff of
+    /// the file alone does not show what was there before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<Difference>,
 }
 
 /// A backup made before a change.
@@ -689,10 +732,14 @@ pub struct SettingState {
     /// different. Without any, the part is fine as it is, whoever set it up.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub differences: Vec<Difference>,
+    /// How to take the recommendation where the manager does not change
+    /// this part itself (a database the user runs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guide: Option<Guide>,
 }
 
 /// One value of a part outside Nextcloud that differs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Difference {
     /// The name in the file, e.g. `vm.overcommit_memory`, or a name with a
     /// translation (`difference-<name>`).
@@ -700,6 +747,9 @@ pub struct Difference {
     /// What is in effect; `None` when nothing is set.
     pub current: Option<String>,
     pub wanted: String,
+    /// The file the value in effect comes from, if it is one of several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// How much a setting that differs from the recommendation matters.

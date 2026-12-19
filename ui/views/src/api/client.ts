@@ -45,7 +45,13 @@ export class Api {
 
   info = () => this.call<T.Info>('GET', '/api/v1/info');
   templates = () => this.call<T.TemplateInfo[]>('GET', '/api/v1/templates');
-  validate = (p: T.Profile) => this.call<T.Validation>('POST', '/api/v1/validate', p);
+  /** With an installation: problems it has already stop nothing. */
+  validate = (p: T.Profile, instance?: string) =>
+    this.call<T.Validation>(
+      'POST',
+      `/api/v1/validate${instance ? `?instance=${encodeURIComponent(instance)}` : ''}`,
+      p,
+    );
   instances = () => this.call<T.InstanceSummary[]>('GET', '/api/v1/instances');
   discover = (path?: string) =>
     this.call<T.Job>('POST', '/api/v1/instances/discover', path ? { path } : undefined);

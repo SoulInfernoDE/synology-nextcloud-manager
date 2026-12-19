@@ -4,6 +4,45 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.6
+
+- Neu: **Niemand bleibt mit einem Befund allein.** Jeder hat einen Knopf, der
+  wirklich etwas ändert, oder eine Anleitung „So geht es“ mit den Schritten
+  und Zeilen zum Kopieren: für ein selbst betriebenes Redis oder eine eigene
+  Datenbank, für Meldungen von Nextcloud, für Protokolle und Updates. Auch
+  Verbesserungen für Ihre eigene Datenbank haben sie.
+- Neu: Ein Standard-Kontingent, das Nextcloud falsch liest (etwa `200,3 MB`),
+  lässt sich korrigieren; Sie tragen ein, was gemeint war.
+- Behoben: **Ein falscher Wert, der schon vor der Übernahme da war, sperrte
+  jede andere Änderung**, darunter ein solches Kontingent. Abgelehnt werden
+  jetzt nur noch Fehler, die Sie neu eintragen.
+- Behoben: Manche Knöpfe führten zu einer leeren Vorschau, zum Beispiel für
+  HTTPS, den lokalen Cache oder eine fehlende DSM-Aufgabe bei einer
+  übernommenen Installation. Sie funktionieren jetzt.
+- Neu: **Die Vorschau für PHP der Kommandozeile nennt, was sie überschreibt.**
+  Setzt eine eigene Datei in `cli/conf.d` (etwa `user_settings.ini`) einen
+  Wert schon, zeigt die Vorschau den bisherigen und den neuen Wert und die
+  Datei, aus der der bisherige stammt, zum Beispiel `memory_limit: 20G (aus
+  user_settings.ini) → 2G`. Vorher verglich sie nur mit der eigenen Datei des
+  Managers und verschwieg das.
+- Was Ihre Dateien schon setzen, wird nicht noch einmal geschrieben:
+  Erweiterungen, eine Zeitzone mit gleichen Regeln und mehr APCu-Speicher als
+  nötig. Ihre Dateien werden nur gelesen, nie geändert. Setzt eine Datei, die
+  PHP später liest, einen Wert anders, sagt die Vorschau das.
+- Wer einen einzelnen Wert ändert, etwa den Speicher für occ, bekommt genau
+  diesen geschrieben; der Rest der Kommandozeile bleibt wie vorgefunden.
+- Neue Prüfung: **occ und Hintergrundjobs dürfen mehr Speicher nehmen, als das
+  NAS hat** (`memory_limit` der Kommandozeile), mit der Datei, in der das
+  steht.
+- Verschwindet eine eigene Datei, findet eine Prüfung, was fehlt, und der
+  Manager kann es setzen. Umzugspakete nehmen mit, was Ihre Dateien ergänzen.
+- Behoben: War die ini-Datei weg, die APCu oder Redis für occ lud, scheiterte
+  die Prüfung selbst und sagte nichts Brauchbares. Jetzt findet sie die
+  fehlenden Erweiterungen, und der Manager kann sie setzen.
+- Ein solches Speicherlimit über dem Arbeitsspeicher bleibt nach der
+  Übernahme eine Warnung, bis Sie sich entscheiden, es zu behalten. Hinweise
+  einer Vorschau erscheinen jetzt auch, wenn es nichts zu ändern gibt.
+
 ## 0.6.5
 
 - Behoben: **Verbesserungen empfehlen nicht mehr, was schon da ist.**

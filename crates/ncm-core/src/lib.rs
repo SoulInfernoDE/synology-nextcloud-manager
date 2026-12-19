@@ -6,6 +6,7 @@
 
 pub mod adopt;
 pub mod config;
+pub mod guides;
 pub mod logs;
 pub mod movepkg;
 pub mod pairing;

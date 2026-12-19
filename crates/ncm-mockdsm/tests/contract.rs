@@ -1545,6 +1545,220 @@ async fn what_the_user_set_up_is_not_recommended_again() {
     assert!(!diffs.iter().any(|d| d.contains("trashbin")), "{diffs:?}");
 }
 
+/// Nobody is left alone with a finding: each has a button that really changes
+/// something, or a guide. Checked by asking for every single plan.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_finding_has_a_working_fix_or_a_guide() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    {
+        let o = &mut mock.nas.lock().unwrap().observed;
+        // A Redis and a database of the user's own, and a quota Nextcloud misreads.
+        for k in ["memcache.locking", "memcache.distributed"] {
+            o.system_config.insert(k.into(), json!("\\OC\\Memcache\\Redis"));
+        }
+        o.system_config.insert("redis".into(), json!({ "host": "192.0.2.50", "port": 6379 }));
+        o.system_config.insert("dbhost".into(), json!("localhost:/volume1/docker/own/sockets/mysqld.sock"));
+        o.system_config.insert("trusted_proxies".into(), json!(["10.0.0.0/8"]));
+        o.redis =
+            Some(ncm_api::RedisInfo { maxmemory: Some(0), used_memory: Some(5), policy: Some("allkeys-lru".into()), ..Default::default() });
+        o.database = Some(ncm_api::DatabaseInfo {
+            kind: "mysql".into(),
+            variables: [
+                ("transaction_isolation", "REPEATABLE-READ"),
+                ("innodb_buffer_pool_size", "134217728"),
+                ("log_bin", "ON"),
+                ("binlog_expire_logs_seconds", "0"),
+            ]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .into(),
+            ..Default::default()
+        });
+        o.app_config.insert("files.default_quota".into(), "200,3 MB".into());
+        o.fpm.as_mut().unwrap().max_children = 4;
+        o.runtime = Some(ncm_api::RuntimeStats { opcache_used_percent: Some(99.0), ..Default::default() });
+        o.setup_checks = vec![ncm_api::SetupCheck {
+            category: "x".into(),
+            name: "Example".into(),
+            severity: "error".into(),
+            description: "Broken.".into(),
+        }];
+        o.integrity_ok = Some(false);
+        o.eadir_in_webroot = 0;
+    }
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let detail = c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body;
+    conforms("InstanceDetail", &detail);
+    let report = c.call("GET", &format!("/api/v1/instances/{id}/settings"), None).await.unwrap().body;
+    conforms("SettingsReport", &report);
+    let states = report["settings"].as_array().unwrap();
+    let mut guided = Vec::new();
+    for f in detail["findings"].as_array().unwrap().iter().filter(|f| f["severity"] != "ok") {
+        let name = f["id"].as_str().unwrap();
+        if f["fixable"] == false {
+            let text = f["guide"]["text"].as_str().unwrap_or_else(|| panic!("{name}: no fix and no guide"));
+            guided.push((name, text));
+            continue;
+        }
+        // What an adoption took over never stops other changes.
+        let valid = c.call("POST", &format!("/api/v1/validate?instance={id}"), Some(detail["profile"].clone())).await.unwrap().body;
+        assert_eq!(valid["ok"], true, "{valid}");
+        // The plan the page asks for.
+        let mut p = detail["profile"].clone();
+        let keys: Vec<&str> = f["settings"].as_array().map(|a| a.iter().filter_map(|k| k.as_str()).collect()).unwrap_or_default();
+        let body = if keys.is_empty() {
+            json!({ "findings": [name] })
+        } else {
+            let mut areas = Vec::new();
+            for s in states.iter().filter(|s| keys.contains(&s["key"].as_str().unwrap())) {
+                areas.push(s["area"].clone());
+                let pointer = format!("/{}", s["key"].as_str().unwrap().replace('.', "/"));
+                if let Some(v) = report["recommended"].pointer(&pointer) {
+                    *p.pointer_mut(&pointer).unwrap() = v.clone();
+                }
+                if let (Some(unset), Some(list)) = (s["unset_key"].as_str(), p["kept"]["nextcloud_unset"].as_array_mut()) {
+                    list.retain(|k| k != unset);
+                }
+                if let Some(ini) = s["unset_key"].as_str().and_then(|k| k.strip_prefix("php:")) {
+                    p["kept"]["php_ini"].as_object_mut().unwrap().remove(ini);
+                }
+            }
+            json!({ "profile": p, "areas": areas, "only": keys })
+        };
+        let plan = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(body)).await.unwrap();
+        assert_eq!(plan.status, 200, "{name}: {plan:?}");
+        assert!(!plan.body["changes"].as_array().unwrap().is_empty(), "{name}: a button that does nothing: {f} {}", plan.body);
+        if name == "sec.quota_format" {
+            assert_eq!((f["severity"].as_str(), f["own_choice"].as_bool()), (Some("warning"), Some(false)), "{f}");
+            let diff = plan.body["changes"][0]["diff"].as_str().unwrap();
+            assert!(diff.contains("default_quota") && diff.contains("200.3 MB"), "{diff}");
+            assert_eq!(plan.body["changes"].as_array().unwrap().len(), 1);
+        }
+    }
+    for own in ["perf.redis_unlimited", "perf.redis_eviction", "db.transaction_isolation", "sec.trusted_proxies", "perf.fpm_workers"] {
+        assert!(guided.iter().any(|(name, _)| *name == own), "{own}: {guided:?}");
+    }
+    for fixed in ["sec.https", "perf.memcache_local", "upd.cron_task", "sec.quota_format"] {
+        assert!(!guided.iter().any(|(name, _)| *name == fixed), "{fixed}: {guided:?}");
+    }
+    assert!(!guided.iter().any(|(_, text)| *text == "guide-default"), "{guided:?}");
+    let pool = detail["findings"].as_array().unwrap().iter().find(|f| f["id"] == "db.buffer_pool").unwrap();
+    assert_eq!(pool["guide"]["snippets"][0]["text"], "innodb_buffer_pool_size = 256M", "{pool}");
+    // The text of every guide exists in both languages.
+    for file in ["en", "de"] {
+        let ftl = std::fs::read_to_string(format!("{}/../../locales/{file}/manager.ftl", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        for (name, text) in &guided {
+            assert!(ftl.contains(&format!("\n{text} = ")), "{name}: {text} missing in {file}");
+        }
+    }
+    // Improvements of the user's own database say how, instead of a button.
+    let pool = states.iter().find(|s| s["key"] == "database.buffer_pool_size").unwrap();
+    assert!(pool["guide"]["snippets"][0]["text"].as_str().unwrap().starts_with("innodb_buffer_pool_size = "), "{pool}");
+}
+
+/// The user's own `user_settings.ini` for the command line: the preview says
+/// which value it replaces and where that came from, repeats nothing, and a
+/// part whose values got lost with that file can be asked for again.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_users_command_line_files_are_named_not_hidden() {
+    use ncm_core::config::cli_ini::parse;
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let user = "extension = apcu.so\nextension = redis.so\n[apc]\napc.shm_size = 1G\napc.enable_cli = 1\n[core]\nmemory_limit = 20G\n";
+    {
+        let o = &mut mock.nas.lock().unwrap().observed;
+        o.php_cli_files = Some(vec![
+            parse("php.ini", "memory_limit = 128M\napc.enable_cli = 0\n"),
+            parse("extension.ini", "extension = curl.so\n"),
+            parse("timezone.ini", "date.timezone = Europe/Amsterdam\n"),
+            parse("user_settings.ini", user),
+        ]);
+        o.php_extensions_cli.extend(["apcu".into(), "redis".into()]);
+        for (k, v) in [("memory_limit", "20G"), ("apc.enable_cli", "1"), ("date.timezone", "Europe/Amsterdam")] {
+            o.php_cli.insert(k.into(), v.into());
+        }
+        o.system_config.insert("memcache.local".into(), json!("\\OC\\Memcache\\APCu"));
+    }
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    let check = async || {
+        let job = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+        assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+        c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body
+    };
+    let detail = check().await;
+    conforms("InstanceDetail", &detail);
+    let find = |detail: &Value, key: &str| detail["findings"].as_array().unwrap().iter().find(|f| f["id"] == key).cloned();
+    // More than the NAS's memory: told, with the file that says so.
+    let over = find(&detail, "perf.cli_memory_over_ram").unwrap();
+    assert_eq!(over["severity"], "warning", "{over}");
+    assert_eq!((over["args"]["file"].as_str(), over["settings"][0].as_str()), (Some("user_settings.ini"), Some("php.cli_memory_limit")));
+    let report = c.call("GET", &format!("/api/v1/instances/{id}/settings"), None).await.unwrap().body;
+    let state = |key: &str| report["settings"].as_array().unwrap().iter().find(|x| x["key"] == key).unwrap().clone();
+    assert_eq!(state("kept.leave_php_cli")["own_choice"], false);
+    let memory = state("php.cli_memory_limit");
+    assert_eq!((memory["over_ram"].as_bool(), memory["importance"].as_str()), (Some(true), Some("advised")), "{memory}");
+    // A state from before 0.6.6 is checked again before the preview.
+    mock.app.store.write(|s| s.instances.get_mut(&id).unwrap().observed.as_mut().unwrap().php_cli_files = None);
+    let mut p = detail["profile"].clone();
+    p["php"]["cli_memory_limit"] = json!("2G");
+    let plan = async |p: &Value, area: &str, key: &str| {
+        let body = json!({ "profile": p, "areas": [area], "only": [key] });
+        let plan = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(body)).await.unwrap();
+        assert_eq!(plan.status, 200, "{plan:?}");
+        conforms("Plan", &plan.body);
+        plan.body
+    };
+    // The whole part: a zone with the same rules is no change.
+    let mut whole = p.clone();
+    whole["kept"]["leave_php_cli"] = json!(false);
+    whole["php"]["timezone"] = json!("Europe/Berlin");
+    let body = json!({ "profile": whole, "areas": ["system"] });
+    let full = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(body)).await.unwrap().body;
+    let diff = full["changes"][0]["diff"].as_str().unwrap();
+    assert!(diff.contains("+memory_limit = 2G") && !diff.contains("timezone"), "{diff}");
+    let one = plan(&p, "php", "php.cli_memory_limit").await;
+    let changes = one["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1, "{one}");
+    let expected = json!([{ "name": "memory_limit", "current": "20G", "wanted": "2G", "source": "user_settings.ini" }]);
+    assert_eq!(changes[0]["values"], expected);
+    let diff = changes[0]["diff"].as_str().unwrap();
+    assert!(diff.contains("+memory_limit = 2G") && !diff.contains("+extension") && !diff.contains("+apc."), "{diff}");
+    c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/apply"), Some(json!({ "plan": one["id"] }))).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let detail = check().await;
+    assert_eq!(find(&detail, "perf.cli_memory_over_ram").unwrap()["severity"], "ok");
+    // Only the value was taken, not the part; asking again changes nothing.
+    assert_eq!(detail["profile"]["kept"]["leave_php_cli"], true);
+    let again = plan(&detail["profile"], "php", "php.cli_memory_limit").await;
+    assert_eq!(again["changes"].as_array().unwrap().len(), 0, "{again}");
+    assert_eq!(again["warnings"], json!([]));
+    // The user removes the file: the extensions are missing and come back.
+    {
+        let o = &mut mock.nas.lock().unwrap().observed;
+        o.php_cli_files.as_mut().unwrap().retain(|f| f.file != "user_settings.ini");
+        o.php_extensions_cli.retain(|e| e != "apcu" && e != "redis");
+        o.php_cli.insert("apc.enable_cli".into(), "0".into());
+    }
+    let detail = check().await;
+    assert_eq!(find(&detail, "perf.cli_extensions").unwrap()["severity"], "critical");
+    let mut p = detail["profile"].clone();
+    p["kept"]["leave_php_cli"] = json!(false);
+    let back = plan(&p, "system", "kept.leave_php_cli").await;
+    let diff = back["changes"][0]["diff"].as_str().unwrap();
+    assert!(diff.contains("+extension = apcu.so") && diff.contains("+apc.enable_cli = 1") && !diff.contains("-memory_limit"), "{diff}");
+}
+
 /// A target saved by an older version names `localhost` as database host;
 /// the next check gives it the socket `dbhost` names, so recommendations and
 /// plans use the real socket.

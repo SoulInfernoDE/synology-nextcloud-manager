@@ -286,6 +286,15 @@ const DEFS: &[Def] = &[
         target: |p, _| (nextcloud::background_mode(p) == "cron").then(|| p.cron.interval_minutes.to_string()),
         current: |o, _, _| o.cron_task.as_ref().filter(|t| t.enabled).map(|t| t.interval_minutes.to_string()),
     },
+    Def {
+        key: "nextcloud.sharing.default_quota",
+        area: SettingsArea::Nextcloud,
+        native_only: false,
+        unset: None,
+        cmp: Cmp::Text,
+        target: |p, _| Some(p.nextcloud.sharing.default_quota.clone()),
+        current: |o, _, _| Some(o.app_config.get("files.default_quota").cloned().unwrap_or_default()),
+    },
     // Redis
     Def {
         key: "cache.kind",
@@ -566,6 +575,7 @@ pub fn limit(keys: &[String], stored: &Profile) -> Limit {
         match key.as_str() {
             "nextcloud.trusted_domains" => l.nextcloud.push("trusted_domains".into()),
             "nextcloud.background_mode" | "cron.interval_minutes" => l.background = true,
+            "nextcloud.sharing.default_quota" => l.apps.push("files.default_quota".into()),
             "kept.open_basedir" => l.open_basedir = true,
             // The manager's values for everything kept as found.
             "kept.php_ini" => l.ini.extend(stored.kept.php_ini.keys().cloned()),
@@ -740,13 +750,15 @@ pub fn states(
             .and_then(|k| k.strip_prefix("php:"))
             .is_some_and(|ini| o.web_profile.as_ref().and_then(|w| w.get("php_settings")).is_some_and(|s| s.get(ini).is_none()));
         let applied = unset_in_profile
+            // No quota as target: the one there stays.
+            || (d.key == "nextcloud.sharing.default_quota" && want.is_empty())
             || match current.as_deref() {
                 Some(c) => equal(d.cmp, c, &want, facts),
                 None => unset_key.is_some(),
             };
         // A request ceiling above the NAS's memory is no "more is fine".
         let ram = facts.memory_mb * 1024 * 1024;
-        let over_ram = d.key == "php.memory_limit"
+        let over_ram = matches!(d.key, "php.memory_limit" | "php.cli_memory_limit")
             && ram > 0
             && current.as_deref().is_some_and(|c| c.trim() == "-1" || parse_size(c).is_some_and(|m| m > ram));
         let current_higher = !over_ram && current.as_deref().is_some_and(|c| larger(d.cmp, c, &rec));
@@ -784,6 +796,7 @@ pub fn states(
                 importance(d.key)
             },
             over_ram,
+            guide: None,
             in_place: in_place || current.as_deref().is_some_and(|c| equal(d.cmp, c, &rec, facts)),
             differences,
             current_higher,
@@ -815,10 +828,11 @@ pub const FINDING_SETTINGS: &[(&str, &[&str])] = &[
     ("perf.cli_memory", &["php.cli_memory_limit"]),
     ("perf.timezone", &["php.timezone"]),
     ("perf.memcache_redis", &["cache.locking", "cache.distributed"]),
-    ("perf.memcache_local", &["cache.local_in_redis"]),
     ("perf.redis_sessions", &["php.sessions_in_redis"]),
     ("perf.redis_memory", &["cache.maxmemory"]),
     ("perf.php_memory_over_ram", &["php.memory_limit"]),
+    ("perf.cli_memory_over_ram", &["php.cli_memory_limit"]),
+    ("upd.php_cli", &["kept.leave_php_cli"]),
     ("perf.redis_unlimited", &["cache.maxmemory"]),
     ("perf.redis_eviction", &["cache.maxmemory_policy"]),
     ("db.transaction_isolation", &["database.transaction_isolation"]),
@@ -827,13 +841,15 @@ pub const FINDING_SETTINGS: &[(&str, &[&str])] = &[
     ("db.slow_log_noise", &["database.slow_log"]),
     ("perf.output_buffering", &["php.output_buffering"]),
     ("sec.open_basedir_typo", &["kept.open_basedir"]),
+    ("sec.open_basedir_data", &["kept.open_basedir"]),
+    ("sec.quota_format", &["nextcloud.sharing.default_quota"]),
     ("perf.cli_extensions", &["kept.leave_php_cli"]),
     ("perf.cli_memory", &["kept.leave_php_cli", "php.cli_memory_limit"]),
     ("perf.apache_workers", &["kept.leave_web_conf"]),
     ("upd.apache_conf", &["kept.leave_web_conf"]),
     ("perf.overcommit", &["kept.leave_sysctl"]),
     ("upd.sysctl", &["kept.leave_sysctl"]),
-    ("upd.cron_task", &["kept.leave_cron"]),
+    ("upd.cron_task", &["nextcloud.background_mode", "kept.leave_cron"]),
     ("upd.cron_php", &["kept.leave_cron"]),
     ("upd.cron_mail", &["kept.leave_cron"]),
     ("sec.hsts", &["web.hsts"]),
@@ -841,6 +857,15 @@ pub const FINDING_SETTINGS: &[(&str, &[&str])] = &[
     ("logs.loglevel", &["nextcloud.loglevel"]),
     ("upd.background_mode", &["nextcloud.background_mode"]),
 ];
+
+/// Whether taking the recommendation of this setting changes something: only
+/// then is a button to fix it any use.
+pub fn improvable(s: &SettingState, o: &Observed, target: &Profile, recommended: &Profile, facts: &SystemFacts) -> bool {
+    !s.applied
+        || (s.own_choice && !s.in_place)
+        // A part the manager has already, whose values got lost.
+        || (s.key.starts_with("kept.leave_") && crate::parts::differences(&s.key, o, target, recommended, facts).is_some_and(|d| !d.is_empty()))
+}
 
 /// Turns warnings about settings the user chose on purpose (and that are
 /// applied) into notes. `unsafe_keys` are targets the validation calls
@@ -850,6 +875,11 @@ pub fn soften(findings: &mut [ncm_api::Finding], states: &[SettingState], unsafe
         let Some((_, keys)) = FINDING_SETTINGS.iter().find(|(id, _)| *id == f.id) else { continue };
         let related: Vec<&SettingState> = states.iter().filter(|s| keys.contains(&s.key.as_str())).collect();
         if related.is_empty() || related.iter().any(|s| !s.applied || unsafe_keys.contains(&s.key)) {
+            continue;
+        }
+        // More than the NAS's memory, or a quota Nextcloud misreads, is found,
+        // not chosen, until the user says to keep it.
+        if (f.id.ends_with("_over_ram") || f.id == "sec.quota_format") && !related.iter().any(|s| s.kept) {
             continue;
         }
         // A critical problem stays one, whoever chose it.
@@ -907,6 +937,7 @@ mod tests {
             needs_step_up: true,
             own_choice: false,
             settings: Vec::new(),
+            guide: None,
         }];
         soften(&mut findings, &s, &[]);
         assert_eq!((findings[0].severity, findings[0].own_choice), (Severity::Info, true));

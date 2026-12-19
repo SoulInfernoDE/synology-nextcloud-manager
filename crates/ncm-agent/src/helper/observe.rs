@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ncm_api::{
     CronTaskInfo, DatabaseInfo, DockerInfo, InstanceKind, Observed, PermissionReport, PortalInfo, RedisInfo, RuntimeStats, SetupCheck,
@@ -97,6 +97,31 @@ echo json_encode($out);
 pub fn redact(value: &str) -> String {
     let re = regex::Regex::new(r"(?i)(auth|password|passwd)=([^&\s]+)").expect("static regex");
     super::files::mask(&re.replace_all(value, "$1=***"))
+}
+
+/// The ini files PHP's command line reads, in its order: `php.ini`, then
+/// `conf.d` by name. Only read, never changed; passwords are masked.
+pub fn php_cli_files(php: &str) -> Vec<ncm_api::CliIni> {
+    let dir = PathBuf::from(ncm_core::config::php::cli_ini_dir(php));
+    let mut paths: Vec<PathBuf> = dir.parent().map(|p| p.join("php.ini")).into_iter().collect();
+    let mut found: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map(|d| d.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "ini")).collect())
+        .unwrap_or_default();
+    found.sort();
+    found.truncate(64);
+    paths.extend(found);
+    paths
+        .iter()
+        .filter_map(|path| {
+            let text = super::files::read_nofollow(path);
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            let mut file = ncm_core::config::cli_ini::parse(&name, &text);
+            for v in file.values.values_mut() {
+                *v = redact(v);
+            }
+            (!text.is_empty()).then_some(file)
+        })
+        .collect()
 }
 
 fn after_marker(text: &str) -> Option<Value> {
@@ -249,6 +274,12 @@ pub fn php_stdin(i: &InstanceRef, script: &str, timeout: u64) -> super::exec::Ou
     }
 }
 
+/// Nextcloud refuses to start because PHP lacks the module of a cache that
+/// `config.php` names.
+fn cache_module_missing(text: &str) -> bool {
+    text.contains("OC\\Memcache\\") && text.contains("matching PHP module installed")
+}
+
 /// Runs `occ` with arguments.
 pub fn occ(i: &InstanceRef, args: &[String], timeout: u64) -> super::exec::Output {
     match i.kind {
@@ -258,16 +289,29 @@ pub fn occ(i: &InstanceRef, args: &[String], timeout: u64) -> super::exec::Outpu
                 Err(e) => return refused(e),
             };
             let bin = php::php_binary(&i.php);
-            let mut full = vec![
-                "-d".to_string(),
-                "memory_limit=1G".into(),
-                "-d".into(),
-                "apc.enable_cli=1".into(),
-                format!("{root}/occ"),
-                "--no-interaction".into(),
-            ];
-            full.extend(args.iter().cloned());
-            Run::new(&bin, full).cwd(&root).user(uid, gid).timeout(timeout).run()
+            let run = |extensions: &[&str]| {
+                let mut full = vec!["-d".to_string(), "memory_limit=1G".into(), "-d".into(), "apc.enable_cli=1".into()];
+                for e in extensions {
+                    full.extend(["-d".to_string(), format!("extension={e}.so")]);
+                }
+                full.extend([format!("{root}/occ"), "--no-interaction".into()]);
+                full.extend(args.iter().cloned());
+                Run::new(&bin, full).cwd(&root).user(uid, gid).timeout(timeout).run()
+            };
+            let out = run(&[]);
+            if out.ok() || !cache_module_missing(&out.text()) {
+                return out;
+            }
+            // The ini file that loaded APCu or Redis is gone: occ stopped
+            // before it did anything. Without this the check would fail too,
+            // and nobody would learn what is missing.
+            let files = php_cli_files(&i.php);
+            let missing: Vec<&str> = ncm_core::config::cli_ini::EXTENSIONS
+                .iter()
+                .copied()
+                .filter(|e| !files.iter().any(|f| f.extensions.iter().any(|x| x == e)))
+                .collect();
+            if missing.is_empty() { out } else { run(&missing) }
         }
         _ => {
             if let Err(e) = check_container(i) {
@@ -346,6 +390,9 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
         o.php_version = p.get("php").and_then(Value::as_str).map(str::to_string);
         o.php_cli = str_map(p.get("ini"));
         o.php_extensions_cli = ext_list(p.get("ext"));
+        if i.kind == InstanceKind::Native {
+            o.php_cli_files = Some(php_cli_files(&i.php));
+        }
         if let Some(db) = p.get("db") {
             o.database = Some(DatabaseInfo {
                 kind: db.get("kind").and_then(Value::as_str).unwrap_or_default().into(),
@@ -714,6 +761,15 @@ mod tests {
     use super::*;
 
     const HTTP: (u32, u32) = (1023, 1023);
+
+    #[test]
+    fn a_missing_cache_module_is_recognized() {
+        assert!(cache_module_missing(
+            "An unhandled exception has been thrown:\nOCP\\HintException: [0]: Memcache OC\\Memcache\\Redis not available for \
+             distributed cache (Is the matching PHP module installed and enabled?)"
+        ));
+        assert!(!cache_module_missing("An unhandled exception has been thrown:\nRedisException: Connection refused"));
+    }
 
     fn me() -> (u32, u32) {
         (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw())

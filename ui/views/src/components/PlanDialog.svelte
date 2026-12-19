@@ -4,6 +4,7 @@
   import { useState } from '../state.svelte';
   import Dialog from './Dialog.svelte';
   import Diff from './Diff.svelte';
+  import Differences from './Differences.svelte';
   import JobProgress from './JobProgress.svelte';
 
   let {
@@ -68,23 +69,23 @@
   {:else if !plan && !error}
     <p aria-busy="true">{t('loading')}</p>
   {:else if plan}
+    {#each plan.warnings as w (w)}
+      {#if w === 'plan-php-profile-shared'}
+        <div class="notice warn">
+          <p>{t(w, { sites: sharedWith.join(', ') })}</p>
+          <button class="btn small" onclick={() => (own = true)}
+            >{t('action-own-php-profile')}</button
+          >
+        </div>
+      {:else}
+        <p class="notice warn">{t(w)}</p>
+      {/if}
+    {/each}
     {#if plan.changes.length === 0}
       <p class="notice good">{t('fix-preview-empty')}</p>
     {:else}
       <p>{t('fix-preview-text')}</p>
       {#if plan.maintenance}<p class="notice warn">{t('fix-preview-maintenance')}</p>{/if}
-      {#each plan.warnings as w (w)}
-        {#if w === 'plan-php-profile-shared'}
-          <div class="notice warn">
-            <p>{t(w, { sites: sharedWith.join(', ') })}</p>
-            <button class="btn small" onclick={() => (own = true)}
-              >{t('action-own-php-profile')}</button
-            >
-          </div>
-        {:else}
-          <p class="notice warn">{t(w)}</p>
-        {/if}
-      {/each}
       {#if own}<p class="notice">{t('own-php-profile-text')}</p>{/if}
       <ul class="changes">
         {#each plan.changes as c (c.id)}
@@ -103,6 +104,9 @@
                 >
               {/if}
             </div>
+            {#if c.values?.length}
+              <div class="values"><Differences differences={c.values} /></div>
+            {/if}
             {#if open[c.id]}<Diff text={c.diff} />{/if}
           </li>
         {/each}
@@ -125,6 +129,11 @@
 </Dialog>
 
 <style>
+  .values {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
   .changes {
     list-style: none;
     padding: 0;

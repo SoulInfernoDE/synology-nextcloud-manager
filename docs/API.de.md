@@ -101,6 +101,11 @@ x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
   Wert einer Einstellung stehen; sie wird erst wieder als Verbesserung
   angeboten, wenn sich die Empfehlung ändert (`kept` im
   Einstellungsbericht).
+- `POST /api/v1/validate?instance=…` prüft ein Profil als neues Soll einer
+  Installation: Probleme, die ihr gespeichertes Soll schon hat, sind Warnungen.
+- Befunde ohne `fixable` und Einstellungen einer selbst betriebenen Datenbank
+  tragen einen `guide`: `text` (Locale-Schlüssel, mit `args`), `snippets` zum
+  Kopieren, `page`.
 - `POST /api/v1/instances/discover` nimmt optional `{"path": …}` an, einen
   Ordner auf einem Volume, in dem zusätzlich gesucht wird.
 - Befunde tragen `settings`: die Einstellungen, um die es geht; behoben

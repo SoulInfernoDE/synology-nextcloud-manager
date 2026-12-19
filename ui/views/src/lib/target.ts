@@ -46,12 +46,6 @@ export function useRecommendation(p: Profile, rec: Profile, key: string, state?:
   } else {
     put(p, key, at(rec, key));
   }
-  // A part comes with the values the card names, not with those found.
-  if (key === 'kept.leave_sysctl') {
-    const kernel = (p.kernel ??= { values: {} });
-    for (const d of state?.differences ?? []) kernel.values[d.name] = d.wanted;
-  }
-  if (key === 'kept.leave_cron') put(p, 'cron.mail_on_error', at(rec, 'cron.mail_on_error'));
 }
 
 /** Settings whose value is a list, and how the list is written. */
@@ -118,6 +112,7 @@ const LABELS: Record<string, string> = {
   'nextcloud.overwrite_cli_url': 'settings-nc-url',
   'nextcloud.trusted_domains': 'settings-nc-domains',
   'nextcloud.background_mode': 'settings-jobs-title',
+  'nextcloud.sharing.default_quota': 'label-default-quota',
   'cron.interval_minutes': 'settings-jobs-interval',
   'cache.kind': 'settings-redis-source',
   'cache.locking': 'settings-redis-locking',

@@ -4,6 +4,7 @@
   import { i18n, t } from '../i18n.svelte';
   import { label } from '../lib/target';
   import { useState } from '../state.svelte';
+  import GuideBox from './GuideBox.svelte';
   import ImproveDialog from './ImproveDialog.svelte';
 
   // The settings where the installation differs from the manager's
@@ -14,6 +15,7 @@
   let report = $state<SettingsReport | null>(null);
   let applying = $state<string | null>(null);
   let busy = $state<string | null>(null);
+  let guided = $state<string | null>(null);
   let error = $state<string | null>(null);
 
   async function load() {
@@ -65,7 +67,8 @@
   }
 
   function why(x: SettingState): string {
-    if (x.over_ram) return t('review-over-ram');
+    if (x.over_ram)
+      return t(x.key === 'php.cli_memory_limit' ? 'review-over-ram-cli' : 'review-over-ram');
     const own = `improve-why-${x.key.replace(/[._]/g, '-')}`;
     if (i18n.has(own)) return t(own);
     return x.current_higher ? t('review-higher') : t(`review-why-${x.importance}`);
@@ -103,11 +106,21 @@
                     differences={x.differences}
                   />
                   <span class="muted small">{why(x)}</span>
+                  {#if x.guide && guided === x.key}<GuideBox guide={x.guide} />{/if}
                 </div>
                 <div class="row actions">
-                  <button class="btn small primary" onclick={() => (applying = x.key)}
-                    >{t('improve-apply')}</button
-                  >
+                  {#if x.guide}
+                    <button
+                      class="btn small"
+                      aria-expanded={guided === x.key}
+                      onclick={() => (guided = guided === x.key ? null : x.key)}
+                      >{guided === x.key ? t('guide-hide') : t('guide-show')}</button
+                    >
+                  {:else}
+                    <button class="btn small primary" onclick={() => (applying = x.key)}
+                      >{t('improve-apply')}</button
+                    >
+                  {/if}
                   <button class="btn small" disabled={busy === x.key} onclick={() => keep(x)}
                     >{t('review-keep')}</button
                   >

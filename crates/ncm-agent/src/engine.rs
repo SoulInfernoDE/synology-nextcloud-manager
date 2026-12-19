@@ -94,7 +94,9 @@ pub fn zone_facts(facts: &SystemFacts, target: &Profile, o: &Observed) -> System
     let fpm = o.php_fpm.get("date.timezone").cloned().unwrap_or_default();
     let cli = o.php_cli.get("date.timezone").cloned().unwrap_or_default();
     let log = o.system_config.get("logtimezone").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-    crate::zones::with_rules(facts.clone(), &[&target.php.timezone, &target.nextcloud.log_timezone, &fpm, &cli, &log, "UTC"])
+    let mut zones = vec![target.php.timezone.as_str(), &target.nextcloud.log_timezone, &fpm, &cli, &log, "UTC"];
+    zones.extend(o.php_cli_files.iter().flatten().filter_map(|f| f.values.get("date.timezone")).map(String::as_str));
+    crate::zones::with_rules(facts.clone(), &zones)
 }
 
 /// Targets, current values and recommendations of an installation.
@@ -105,12 +107,17 @@ pub fn settings_report(app: &App, id: &str) -> Result<ncm_api::SettingsReport, A
     let facts = app.store.read(|s| s.system.clone());
     let recommended = recommended_profile(&record, &observed, &facts);
     let zf = zone_facts(&facts, &target, &observed);
-    let settings = ncm_core::settings::states(&observed, &target, &recommended, &zf, &record.recommended_seen, &record.kept_choices);
+    let mut settings = ncm_core::settings::states(&observed, &target, &recommended, &zf, &record.recommended_seen, &record.kept_choices);
     let database_managed = match target.database.kind {
         ncm_api::DatabaseKind::MariadbContainer => record.surroundings.project_managed,
         ncm_api::DatabaseKind::Mariadb10Package => true,
         _ => false,
     };
+    if !database_managed {
+        for s in settings.iter_mut().filter(|s| s.area == ncm_api::SettingsArea::Database) {
+            s.guide = ncm_core::guides::for_setting(&s.key, &s.recommended);
+        }
+    }
     // A database the user runs is set by the user: its targets are shown,
     // but the manager offers nothing to apply for it.
     let not_applied =
@@ -248,6 +255,12 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
         profile.kept = kept;
         corrected = true;
     }
+    // Targets up to 0.6.5 took over a quota Nextcloud misreads; every change
+    // was then refused because of it.
+    if record.adopted && !ncm_core::units::valid_quota(&profile.nextcloud.sharing.default_quota) {
+        profile.nextcloud.sharing.default_quota.clear();
+        corrected = true;
+    }
     if corrected {
         record.profile = Some(profile.clone());
     }
@@ -277,7 +290,24 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
             .map(|i| i.field)
             .collect();
         ncm_core::settings::soften(&mut findings, &states, &unsafe_keys);
+        // A button only where it changes something: a fix that would come
+        // to nothing is no help, the guide is.
+        let instance = record.reference();
+        for f in findings.iter_mut().filter(|f| f.fixable && f.severity != ncm_api::Severity::Ok) {
+            f.fixable = if f.settings.is_empty() {
+                let (mut target, mut around) = (profile.clone(), surroundings.clone());
+                let fixes = asked_fixes(&rated, std::slice::from_ref(&f.id), &mut target, &mut around);
+                !plan::build(&fixes, &target, &observed, &facts, &instance, &around, "check").0.is_empty()
+            } else {
+                states
+                    .iter()
+                    .filter(|s| f.settings.contains(&s.key))
+                    .any(|s| ncm_core::settings::improvable(s, &observed, &profile, &recommended, &zf))
+            };
+            f.needs_step_up &= f.fixable;
+        }
     }
+    ncm_core::guides::add(&mut findings, &observed, &profile, &record.container);
     app.store.write(|s| {
         if let Some(r) = s.instances.get_mut(id) {
             if r.php.is_empty()
@@ -317,6 +347,7 @@ fn surroundings(app: &App, record: &InstanceRecord, o: &Observed, p: &Profile) -
         redis_foreign: false,
         profile_shared_with: Vec::new(),
         limit: None,
+        cli: None,
     };
     if record.kind == InstanceKind::Native {
         s.php_profile = Some(plan::current_php_profile(o, p));
@@ -384,7 +415,11 @@ fn limit_fixes(rated: &mut [rules::Rated], p: &Profile, s: &Surroundings) {
                 ncm_api::DatabaseKind::Mariadb10Package => true,
                 _ => false,
             },
-            Some(Fix::RedisConfig) => p.cache.kind == ncm_api::CacheKind::RedisContainer && s.project_managed,
+            Some(Fix::RedisConfig) => match p.cache.kind {
+                ncm_api::CacheKind::RedisContainer => s.project_managed || !p.cache.project.is_empty(),
+                ncm_api::CacheKind::RedisPackage => true,
+                _ => false,
+            },
             _ => true,
         };
         if !allowed {
@@ -394,22 +429,74 @@ fn limit_fixes(rated: &mut [rules::Rated], p: &Profile, s: &Surroundings) {
     }
 }
 
+/// The fixes of single findings someone asks for. A part the manager left as
+/// found is the manager's for this one plan, and a Nextcloud value changes
+/// alone.
+fn asked_fixes(rated: &[rules::Rated], ids: &[String], p: &mut Profile, s: &mut Surroundings) -> Vec<Fix> {
+    let one = match ids {
+        [id] => match id.as_str() {
+            "sec.https" => Some(("overwriteprotocol", "")),
+            "sec.trusted_domains" => Some(("trusted_domains", "")),
+            "sec.trusted_proxies" => Some(("trusted_proxies", "")),
+            "sec.user_enumeration" => Some(("", "core.shareapi_allow_share_dialog_user_enumeration")),
+            _ => None,
+        },
+        _ => None,
+    };
+    if ids == ["sec.https"] {
+        p.nextcloud.overwrite_protocol = "https".into();
+    }
+    if ids == ["perf.memcache_local"] {
+        // occ needs APCu too before config.php names it.
+        p.kept.nextcloud_unset.retain(|k| k != "memcache.local");
+        p.kept.leave_php_cli = false;
+        s.cli = Some(vec!["extension".into(), "apc.enable_cli".into()]);
+        s.limit = Some(ncm_core::settings::Limit::default());
+        return vec![Fix::NextcloudConfig];
+    }
+    if let Some((system, app)) = one {
+        p.kept.nextcloud_unset.retain(|k| k != system && k.strip_prefix("app:") != Some(app));
+        let list = |v: &str| if v.is_empty() { Vec::new() } else { vec![v.to_string()] };
+        s.limit = Some(ncm_core::settings::Limit { nextcloud: list(system), apps: list(app), ..Default::default() });
+        return vec![Fix::SettingsNextcloud];
+    }
+    let fixes: Vec<Fix> = rated.iter().filter(|r| ids.contains(&r.finding.id)).filter_map(|r| r.fix).collect();
+    for fix in &fixes {
+        match fix {
+            Fix::PhpCli => p.kept.leave_php_cli = false,
+            Fix::ApacheConf | Fix::NginxConf => p.kept.leave_web_conf = false,
+            Fix::Sysctl => p.kept.leave_sysctl = false,
+            Fix::CronTask => p.kept.leave_cron = false,
+            Fix::DbConfig | Fix::RedisConfig => p.kept.leave_containers = false,
+            _ => {}
+        }
+    }
+    fixes
+}
+
 /// Computes a plan for findings or for the whole profile.
 pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Plan, ApiError> {
-    let record = app.store.read(|s| s.instances.get(id).cloned()).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
+    let mut record = app.store.read(|s| s.instances.get(id).cloned()).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
     if !record.adopted {
         return Err(ApiError::new("not-adopted", "error-not-adopted"));
+    }
+    // Checked by an older version, which did not read all ini files of PHP's
+    // command line: a preview would not name what it replaces.
+    if record.kind == InstanceKind::Native && record.observed.as_ref().is_some_and(|o| o.php_cli_files.is_none()) {
+        check(app, id, false)?;
+        record = app.store.read(|s| s.instances.get(id).cloned()).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
     }
     let observed = record.observed.clone().ok_or_else(|| ApiError::new("not-checked", "error-not-checked"))?;
     let facts = app.store.read(|s| s.system.clone());
     let mut profile =
         request.profile.clone().or_else(|| record.profile.clone()).ok_or_else(|| ApiError::new("no-profile", "error-no-profile"))?;
     if let Some(p) = &request.profile {
-        let v = crate::server::full_validation(p, &facts);
+        let v = crate::server::target_validation(p, record.profile.as_ref(), &facts);
         if !v.ok {
             return Err(ApiError::new("invalid-profile", "error-invalid-profile"));
         }
     }
+    let facts = zone_facts(&facts, &profile, &observed);
     let mut surroundings = surroundings(app, &record, &observed, &profile);
     // A single improvement changes only its own values.
     if !request.only.is_empty() {
@@ -425,16 +512,40 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     let mut saved = request.profile.clone();
     if let Some(saved) = saved.as_mut().filter(|_| !request.areas.is_empty()) {
         let recommended = recommended_profile(&record, &observed, &facts);
-        let zf = zone_facts(&facts, &profile, &observed);
-        let states = ncm_core::settings::states(&observed, &profile, &recommended, &zf, &BTreeMap::new(), &BTreeMap::new());
+        let states = ncm_core::settings::states(&observed, &profile, &recommended, &facts, &BTreeMap::new(), &BTreeMap::new());
         let pending: Vec<&str> = states
             .iter()
             .filter(|s| !s.applied && request.areas.contains(&s.area) && (request.only.is_empty() || request.only.contains(&s.key)))
             .map(|s| s.key.as_str())
             .collect();
         ncm_core::parts::unlock(&mut profile, &pending);
+        // PHP's command line file takes a single value without the rest
+        // becoming the manager's.
+        // A part someone asks for comes with the recommended values, not with
+        // those found.
+        if request.only.iter().any(|k| k == "kept.leave_sysctl") {
+            for d in ncm_core::parts::kernel(&observed, &recommended.kernel.values) {
+                for p in [&mut profile, saved] {
+                    p.kernel.values.insert(d.name.clone(), d.wanted.clone());
+                }
+            }
+        }
+        if request.only.iter().any(|k| k == "kept.leave_cron") {
+            profile.cron.mail_on_error = recommended.cron.mail_on_error;
+            saved.cron.mail_on_error = recommended.cron.mail_on_error;
+        }
+        let php_cli = saved.kept.leave_php_cli;
         ncm_core::parts::unlock(saved, &pending);
+        saved.kept.leave_php_cli = php_cli;
+        // Only what was asked for changes there.
+        let asked: Vec<&str> = request.only.iter().map(String::as_str).collect();
+        if !asked.is_empty() || php_cli {
+            let keys = if asked.is_empty() { &pending } else { &asked };
+            surroundings.cli = Some(ncm_core::parts::php_cli_keys(keys, &observed, &profile, &facts));
+        }
     }
+    // A check can ask for a part again whose values got lost.
+    let asked = |key: &str| request.only.iter().any(|k| k == key);
     let mut rated = rules::check(&observed, &profile, &facts);
     limit_fixes(&mut rated, &profile, &surroundings);
     let native = profile.runtime.kind == ncm_api::RuntimeKind::Native;
@@ -453,7 +564,7 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
             p.php.opcache_enable_cli,
             p.expert.php_ini
         )
-    });
+    }) || (!request.only.is_empty() && surroundings.cli.as_ref().is_some_and(|k| !k.is_empty()));
     let fixes: Vec<Fix> = if !request.areas.is_empty() {
         let mut list = Vec::new();
         for area in &request.areas {
@@ -484,7 +595,7 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
                     if cli_changed {
                         list.push(Fix::PhpCli);
                     }
-                    if changed(|p| format!("{}|{:?}", p.kept.leave_sysctl, p.kernel.values)) {
+                    if asked("kept.leave_sysctl") || changed(|p| format!("{}|{:?}", p.kept.leave_sysctl, p.kernel.values)) {
                         list.push(Fix::Sysctl);
                     }
                     if changed(|p| p.web.hsts.to_string()) {
@@ -493,7 +604,7 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
                     if changed(|p| format!("{}|{:?}", p.kept.leave_containers, p.database)) {
                         list.extend([Fix::DbConfig, Fix::RedisConfig]);
                     }
-                    if changed(|p| format!("{}|{:?}", p.kept.leave_web_conf, p.web)) {
+                    if asked("kept.leave_web_conf") || changed(|p| format!("{}|{:?}", p.kept.leave_web_conf, p.web)) {
                         list.push(if profile.runtime.web_server == WebServer::Nginx { Fix::NginxConf } else { Fix::ApacheConf });
                     }
                 }
@@ -517,7 +628,7 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     } else if request.findings.is_empty() {
         rated.iter().filter_map(|r| r.fix).collect()
     } else {
-        rated.iter().filter(|r| request.findings.contains(&r.finding.id)).filter_map(|r| r.fix).collect()
+        asked_fixes(&rated, &request.findings, &mut profile, &mut surroundings)
     };
     let plan_id = jobs::new_id("plan");
     let (steps, warnings) = if request.own_php_profile {

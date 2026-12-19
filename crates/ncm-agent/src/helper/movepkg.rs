@@ -647,7 +647,8 @@ fn write_package(
     }
     let php_cli_ini = files::target(&ManagedFile::PhpCliIni { php: i.php.clone() })
         .ok()
-        .map(|t| files::read_nofollow(&t.path))
+        // With what the user's own ini files add: they stay on this NAS.
+        .map(|t| ncm_core::config::cli_ini::for_move(&files::read_nofollow(&t.path), &super::observe::php_cli_files(&i.php)))
         .filter(|s| native && !s.is_empty());
     let contents = Contents {
         manifest: manifest.clone(),

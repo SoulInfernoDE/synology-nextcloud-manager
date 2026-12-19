@@ -7,6 +7,7 @@
 
 pub mod apache;
 pub mod blocks;
+pub mod cli_ini;
 pub mod compose;
 pub mod cron;
 pub mod guard;

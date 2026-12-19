@@ -52,6 +52,13 @@ pub fn valid_quota(text: &str) -> bool {
     re.is_match(text)
 }
 
+/// A quota Nextcloud would misread, as it was most likely meant: a decimal
+/// comma becomes a dot.
+pub fn repaired_quota(text: &str) -> Option<String> {
+    let dotted = text.trim().replace(',', ".");
+    valid_quota(&dotted).then_some(dotted)
+}
+
 /// Redis memory like `512mb`, `1gb`, `0`.
 pub fn parse_redis_size(text: &str) -> Option<u64> {
     let text = text.trim().to_ascii_lowercase();

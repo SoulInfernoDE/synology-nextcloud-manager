@@ -1,10 +1,12 @@
 <script lang="ts">
   import type { Finding } from '../api/types';
   import { t } from '../i18n.svelte';
+  import GuideBox from './GuideBox.svelte';
   import Icon from './Icon.svelte';
 
   let { finding, onfix }: { finding: Finding; onfix?: (id: string) => void } = $props();
   let open = $state(false);
+  let guided = $state(false);
   const icon = $derived(
     finding.severity === 'ok' ? 'check' : finding.severity === 'info' ? 'info' : 'alert',
   );
@@ -30,10 +32,16 @@
     {/if}
     {#if finding.own_choice}<p class="small muted">{t('finding-own-choice')}</p>{/if}
     {#if open}<p class="why">{t(why, finding.args)}</p>{/if}
+    {#if guided && finding.guide}<GuideBox guide={finding.guide} />{/if}
     <div class="row">
       {#if finding.severity !== 'ok'}
         <button class="btn ghost small" aria-expanded={open} onclick={() => (open = !open)}
           >{open ? t('action-hide') : t('finding-why')}</button
+        >
+      {/if}
+      {#if finding.guide}
+        <button class="btn small" aria-expanded={guided} onclick={() => (guided = !guided)}
+          >{guided ? t('guide-hide') : t('guide-show')}</button
         >
       {/if}
       {#if finding.fixable && onfix}

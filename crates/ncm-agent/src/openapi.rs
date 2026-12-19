@@ -76,6 +76,9 @@ fn schemas() -> Map<String, Value> {
     collect::<SettingsArea>(&mut list);
     collect::<SettingState>(&mut list);
     collect::<Difference>(&mut list);
+    collect::<CliIni>(&mut list);
+    collect::<Guide>(&mut list);
+    collect::<Snippet>(&mut list);
     collect::<SettingsReport>(&mut list);
     collect::<RedisSources>(&mut list);
     collect::<RedisCandidate>(&mut list);
@@ -110,7 +113,14 @@ type Route = (&'static str, &'static str, &'static str, Option<&'static str>, &'
 const ROUTES: &[Route] = &[
     ("get", "/api/v1/info", "Version, helper state, session and NAS facts", None, "Info", false),
     ("get", "/api/v1/templates", "Templates sized for this NAS", None, "TemplateInfo[]", false),
-    ("post", "/api/v1/validate", "Check a profile", Some("Profile"), "Validation", false),
+    (
+        "post",
+        "/api/v1/validate",
+        "Check a profile; with `?instance=` as a new target, which may keep what the installation has already",
+        Some("Profile"),
+        "Validation",
+        false,
+    ),
     ("get", "/api/v1/instances", "Known installations", None, "InstanceSummary[]", false),
     (
         "post",

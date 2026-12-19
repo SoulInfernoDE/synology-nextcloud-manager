@@ -132,6 +132,23 @@ Nutzers ist und ob sich die Empfehlung seit dem Speichern geändert hat.
   keine Verbesserung (`in_place`), und ein Plan schreibt nur diese Werte.
   Ändert jemand einen Wert in einem belassenen Baustein, geht dieser damit an
   den Manager über.
+- Jeder offene Befund hat eine Behebung oder eine Anleitung (`guides.rs`,
+  `Finding::guide`). Der Agent plant jede Behebung bei der Prüfung einmal;
+  eine, die nichts ändern würde, wird nicht angeboten. Wer eine einzelne
+  Behebung verlangt, übergibt damit für diesen Plan den Baustein, in dem sie
+  liegt. Ein Test fragt für eine übernommene Installation jeden Plan ab.
+- Ein neues Soll wird mit dem gespeicherten verglichen: Ein Problem, das
+  schon da war, ist eine Warnung, nur ein neues wird abgelehnt
+  (`target_validation`).
+- PHP der Kommandozeile liest `php.ini` und jede `*.ini` in `cli/conf.d` nach
+  Namen, der letzte Wert gilt. Der Helfer liest alle (`php_cli_files`: nur
+  Einstellungen, die der Manager kennt, Geheimnisse maskiert) und ändert nie
+  eine fremde Datei. `config/cli_ini.rs` schreibt in die Datei des Managers
+  nur, was die anderen nicht setzen, beurteilt ohne die eigene Datei, damit
+  nichts hin und her pendelt, und nennt jeden geänderten Wert mit seiner
+  Herkunft (`Change::values`). Eine einzelne Einstellung ändert nur ihre
+  eigene Zeile (`Surroundings::cli`). Erweiterungen, die eine andere Datei
+  lädt, lässt der Helfer beim Schreiben noch einmal weg.
 - Sollwerte aus der Zeit vor 0.4.0 bekommen `kept` einmalig bei der
   nächsten Prüfung: Werte, die ein Plan anders schreiben würde, bleiben wie
   vorgefunden, ebenso die Bausteine, die der Manager nicht selbst

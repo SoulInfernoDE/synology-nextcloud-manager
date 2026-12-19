@@ -4,6 +4,42 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.6
+
+- New: **nobody is left alone with a finding.** Each one has a button that
+  really changes something, or a guide "How to do it" with the steps and
+  lines to copy: for a Redis or database you run yourself, for messages of
+  Nextcloud, for logs and updates. Improvements for your own database have it
+  too.
+- New: a default quota Nextcloud misreads (such as `200,3 MB`) can be
+  corrected; you enter what you meant.
+- Fixed: **a wrong value found when adopting blocked every other change**,
+  among them such a quota. Only problems you enter newly are refused now.
+- Fixed: some buttons led to an empty preview, for example for HTTPS, the
+  local cache or a missing DSM task on an adopted installation. They work
+  now.
+- New: **the preview for PHP's command line names what it replaces.** If a
+  file of your own in `cli/conf.d` (such as `user_settings.ini`) already sets
+  a value, the preview shows old and new value and the file the old one comes
+  from, for example `memory_limit: 20G (from user_settings.ini) → 2G`. Before,
+  it compared with the manager's own file only and was silent about that.
+- What your files set already is not written again: extensions, a time zone
+  with the same rules, and more APCu memory than needed. Your files are only
+  read, never changed. If a file PHP reads later sets a value otherwise, the
+  preview says so.
+- Changing one value, such as the memory for occ, writes just this value and
+  leaves the rest of PHP's command line as found.
+- New check: **occ and background jobs may take more memory than the NAS
+  has** (`memory_limit` of the command line), with the file that says so.
+- If a file of your own goes away, a check finds what is missing, and the
+  manager can set it. Move packages bring along what your files added.
+- Fixed: if the ini file that loaded APCu or Redis for occ is gone, the check
+  itself failed and said nothing useful. It now finds the missing extensions,
+  and the manager can set them.
+- Such a memory limit above the NAS's memory stays a warning after adopting,
+  until you decide to keep it. Warnings in a preview now also show when there
+  is nothing to change.
+
 ## 0.6.5
 
 - Fixed: **improvements no longer recommend what is there already.** Kernel

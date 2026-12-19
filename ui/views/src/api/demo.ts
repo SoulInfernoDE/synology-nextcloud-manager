@@ -59,6 +59,21 @@ const FINDINGS: T.Finding[] = [
       sample: 'AH00128: File does not exist: /volume1/<path>',
     },
   }),
+  finding('perf.redis_unlimited', 'performance', 'info', {
+    current: '0',
+    wanted: '512mb',
+    fixable: false,
+    guide: {
+      text: 'guide-redis-own',
+      snippets: [
+        { title: 'guide-in-redis-conf', text: 'maxmemory 512mb\nmaxmemory-policy noeviction' },
+        {
+          title: 'guide-in-compose',
+          text: '--maxmemory 512mb --maxmemory-policy noeviction',
+        },
+      ],
+    },
+  }),
   finding('db.missing_indices', 'database', 'ok'),
   finding('sec.redis_password', 'security', 'ok'),
   finding('sec.trusted_domains', 'security', 'ok'),
@@ -417,7 +432,7 @@ export class DemoTransport implements Transport {
           profile: { ...this.profile(), template: t },
         })),
       );
-    if (path === '/api/v1/validate') return ok({ ok: true, issues: [] });
+    if (path.startsWith('/api/v1/validate')) return ok({ ok: true, issues: [] });
     if (resource === 'instances' && id) {
       const summary = this.summaries().find((s) => s.id === id);
       if (!summary) return { status: 404, body: { code: 'not-found', message: 'error-not-found' } };

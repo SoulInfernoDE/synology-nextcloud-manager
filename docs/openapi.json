@@ -329,6 +329,13 @@
           "title": {
             "description": "Locale key describing the change.",
             "type": "string"
+          },
+          "values": {
+            "description": "Values in effect that are different afterwards, where the diff of\nthe file alone does not show what was there before.",
+            "items": {
+              "$ref": "#/components/schemas/Difference"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -336,6 +343,35 @@
           "title",
           "target",
           "diff"
+        ],
+        "type": "object"
+      },
+      "CliIni": {
+        "description": "One ini file of PHP's command line: the settings the manager knows and\nthe extensions it loads.",
+        "properties": {
+          "extensions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "file": {
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "file",
+          "values",
+          "extensions"
         ],
         "type": "object"
       },
@@ -629,6 +665,13 @@
             "description": "The name in the file, e.g. `vm.overcommit_memory`, or a name with a\ntranslation (`difference-<name>`).",
             "type": "string"
           },
+          "source": {
+            "description": "The file the value in effect comes from, if it is one of several.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "wanted": {
             "type": "string"
           }
@@ -771,6 +814,17 @@
           "group": {
             "$ref": "#/components/schemas/Group"
           },
+          "guide": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Guide",
+                "description": "What to do where the manager changes nothing itself. An open finding\nhas this or a fix."
+              }
+            ]
+          },
           "id": {
             "description": "Stable id of the rule, e.g. `php.output_buffering`.",
             "type": "string"
@@ -891,6 +945,42 @@
           "expert"
         ],
         "type": "string"
+      },
+      "Guide": {
+        "description": "How a person solves something the manager does not change itself.",
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "page": {
+            "description": "A page of the app that helps.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "snippets": {
+            "description": "Lines to copy: commands or configuration.",
+            "items": {
+              "$ref": "#/components/schemas/Snippet"
+            },
+            "type": "array"
+          },
+          "text": {
+            "description": "Locale key of the text.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
       },
       "Health": {
         "description": "Traffic light.",
@@ -2283,6 +2373,16 @@
             },
             "type": "object"
           },
+          "php_cli_files": {
+            "description": "The ini files PHP's command line reads, in the order it reads them;\n`None` when not looked at yet (a check of an older version).",
+            "items": {
+              "$ref": "#/components/schemas/CliIni"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "php_extensions_cli": {
             "items": {
               "type": "string"
@@ -3505,6 +3605,17 @@
             },
             "type": "array"
           },
+          "guide": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Guide",
+                "description": "How to take the recommendation where the manager does not change\nthis part itself (a database the user runs)."
+              }
+            ]
+          },
           "importance": {
             "$ref": "#/components/schemas/Importance",
             "description": "How much a difference from the recommendation matters."
@@ -3691,6 +3802,22 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "Snippet": {
+        "description": "Lines to copy; `title` is the locale key that says where they go.",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "text"
+        ],
         "type": "object"
       },
       "StepState": {
@@ -6603,7 +6730,7 @@
             "description": "Error"
           }
         },
-        "summary": "Check a profile"
+        "summary": "Check a profile; with `?instance=` as a new target, which may keep what the installation has already"
       }
     }
   }

@@ -93,6 +93,7 @@ impl Nas {
             open_basedir: Some("/proc/meminfo:/dev/urandom:/tmp/var/services/web:/volume1/web/nextcloud".into()),
             php_extensions_cli: vec!["curl".into(), "gd".into(), "intl".into()],
             php_extensions_fpm: vec!["curl".into(), "gd".into(), "intl".into(), "apcu".into()],
+            php_cli_files: Some(vec![ncm_core::config::cli_ini::parse("php.ini", "memory_limit = 128M\napc.enable_cli = 0\n")]),
             redis_in_extension_list: Some(true),
             fpm: Some(ncm_api::FpmSettings {
                 mode: "dynamic".into(),
@@ -202,9 +203,21 @@ impl Nas {
             }
             Request::WriteFile { file, content, .. } => {
                 if matches!(file, ncm_core::protocol::ManagedFile::PhpCliIni { .. }) {
-                    self.observed.php_extensions_cli.extend(["apcu".to_string(), "redis".to_string()]);
-                    self.observed.php_cli.insert("memory_limit".into(), "1G".into());
-                    self.observed.php_cli.insert("apc.enable_cli".into(), "1".into());
+                    use ncm_core::config::{cli_ini, php::CLI_INI_NAME};
+                    let files = self.observed.php_cli_files.get_or_insert_default();
+                    files.retain(|f| f.file != CLI_INI_NAME);
+                    files.push(cli_ini::parse(CLI_INI_NAME, content));
+                    files.sort_by_key(|f| (f.file != "php.ini", f.file.clone()));
+                    for e in files.iter().flat_map(|f| f.extensions.clone()) {
+                        if !self.observed.php_extensions_cli.contains(&e) {
+                            self.observed.php_extensions_cli.push(e);
+                        }
+                    }
+                    for key in ["memory_limit", "apc.enable_cli", "opcache.enable_cli", "date.timezone"] {
+                        if let Some((v, _)) = cli_ini::effective(files, key) {
+                            self.observed.php_cli.insert(key.into(), v.into());
+                        }
+                    }
                 }
                 self.files.insert(ncm_core::plan::file_key(file), content.clone());
                 ok(json!({}))

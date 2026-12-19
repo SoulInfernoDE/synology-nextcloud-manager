@@ -306,4 +306,18 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     nennen Karte und Befund genau diesen, der Block enthält nur ihn, und die
     eigenen Zeilen bleiben unverändert.
 
+35. **Eine eigene Datei für PHP der Kommandozeile:** Mit einer
+    `user_settings.ini`, die APCu und Redis lädt und 20G erlaubt, ist der
+    Speicher eine Warnung, die die Datei nennt. Die Vorschau zeigt 20G, die
+    Datei und den neuen Wert, schreibt genau diese Zeile, und `occ` läuft ohne
+    „already loaded“. Der nächste Plan ist leer, die Datei des Nutzers
+    unverändert. Ohne die Datei werden die fehlenden Erweiterungen gefunden
+    und kommen zurück; ein Umzugspaket enthält sie.
+
+36. **Behebung oder Anleitung:** Eine übernommene Installation mit eigenem
+    Redis, eigener Datenbank und dem Kontingent `200,3 MB`: Jeder Befund hat
+    eines von beiden, jeder Knopf führt zu einer Vorschau mit dieser
+    Änderung, und das Kontingent wird als `200.3 MB` gesetzt. Vorher hatte es
+    jede andere Vorschau gesperrt.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

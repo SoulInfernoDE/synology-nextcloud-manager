@@ -255,7 +255,9 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
     } else {
         0
     };
-    p.nextcloud.sharing.default_quota = app("files.default_quota").unwrap_or_default();
+    // One Nextcloud misreads is no target: it stays as it is until the user
+    // corrects it, and must not keep other changes from being accepted.
+    p.nextcloud.sharing.default_quota = app("files.default_quota").filter(|q| crate::units::valid_quota(q)).unwrap_or_default();
     if let Some(v) = sys("activity_expire_days").and_then(|v| v.parse().ok()) {
         p.nextcloud.retention.activity_expire_days = v;
     }
@@ -414,10 +416,9 @@ pub fn with_template(o: &Observed, kind: InstanceKind, facts: &SystemFacts, temp
             field.clone_from(value);
         }
     }
-    p.nextcloud.sharing.default_quota = if crate::units::valid_quota(&current.nextcloud.sharing.default_quota) {
-        current.nextcloud.sharing.default_quota.clone()
-    } else {
-        String::new()
+    p.nextcloud.sharing.default_quota = match o.app_config.get("files.default_quota") {
+        Some(q) if !crate::units::valid_quota(q) => crate::units::repaired_quota(q).unwrap_or_else(|| "none".into()),
+        _ => current.nextcloud.sharing.default_quota.clone(),
     };
     p.web.max_request_workers = templates::apache_workers(p.php.fpm.max_children);
     p.template = template;
@@ -459,8 +460,12 @@ mod tests {
         assert_eq!(p.paths.sockets, "/volume1/docker/stack/sockets");
         assert!(p.database.socket);
         assert_eq!(p.nextcloud.loglevel, 1);
-        // The odd quota is kept as is: adopting changes nothing.
-        assert_eq!(p.nextcloud.sharing.default_quota, "200,3 MB");
+        // The odd quota is no target: adopting changes nothing, and the
+        // recommendation is what was meant.
+        assert_eq!(p.nextcloud.sharing.default_quota, "");
+        let rec = with_template(&o, InstanceKind::Native, &facts, TemplateId::Recommended);
+        assert_eq!(rec.nextcloud.sharing.default_quota, "200.3 MB");
+        assert!(crate::validate::validate(&p, &facts).issues.iter().all(|i| i.message != "valid-quota"));
         assert_eq!(p.nextcloud.trusted_domains.len(), 2);
 
         // The same socket, but the container belongs to a project of the user.

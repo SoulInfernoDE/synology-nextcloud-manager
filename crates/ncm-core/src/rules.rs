@@ -109,6 +109,7 @@ impl Ctx<'_> {
                 needs_step_up: fix.is_some_and(Fix::dangerous),
                 own_choice: false,
                 settings: Vec::new(),
+                guide: None,
             },
             fix,
         });
@@ -254,8 +255,9 @@ fn performance(c: &mut Ctx<'_>) {
                 g,
                 Severity::Warning,
                 Some(fpm.max_children.to_string()),
-                Some(c.p.php.fpm.max_children.to_string()),
-                Some(Fix::PhpProfile),
+                Some(c.p.php.fpm.max_children.max(8).to_string()),
+                // With the same number as target there is nothing to write.
+                (c.p.php.fpm.max_children >= 8).then_some(Fix::PhpProfile),
                 &[],
             );
         } else if fpm.max_children != c.p.php.fpm.max_children {
@@ -343,37 +345,13 @@ fn performance(c: &mut Ctx<'_>) {
     }
     if let Some(rt) = &c.o.runtime {
         if rt.opcache_used_percent.is_some_and(|u| u > 90.0) || rt.opcache_oom_restarts.is_some_and(|n| n > 0) {
-            c.add(
-                "perf.opcache_full",
-                g,
-                Severity::Warning,
-                rt.opcache_used_percent.map(|u| format!("{u:.0} %")),
-                None,
-                Some(Fix::PhpProfile),
-                &[],
-            );
+            c.add("perf.opcache_full", g, Severity::Warning, rt.opcache_used_percent.map(|u| format!("{u:.0} %")), None, None, &[]);
         }
         if rt.interned_used_percent.is_some_and(|u| u > 90.0) {
-            c.add(
-                "perf.interned_full",
-                g,
-                Severity::Warning,
-                rt.interned_used_percent.map(|u| format!("{u:.0} %")),
-                None,
-                Some(Fix::PhpProfile),
-                &[],
-            );
+            c.add("perf.interned_full", g, Severity::Warning, rt.interned_used_percent.map(|u| format!("{u:.0} %")), None, None, &[]);
         }
         if rt.apcu_used_percent.is_some_and(|u| u > 90.0) {
-            c.add(
-                "perf.apcu_full",
-                g,
-                Severity::Warning,
-                rt.apcu_used_percent.map(|u| format!("{u:.0} %")),
-                None,
-                Some(Fix::PhpProfile),
-                &[],
-            );
+            c.add("perf.apcu_full", g, Severity::Warning, rt.apcu_used_percent.map(|u| format!("{u:.0} %")), None, None, &[]);
         }
     }
     if let Some(r) = &c.o.redis {
@@ -412,6 +390,26 @@ fn memory_budget(c: &mut Ctx<'_>) {
             c.ok("perf.php_memory_over_ram", g);
         }
     }
+    // occ and cron.php: one file for every installation with this PHP.
+    if c.native()
+        && let Some(v) = c.o.php_cli.get("memory_limit")
+    {
+        if v.trim() == "-1" || parse_size(v).is_some_and(|m| m > ram) {
+            let file = crate::config::cli_ini::effective(c.o.php_cli_files.as_deref().unwrap_or_default(), "memory_limit")
+                .map_or_else(|| "php.ini".to_string(), |(_, file)| file.to_string());
+            c.add(
+                "perf.cli_memory_over_ram",
+                g,
+                Severity::Warning,
+                Some(v.clone()),
+                None,
+                Some(Fix::PhpCli),
+                &[("ram", crate::units::format_size(ram)), ("file", file)],
+            );
+        } else {
+            c.ok("perf.cli_memory_over_ram", g);
+        }
+    }
     let mut parts: Vec<(&str, u64)> = Vec::new();
     if c.native() {
         let mb = |k: &str| c.fpm(k).and_then(|v| v.parse::<u64>().ok()).map(|v| v * MB);
@@ -447,7 +445,15 @@ fn redis_memory(c: &mut Ctx<'_>, r: &ncm_api::RedisInfo) {
     let g = Group::Performance;
     let pct = |u: u64, m: u64| u * 100 / m.max(1);
     match (r.used_memory, r.maxmemory) {
-        (_, Some(0)) => c.add("perf.redis_unlimited", g, Severity::Info, Some("0".into()), Some(c.p.cache.maxmemory.clone()), None, &[]),
+        (_, Some(0)) => c.add(
+            "perf.redis_unlimited",
+            g,
+            Severity::Info,
+            Some("0".into()),
+            Some(c.p.cache.maxmemory.clone()),
+            Some(Fix::RedisConfig),
+            &[],
+        ),
         (Some(u), Some(m)) if pct(u, m) >= 80 => c.add(
             "perf.redis_memory",
             g,
@@ -516,7 +522,8 @@ fn database(c: &mut Ctx<'_>) {
                 g,
                 Severity::Warning,
                 Some(crate::units::format_size(v)),
-                Some(c.p.database.buffer_pool_size.clone()),
+                // An adopted target may be this small itself.
+                Some(if wanted < 256 * MB { "256M".into() } else { c.p.database.buffer_pool_size.clone() }),
                 managed.then_some(Fix::DbConfig),
                 &[],
             );
@@ -699,7 +706,8 @@ fn security(c: &mut Ctx<'_>) {
     if let Some(quota) = c.o.app_config.get("files.default_quota")
         && !crate::units::valid_quota(quota)
     {
-        c.add("sec.quota_format", g, Severity::Warning, Some(quota.clone()), Some(c.p.nextcloud.sharing.default_quota.clone()), None, &[]);
+        let meant = crate::units::repaired_quota(quota).unwrap_or_else(|| "none".into());
+        c.add("sec.quota_format", g, Severity::Warning, Some(quota.clone()), Some(meant), Some(Fix::SettingsNextcloud), &[]);
     }
     for check in &c.o.setup_checks {
         if check.severity == "error" {
@@ -810,6 +818,21 @@ fn after_update(c: &mut Ctx<'_>) {
                     Some(Fix::Sysctl),
                     &[("keys", missing.join(", "))],
                 );
+            }
+        }
+        // Values the manager left to another file can go with that file.
+        if !c.p.kept.leave_php_cli {
+            let gone: Vec<String> = parts::php_cli(c.o, c.p, c.facts)
+                .into_iter()
+                .map(|d| d.name)
+                // A check of their own, as occ fails without them.
+                .filter(|n| n != "extension" && n != "apc.enable_cli")
+                .collect();
+            if gone.is_empty() {
+                c.ok("upd.php_cli", g);
+            } else {
+                let keys = gone.join(", ");
+                c.add("upd.php_cli", g, Severity::Info, Some(keys.clone()), None, Some(Fix::PhpCli), &[("keys", keys)]);
             }
         }
         if c.p.runtime.web_server == WebServer::Apache && !web_conf_in_place(c) {

@@ -436,6 +436,11 @@ pub fn redis_session_path(p: &Profile) -> String {
 /// version for all installations on it, so it holds nothing that belongs to
 /// one installation (the database socket is part of `dbhost` instead).
 pub fn cli_ini(p: &Profile) -> String {
+    render_cli_ini(super::cli_ini::EXTENSIONS, &cli_values(p))
+}
+
+/// The values of the command line file.
+pub fn cli_values(p: &Profile) -> BTreeMap<String, String> {
     let mut m = common_settings(p);
     m.remove("mysqli.default_socket");
     m.remove("pdo_mysql.default_socket");
@@ -446,13 +451,19 @@ pub fn cli_ini(p: &Profile) -> String {
     for (k, v) in &p.expert.php_ini {
         m.insert(k.clone(), v.clone());
     }
+    m
+}
+
+/// The text of the command line file.
+pub fn render_cli_ini(extensions: &[&str], values: &BTreeMap<String, String>) -> String {
     let mut out = String::from(
         "; Written by Manager for Nextcloud. Settings for occ and cron.php.\n; Changes here are overwritten; use the app instead.\n",
     );
-    out.push_str("extension = apcu.so\n");
-    out.push_str("extension = redis.so\n");
-    for (k, v) in m {
-        out.push_str(&format!("{k} = {}\n", ini_value(&v)));
+    for e in extensions {
+        out.push_str(&format!("extension = {e}.so\n"));
+    }
+    for (k, v) in values {
+        out.push_str(&format!("{k} = {}\n", ini_value(v)));
     }
     out
 }

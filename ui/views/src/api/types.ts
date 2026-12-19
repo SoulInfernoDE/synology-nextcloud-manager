@@ -99,6 +99,15 @@ export interface Finding {
   own_choice?: boolean;
   /** Settings this check is about; fixing takes their recommendation. */
   settings?: string[];
+  /** What to do where the manager changes nothing itself. */
+  guide?: Guide;
+}
+
+export interface Guide {
+  text: string;
+  args?: Args;
+  snippets?: { title: string; text: string }[];
+  page?: string;
 }
 
 export interface LogGroup {
@@ -173,6 +182,8 @@ export interface SettingState {
   in_place?: boolean;
   /** For a part outside Nextcloud: the single values that differ. */
   differences?: Difference[];
+  /** How to do it where the manager does not change this part itself. */
+  guide?: Guide;
 }
 
 /** One value of a part outside Nextcloud that differs. */
@@ -180,6 +191,8 @@ export interface Difference {
   name: string;
   current: string | null;
   wanted: string;
+  /** The file the value in effect comes from. */
+  source?: string;
 }
 
 export interface SettingsReport {
@@ -240,6 +253,8 @@ export interface Change {
   args?: Args;
   target: string;
   diff: string;
+  /** Values in effect that are different afterwards. */
+  values?: Difference[];
 }
 
 export interface Plan {

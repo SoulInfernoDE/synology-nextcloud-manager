@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Difference } from '../api/types';
-  import { i18n, t } from '../i18n.svelte';
+  import { t } from '../i18n.svelte';
   import { listChange, shown } from '../lib/target';
+  import Differences from './Differences.svelte';
 
   // The current value and the recommendation of one setting, each on a line
   // of its own; for a list, only what the recommendation adds and removes;
@@ -22,14 +23,7 @@
 </script>
 
 {#if differences.length}
-  {#each differences as d (d.name)}
-    {@const named = i18n.has(`difference-${d.name}`)}
-    <span class="small"
-      >{#if named}{t(`difference-${d.name}`)}{:else}<code>{d.name.replace(/^app:/, '')}</code>{/if}:
-      <code>{d.current === null ? t('value-not-set') : shown(d.current)}</code> →
-      <code>{shown(d.wanted)}</code></span
-    >
-  {/each}
+  <Differences {differences} />
 {:else if change}
   {#if change.added.length}
     <span class="small"

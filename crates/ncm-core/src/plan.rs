@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use ncm_api::{CacheKind, Change, DatabaseKind, Observed, Profile, RuntimeKind, SystemFacts, WebServer};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{self, apache, compose, mariadb, nextcloud, nginx, php, redis, sysctl};
+use crate::config::{self, apache, cli_ini, compose, mariadb, nextcloud, nginx, php, redis, sysctl};
 use crate::parts;
 use crate::protocol::{BlockFile, ComposeAction, CronSpec, InstanceRef, ManagedFile, PermissionMode, Request, WebStation};
 use crate::rules::Fix;
@@ -48,6 +48,10 @@ pub struct Surroundings {
     /// A single improvement: only these values change.
     #[serde(default)]
     pub limit: Option<crate::settings::Limit>,
+    /// The only settings of PHP's command line to change; `extension`
+    /// stands for the extensions. `None`: all of them.
+    #[serde(default)]
+    pub cli: Option<Vec<String>>,
 }
 
 /// The Web Station profile as it is now: as stored when the observation
@@ -120,7 +124,10 @@ struct Builder<'a> {
 impl Builder<'_> {
     fn push(&mut self, title: &str, target: &str, diff: String, request: Request) {
         let id = format!("{}-{}", self.plan_id, self.steps.len() + 1);
-        self.steps.push(Step { change: Change { id, title: title.into(), args: BTreeMap::new(), target: target.into(), diff }, request });
+        self.steps.push(Step {
+            change: Change { id, title: title.into(), args: BTreeMap::new(), target: target.into(), diff, values: Vec::new() },
+            request,
+        });
     }
 
     fn write_file(&mut self, title: &str, file: ManagedFile, target: &str, content: String) {
@@ -189,20 +196,18 @@ pub fn build(
         match fix {
             Fix::PhpProfile if native => php_profile(&mut b),
             Fix::PhpCli if native && !p.kept.leave_php_cli => {
-                // Extensions another ini already loads are not loaded twice
-                // ("Module already loaded" on every run).
-                let key = file_key(&ManagedFile::PhpCliIni { php: p.runtime.php_version.clone() });
-                let own = s.files.get(&key).cloned().unwrap_or_default();
-                let ini: String = php::cli_ini(p)
-                    .lines()
-                    .filter(|l| {
-                        let ext = l.strip_prefix("extension = ").and_then(|e| e.strip_suffix(".so"));
-                        ext.is_none_or(|e| own.contains(l) || !o.php_extensions_cli.iter().any(|x| x == e))
-                    })
-                    .map(|l| format!("{l}\n"))
-                    .collect();
+                let file = ManagedFile::PhpCliIni { php: p.runtime.php_version.clone() };
+                let own = s.files.get(&file_key(&file)).cloned().unwrap_or_default();
+                let plan = cli_ini::plan(p, o, facts, &own, s.cli.as_deref());
                 let target = format!("{}/{}", php::cli_ini_dir(&p.runtime.php_version), php::CLI_INI_NAME);
-                b.write_file("change-php-cli", ManagedFile::PhpCliIni { php: p.runtime.php_version.clone() }, &target, ini);
+                let before = b.steps.len();
+                b.write_file("change-php-cli", file, &target, plan.content);
+                if let Some(step) = b.steps.get_mut(before) {
+                    step.change.values = plan.changes;
+                }
+                if plan.overridden {
+                    b.warnings.push("plan-php-cli-overridden".into());
+                }
             }
             Fix::ApacheConf if native && !p.kept.leave_web_conf => {
                 b.write_block("change-apache-conf", BlockFile::ApacheUserConf, apache::USER_CONF, apache::user_conf_block(p));
@@ -251,6 +256,9 @@ pub fn build(
                 }
                 b.push("change-cron-task", &format!("dsm-task:{}", spec.name), diff(&before, &after, "task"), Request::CronTask { spec });
             }
+            // Parts left as found.
+            Fix::PhpCli | Fix::ApacheConf | Fix::NginxConf if native => {}
+            Fix::Sysctl => {}
             Fix::Permissions if native => {
                 b.push(
                     "change-permissions",
@@ -575,6 +583,7 @@ pub fn own_php_profile(s: &Surroundings, name: &str, plan_id: &str) -> Option<St
             args,
             target: target.clone(),
             diff: diff(&before, &after, &target),
+            values: Vec::new(),
         },
         request: Request::WebStation { call: WebStation::OwnPhpProfile { service, from, name: name.to_string() }, backup: plan_id.into() },
     })
@@ -705,7 +714,8 @@ fn settings_config(b: &mut Builder<'_>) {
     let apps = b.s.limit.as_ref().map(|l| l.apps.clone()).unwrap_or_default();
     for (app, key, value) in nextcloud::wanted_app(b.p) {
         let name = format!("{app}.{key}");
-        if apps.contains(&name) && b.o.app_config.get(&name) != Some(&value) {
+        let on_page = b.s.limit.is_none() && name == "files.default_quota";
+        if (on_page || apps.contains(&name)) && b.o.app_config.get(&name) != Some(&value) {
             b.occ("change-nc-app", vec!["config:app:set".into(), app.into(), key.into(), format!("--value={value}")]);
         }
     }

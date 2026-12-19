@@ -360,9 +360,34 @@ async fn templates(State(app): State<Arc<App>>) -> R<Vec<ncm_api::TemplateInfo>>
     Ok(Json(ncm_core::templates::all(&facts)))
 }
 
-async fn validate(State(app): State<Arc<App>>, Json(profile): Json<Profile>) -> R<Validation> {
-    let facts = app.store.read(|s| s.system.clone());
-    Ok(Json(full_validation(&profile, &facts)))
+#[derive(serde::Deserialize)]
+struct ValidateQuery {
+    /// The installation the profile is a new target for.
+    instance: Option<String>,
+}
+
+async fn validate(State(app): State<Arc<App>>, Query(q): Query<ValidateQuery>, Json(profile): Json<Profile>) -> R<Validation> {
+    let (facts, stored) =
+        app.store.read(|s| (s.system.clone(), q.instance.and_then(|id| s.instances.get(&id).and_then(|r| r.profile.clone()))));
+    Ok(Json(target_validation(&profile, stored.as_ref(), &facts)))
+}
+
+/// The checks of a new target. What the installation had when it was taken
+/// over may be wrong too, but it must not stop every other change: only
+/// problems the stored target does not have already count as errors.
+pub fn target_validation(profile: &Profile, stored: Option<&Profile>, facts: &ncm_api::SystemFacts) -> Validation {
+    let mut v = full_validation(profile, facts);
+    if v.ok {
+        return v;
+    }
+    let known = stored.map(|p| full_validation(p, facts).issues).unwrap_or_default();
+    for issue in v.issues.iter_mut().filter(|i| i.severity == ncm_api::Severity::Critical) {
+        if known.contains(issue) {
+            issue.severity = ncm_api::Severity::Warning;
+        }
+    }
+    v.ok = v.issues.iter().all(|i| i.severity != ncm_api::Severity::Critical);
+    v
 }
 
 /// The profile checks plus what only the NAS can tell: whether the time
@@ -518,8 +543,8 @@ async fn put_profile(
     if !r.adopted {
         return Err(fail(StatusCode::BAD_REQUEST, "not-adopted"));
     }
-    let facts = app.store.read(|s| s.system.clone());
-    let v = full_validation(&profile, &facts);
+    let (facts, stored) = app.store.read(|s| (s.system.clone(), s.instances.get(&id).and_then(|r| r.profile.clone())));
+    let v = target_validation(&profile, stored.as_ref(), &facts);
     if v.ok {
         let mut p = profile;
         p.template = ncm_api::TemplateId::Custom;
