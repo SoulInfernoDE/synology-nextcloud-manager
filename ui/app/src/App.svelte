@@ -3,13 +3,14 @@
     DemoTransport,
     DsmTransport,
     ManagerShell,
+    appearance,
     i18n,
     pickLanguage,
     t,
     type Transport,
   } from '@ncmanager/views';
   import Connect from './Connect.svelte';
-  import { TauriTransport, disconnect, isTauri, saved } from './tauri';
+  import { TauriTransport, disconnect, followSystem, isTauri, saved } from './tauri';
 
   const params = new URLSearchParams(location.search);
   const inDsm = params.has('dsm') || location.pathname.includes('/webman/3rdparty/');
@@ -20,6 +21,8 @@
     params.get('lang'),
     navigator.language,
   );
+
+  if (isTauri()) followSystem((dark) => appearance.systemIs(dark));
 
   if (inDsm) {
     transport = new DsmTransport();
@@ -41,7 +44,7 @@
   }
 </script>
 
-<div class="ncm root">
+<div class="ncm root" data-theme={appearance.theme}>
   {#if transport}
     {#key transport}
       <ManagerShell {transport} language={params.get('lang')}>

@@ -4,6 +4,7 @@
   import Icon from '../components/Icon.svelte';
   import StepUpDialog from '../components/StepUpDialog.svelte';
   import { t } from '../i18n.svelte';
+  import { appearance } from '../appearance.svelte';
   import { ManagerState, provideState, type Page } from '../state.svelte';
   import ActivityPage from './ActivityPage.svelte';
   import BackupsPage from './BackupsPage.svelte';
@@ -81,7 +82,7 @@
   }
 </script>
 
-<div class="ncm shell" data-theme={s.effectiveTheme()}>
+<div class="ncm shell" data-theme={appearance.theme}>
   <nav class="rail" aria-label={t('nav-label')}>
     <div class="brand">
       <svg viewBox="0 0 256 256" width="34" height="34" aria-hidden="true"

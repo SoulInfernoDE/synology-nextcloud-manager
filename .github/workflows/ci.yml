@@ -68,7 +68,9 @@ jobs:
           workspaces: crates/ncm-app
       - run: cargo fmt --check
         working-directory: crates/ncm-app
-      - run: cargo clippy --locked -- -D warnings
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: crates/ncm-app
+      - run: cargo test --locked
         working-directory: crates/ncm-app
 
   licenses:

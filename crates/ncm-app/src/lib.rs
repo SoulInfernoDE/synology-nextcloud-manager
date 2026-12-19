@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+mod appearance;
 mod keys;
 mod saved;
 
@@ -153,6 +154,7 @@ fn public_key_preview(signer: &Arc<dyn Signer>) -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(appearance::plugin())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_ncm_keystore::init())
         .manage(Connection::default())

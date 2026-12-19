@@ -304,4 +304,10 @@ PHP 8.4 and Container Manager. Scenarios:
     message on the desktop, the next check none, and one more when the problem
     was solved and returns. Nothing on the NAS is changed.
 
+40. **Light and dark in the desktop app (Linux):** with the desktop set to
+    dark and the theme "Mint-Y-Dark-Aqua" the app starts dark, with a light
+    desktop light. It does so with an older settings portal, without one (by
+    the theme's name) and as an AppImage, which sets a theme of its own. A
+    switch while it runs is followed in both directions.
+
 Test addresses use `example.test`; no real system is involved.

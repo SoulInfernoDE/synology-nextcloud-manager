@@ -1,7 +1,7 @@
 [package]
 name = "ncm-app"
 description = "Manager for Nextcloud for desktop (Linux, Windows, macOS) and Android"
-version = "0.6.9"
+version = "0.6.10"
 edition = "2024"
 rust-version = "1.99"
 license = "GPL-3.0-or-later"
@@ -38,6 +38,8 @@ tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["sync"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The version Tauri uses itself.
+gtk = "0.19"
 keyring = { version = "3", features = ["async-secret-service", "tokio", "crypto-rust"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

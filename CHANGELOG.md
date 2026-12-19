@@ -4,6 +4,18 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.10
+
+- Fixed: **the desktop app on Linux did not notice a dark desktop.** Its web
+  view only recognises a theme whose name ends in "-dark"; Linux Mint's
+  "Mint-Y-Dark-Aqua", for example, counted as light. The app now asks the
+  desktop itself for its light or dark setting, and goes by the theme where
+  the desktop has no such setting.
+- New: with "Automatic" the app **follows when the system switches between
+  light and dark** while it is open; so does the window in DSM.
+- Fixed: the page for connecting to a NAS was always light, on every system.
+  It now uses the same setting as the rest.
+
 ## 0.6.9
 
 - New: **after an update of DSM, the PHP package or Nextcloud the next

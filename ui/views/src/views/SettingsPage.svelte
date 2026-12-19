@@ -1,6 +1,7 @@
 <script lang="ts">
   import { i18n, LANGUAGES, t, type Language } from '../i18n.svelte';
-  import { useState, type Theme } from '../state.svelte';
+  import { appearance, type Theme } from '../appearance.svelte';
+  import { useState } from '../state.svelte';
 
   const s = useState();
   let drift = $state(s.info?.settings.drift_check_hours ?? 6);
@@ -66,8 +67,8 @@
     <label class="field">
       {t('settings-theme')}
       <select
-        value={s.theme}
-        onchange={(e) => s.setTheme((e.currentTarget as HTMLSelectElement).value as Theme)}
+        value={appearance.choice}
+        onchange={(e) => appearance.choose((e.currentTarget as HTMLSelectElement).value as Theme)}
       >
         <option value="auto">{t('settings-theme-auto')}</option>
         <option value="light">{t('settings-theme-light')}</option>

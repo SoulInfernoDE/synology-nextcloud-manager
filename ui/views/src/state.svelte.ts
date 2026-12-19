@@ -23,8 +23,6 @@ export type Page =
   | 'activity'
   | 'settings';
 
-export type Theme = 'auto' | 'light' | 'dark';
-
 const KEY = Symbol('ncm-state');
 
 /** How long the first answers may take before the page offers a retry. */
@@ -52,7 +50,6 @@ export class ManagerState {
   /** The running search for installations. */
   discovery = $state<T.Job | null>(null);
   discoveryError = $state<string | null>(null);
-  theme = $state<Theme>((localStorage.getItem('ncm-theme') as Theme) ?? 'auto');
   /** Open step-up request: resolve(true) when confirmed. */
   stepUpRequest = $state<((ok: boolean) => void) | null>(null);
 
@@ -156,16 +153,6 @@ export class ManagerState {
         resolve(ok);
       };
     });
-  }
-
-  setTheme(theme: Theme) {
-    this.theme = theme;
-    localStorage.setItem('ncm-theme', theme);
-  }
-
-  effectiveTheme(): 'light' | 'dark' {
-    if (this.theme !== 'auto') return this.theme;
-    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
 }
 

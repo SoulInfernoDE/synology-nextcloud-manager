@@ -4,6 +4,18 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.10
+
+- Behoben: **Die Desktop-App unter Linux erkannte einen dunklen Desktop
+  nicht.** Ihre Webansicht erkennt nur Themen, deren Name auf „-dark“ endet;
+  „Mint-Y-Dark-Aqua“ von Linux Mint galt zum Beispiel als hell. Die App fragt
+  jetzt den Desktop selbst nach seiner Einstellung für Hell oder Dunkel und
+  richtet sich nach dem Thema, wenn der Desktop keine solche Einstellung hat.
+- Neu: Bei „Automatisch“ **folgt die App, wenn das System zwischen Hell und
+  Dunkel wechselt**, während sie offen ist; das Fenster in DSM ebenso.
+- Behoben: Die Seite zum Verbinden mit einem NAS war auf jedem System immer
+  hell. Sie benutzt jetzt dieselbe Einstellung wie der Rest.
+
 ## 0.6.9
 
 - Neu: **Nach einem Update von DSM, des PHP-Pakets oder von Nextcloud ist die

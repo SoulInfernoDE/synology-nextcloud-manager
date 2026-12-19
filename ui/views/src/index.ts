@@ -11,7 +11,9 @@ export { DemoTransport } from './api/demo';
 export type * from './api/types';
 export { i18n, t, pickLanguage, LANGUAGES } from './i18n.svelte';
 export { ManagerState, provideState, useState } from './state.svelte';
-export type { Page, Theme } from './state.svelte';
+export type { Page } from './state.svelte';
+export { appearance } from './appearance.svelte';
+export type { Theme } from './appearance.svelte';
 
 export { default as ManagerShell } from './views/ManagerShell.svelte';
 export { default as Overview } from './views/Overview.svelte';

@@ -341,4 +341,11 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     und eine weitere, wenn es behoben war und wiederkommt. Auf dem NAS wird
     nichts geändert.
 
+40. **Hell und Dunkel in der Desktop-App (Linux):** Ist der Desktop dunkel
+    eingestellt und das Thema „Mint-Y-Dark-Aqua“, startet die App dunkel, bei
+    einem hellen Desktop hell. Das gilt auch mit einem älteren
+    Einstellungsportal, ohne Portal (nach dem Namen des Themas) und als
+    AppImage, das ein eigenes Thema setzt. Einem Wechsel im laufenden Betrieb
+    folgt sie in beide Richtungen.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.
