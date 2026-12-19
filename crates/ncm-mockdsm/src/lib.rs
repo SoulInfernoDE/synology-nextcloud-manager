@@ -72,6 +72,8 @@ pub struct Nas {
     pub docker_package: bool,
     /// Packages removed (names are never used twice).
     pub removed_packages: usize,
+    /// Making a package fails (volume full, folder gone).
+    pub export_fails: bool,
 }
 
 impl Nas {
@@ -340,6 +342,9 @@ impl Nas {
                 ok(json!({ "added": added }))
             }
             Request::RedisCheck { .. } => ok(json!({ "pong": true })),
+            Request::MoveExport { .. } if self.export_fails => {
+                Err(HelperError::Failed { code: "target-missing".into(), log: String::new() })
+            }
             Request::MoveExport { target_dir, kind, .. } => {
                 let name = format!("ncm-move-{}", 1_766_000_000 + self.move_packages.len() + self.removed_packages);
                 let dir = format!("{target_dir}/{name}");

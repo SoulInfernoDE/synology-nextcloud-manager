@@ -79,7 +79,7 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | ID | Failure mode | Effect | Cause | Measures | S | O | D | RPN |
 |---|---|---|---|---|---|---|---|---|
 | M6 | Passphrase lost | The package cannot be opened | Not kept | The installation is unchanged, a new package can be made at any time; the page asks to confirm the passphrase was kept | 4 | 3 | 1 | 12 |
-| M7 | Package gets into the wrong hands | Every secret and the whole database | The package lies on a shared folder, is copied or backed up | age with scrypt; generated passphrase of 240 bits or at least 20 characters; secrets only in encrypted parts; the page asks to delete the package after the move; making and deleting in the audit log | 9 | 2 | 5 | 90 |
+| M7 | Package gets into the wrong hands | Every secret and the whole database | The package lies on a shared folder, is copied or backed up | age with scrypt; generated passphrase of 240 bits or at least 20 characters; secrets only in encrypted parts; the page asks to delete the package after the move; making and deleting in the audit log; a message on the DSM desktop of every administrator for each package made | 9 | 2 | 4 | 72 |
 | M12 | A link or special file in the webroot or data folder | Root reads a file outside the installation into the package | Planted by `http` | Walk on directory handles without following links; links and special files are counted, not read | 8 | 1 | 1 | 8 |
 | M20 | Package half written | A package that cannot be used | Disk full, dump fails | The folder stays 0700 until it is complete; a failure removes it; the list shows `complete` by the sizes in the manifest | 4 | 3 | 1 | 12 |
 | M3 | Package copied incompletely or changed | Import of a broken or foreign package | Copy stopped, disk error, tampering | The check opens every part, compares size and SHA-256 with the manifest and the manifest with its encrypted copy; age refuses a changed byte | 8 | 2 | 1 | 16 |
@@ -100,7 +100,7 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | M30 | The app container starts before its data is there | The image installs a new Nextcloud or updates against an empty database | Wrong order, an earlier trial still running | The import stops the project first, then starts database and Redis alone, fills the database and starts the app last; the order is tested | 9 | 2 | 1 | 18 |
 | M31 | Two Compose projects use one database folder | Database refuses to start or is damaged | Project folder renamed during a move, project name not | Project and containers are renamed with the folder; a test compares the result with the file the manager writes itself | 9 | 1 | 2 | 18 |
 | M32 | Secret key of the regular backups lost | No backup can be opened | Not kept, or kept only on the NAS | Saving needs the confirmation that the key is kept; the page says it is stored nowhere and belongs apart from the NAS; a new key pair can be set at any time for later backups | 8 | 3 | 3 | 72 |
-| M33 | Regular backups stop unnoticed | The newest backup is old when it is needed | Folder gone, volume full | The page shows the last backup and the reason of a failure; it is tried again after six hours; earlier backups are removed only after a new one | 7 | 3 | 3 | 63 |
+| M33 | Regular backups stop unnoticed | The newest backup is old when it is needed | Folder gone, volume full | The page shows the last backup and the reason of a failure; it is tried again after six hours; the first failure is also shown on the DSM desktop; earlier backups are removed only after a new one | 7 | 3 | 3 | 63 |
 | M34 | Discarding a trial removes something of value | Data or a live installation lost | Wrong installation, folder replaced, trial went live | Only what the helper recorded, by device and inode; the data folder is checked to lie apart; final state and installations outside maintenance mode are refused; password and confirmation needed | 10 | 1 | 1 | 10 |
 | M21 | Dump not consistent | Tables of different moments | Writes during the dump | `--single-transaction`; the final state for the switch is taken in maintenance mode (later version) | 6 | 2 | 3 | 36 |
 
@@ -108,11 +108,13 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 
 1. **S5 (80):** the root helper is the biggest target. It is kept small and
    typed, and its input checks are covered by property tests.
-2. **M7 (90):** a move package holds every secret; it is encrypted, but its
+2. **M32 (72):** without the secret key no regular backup can be opened; it is
+   shown once and has to be kept apart from the NAS.
+3. **M7 (72):** a move package holds every secret; it is encrypted, but its
    safety rests on the passphrase and on deleting the package after the move.
-3. **I7 (72):** the database password is briefly visible during the first
+4. **I7 (72):** the database password is briefly visible during the first
    installation.
-4. **F5 (72):** a manual change made between preview and apply inside a
+5. **F5 (72):** a manual change made between preview and apply inside a
    managed block is overwritten. Undo brings it back.
-5. **U3 (60):** DSM updates keep changing the environment; the drift check
+6. **U3 (60):** DSM updates keep changing the environment; the drift check
    finds this, but needs to be kept up to date with new DSM versions.

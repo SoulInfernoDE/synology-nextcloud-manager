@@ -4,6 +4,18 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.3
+
+- Neu: **Eine Meldung auf der DSM-Oberfläche für jeden Administrator**, wenn
+  ein Umzugspaket erstellt wurde, wenn eine regelmäßige
+  Konfigurationssicherung erstellt wurde und wenn eine fehlgeschlagen ist.
+  Per E-Mail lässt DSM solche Meldungen nur von Paketen senden, die Synology
+  signiert hat; sie erscheinen deshalb nur in DSM.
+- Die Meldung über ein Paket sendet der root-Helfer selbst; der übrige Teil
+  des Managers kann sie nicht weglassen.
+- Eine fehlschlagende Sicherung wird einmal gemeldet, nicht bei jedem neuen
+  Versuch.
+
 ## 0.6.2
 
 - Neu: **Probe verwerfen** (Seite „Umzug auf ein neues NAS“ der Probe).

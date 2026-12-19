@@ -17,7 +17,7 @@ use rustix::fs::{AtFlags, Mode};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{facts, files, observe, ops, sys, tasks, webstation};
+use super::{facts, files, notify, observe, ops, sys, tasks, webstation};
 use crate::safe_fs::{self, Seen};
 
 /// scrypt work factor `N = 2^18`: 256 MiB of memory to open a part, which
@@ -572,7 +572,12 @@ pub fn export(r: &ExportRequest<'_>) -> Result<Value, String> {
         Ok((program, inv)) => {
             let dir = format!("{target}/{name}");
             let info = info(&dir)?;
+            // Said here, not by the agent: nobody makes a package unnoticed.
+            let called = r.profile.as_ref().map(|p| p.hostname.clone()).filter(|h| !h.is_empty()).unwrap_or_else(|| i.path.clone());
+            let event = if r.recipient.is_empty() { notify::Event::PackageMade } else { notify::Event::BackupMade };
+            let notified = notify::send(event, &called, &dir);
             Ok(json!({
+                "notified": notified,
                 "dir": dir,
                 "name": name,
                 "manifest": info["manifest"],

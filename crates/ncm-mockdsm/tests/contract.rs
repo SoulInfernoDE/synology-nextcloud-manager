@@ -1225,6 +1225,37 @@ async fn a_trial_can_be_discarded() {
     assert_eq!((no.status, no.body["code"].as_str()), (409, Some("move-not-trial")));
 }
 
+/// A failed regular backup is told once, not at every new try; after a good
+/// one the next failure is told again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_backup_is_told_once() {
+    use ncm_core::protocol::Request;
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let url = format!("/api/v1/instances/{id}/backup-plan");
+    let key = c.call("POST", "/api/v1/move/key", None).await.unwrap().body;
+    let plan = json!({
+        "enabled": true, "target_dir": "/volume1/backup", "recipient": key["recipient"], "every_days": 7, "hour": 3, "keep": 2,
+    });
+    assert_eq!(c.call("PUT", &url, Some(plan)).await.unwrap().status, 200);
+    let told = || mock.nas.lock().unwrap().requests.iter().filter(|r| matches!(r, Request::NotifyBackupFailed { .. })).count();
+    for (fails, expected) in [(true, 1), (true, 1), (false, 1), (true, 2)] {
+        mock.nas.lock().unwrap().export_fails = fails;
+        let job = c.call("POST", &format!("{url}/run"), None).await.unwrap();
+        let end = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+        assert_eq!(end["state"], if fails { "failed" } else { "done" }, "{end}");
+        assert_eq!(told(), expected, "after a run that {}", if fails { "failed" } else { "worked" });
+    }
+    for r in &mock.nas.lock().unwrap().requests {
+        ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
+    }
+}
+
 /// Other folders on the new NAS: the checks and the import use the folders
 /// here; the target follows the folders and the PHP profile's name.
 #[tokio::test(flavor = "multi_thread")]

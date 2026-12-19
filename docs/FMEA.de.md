@@ -80,7 +80,7 @@ einer Nextcloud-Installation.
 | ID | Fehlerart | Folge | Ursache | Maßnahmen | B | A | E | RPZ |
 |---|---|---|---|---|---|---|---|---|
 | M6 | Passphrase verloren | Das Paket lässt sich nicht öffnen | Nicht aufbewahrt | Die Installation ist unverändert, ein neues Paket ist jederzeit möglich; die Seite lässt bestätigen, dass die Passphrase aufbewahrt ist | 4 | 3 | 1 | 12 |
-| M7 | Paket gerät in fremde Hände | Alle Geheimnisse und die ganze Datenbank | Das Paket liegt auf einer Freigabe, wird kopiert oder gesichert | age mit scrypt; erzeugte Passphrase mit 240 Bit oder mindestens 20 Zeichen; Geheimnisse nur in verschlüsselten Teilen; die Seite bittet, das Paket nach dem Umzug zu löschen; Erstellen und Löschen im Prüfprotokoll | 9 | 2 | 5 | 90 |
+| M7 | Paket gerät in fremde Hände | Alle Geheimnisse und die ganze Datenbank | Das Paket liegt auf einer Freigabe, wird kopiert oder gesichert | age mit scrypt; erzeugte Passphrase mit 240 Bit oder mindestens 20 Zeichen; Geheimnisse nur in verschlüsselten Teilen; die Seite bittet, das Paket nach dem Umzug zu löschen; Erstellen und Löschen im Prüfprotokoll; eine Meldung auf der DSM-Oberfläche jedes Administrators für jedes erstellte Paket | 9 | 2 | 4 | 72 |
 | M12 | Ein Link oder eine Spezialdatei in Webroot oder Datenordner | root liest eine Datei außerhalb der Installation ins Paket | Von `http` untergeschoben | Durchgang über Verzeichnis-Handles ohne Links zu folgen; Links und Spezialdateien werden gezählt, nicht gelesen | 8 | 1 | 1 | 8 |
 | M20 | Paket halb geschrieben | Ein unbrauchbares Paket | Platte voll, Abzug scheitert | Der Ordner bleibt 0700, bis er vollständig ist; bei einem Fehler wird er entfernt; die Liste zeigt `vollständig` anhand der Größen im Manifest | 4 | 3 | 1 | 12 |
 | M3 | Paket unvollständig kopiert oder verändert | Import eines kaputten oder fremden Pakets | Kopie abgebrochen, Plattenfehler, Manipulation | Die Prüfung öffnet jeden Teil, vergleicht Größe und SHA-256 mit dem Manifest und das Manifest mit seiner verschlüsselten Kopie; age lehnt ein verändertes Byte ab | 8 | 2 | 1 | 16 |
@@ -101,7 +101,7 @@ einer Nextcloud-Installation.
 | M30 | Der App-Container startet, bevor seine Daten da sind | Das Image installiert eine neue Nextcloud oder aktualisiert gegen eine leere Datenbank | Falsche Reihenfolge, eine frühere Probe läuft noch | Der Import hält das Projekt zuerst an, startet dann Datenbank und Redis allein, füllt die Datenbank und startet die App zuletzt; die Reihenfolge ist getestet | 9 | 2 | 1 | 18 |
 | M31 | Zwei Compose-Projekte nutzen einen Datenbank-Ordner | Datenbank startet nicht oder nimmt Schaden | Projektordner beim Umzug umbenannt, Projektname nicht | Projekt und Container werden mit dem Ordner umbenannt; ein Test vergleicht das Ergebnis mit der Datei, die der Manager selbst schreibt | 9 | 1 | 2 | 18 |
 | M32 | Geheimer Schlüssel der regelmäßigen Sicherungen verloren | Keine Sicherung lässt sich öffnen | Nicht oder nur auf dem NAS aufbewahrt | Speichern verlangt die Bestätigung, dass der Schlüssel aufbewahrt ist; die Seite sagt, dass er nirgends gespeichert wird und getrennt vom NAS gehört; für spätere Sicherungen lässt sich jederzeit ein neues Paar setzen | 8 | 3 | 3 | 72 |
-| M33 | Regelmäßige Sicherungen hören unbemerkt auf | Die neueste Sicherung ist alt, wenn man sie braucht | Ordner weg, Volume voll | Die Seite zeigt die letzte Sicherung und den Grund eines Fehlers; nach sechs Stunden folgt ein neuer Versuch; ältere Sicherungen gehen erst nach einer neuen | 7 | 3 | 3 | 63 |
+| M33 | Regelmäßige Sicherungen hören unbemerkt auf | Die neueste Sicherung ist alt, wenn man sie braucht | Ordner weg, Volume voll | Die Seite zeigt die letzte Sicherung und den Grund eines Fehlers; nach sechs Stunden folgt ein neuer Versuch; den ersten Fehler zeigt auch die DSM-Oberfläche; ältere Sicherungen gehen erst nach einer neuen | 7 | 3 | 3 | 63 |
 | M34 | Das Verwerfen einer Probe entfernt etwas Wertvolles | Daten oder eine laufende Installation verloren | Falsche Installation, Ordner ersetzt, Probe ging in Betrieb | Nur was der Helfer aufgezeichnet hat, nach Gerät und Inode; der Datenordner muss nachweislich getrennt liegen; Endstand und Installationen außerhalb des Wartungsmodus werden abgelehnt; Passwort und Bestätigung nötig | 10 | 1 | 1 | 10 |
 | M21 | Abzug nicht konsistent | Tabellen aus verschiedenen Zeitpunkten | Schreibzugriffe während des Abzugs | `--single-transaction`; der Endstand für den Umstieg entsteht im Wartungsmodus (spätere Version) | 6 | 2 | 3 | 36 |
 
@@ -110,13 +110,16 @@ einer Nextcloud-Installation.
 1. **S5 (80):** Der root-Helfer ist das größte Angriffsziel. Er wird klein und
    typisiert gehalten, und seine Eingabeprüfungen sind durch Property-Tests
    abgedeckt.
-2. **M7 (90):** Ein Umzugspaket enthält jedes Geheimnis; es ist
+2. **M32 (72):** Ohne den geheimen Schlüssel lässt sich keine regelmäßige
+   Sicherung öffnen; er wird einmal angezeigt und gehört getrennt vom NAS
+   aufbewahrt.
+3. **M7 (72):** Ein Umzugspaket enthält jedes Geheimnis; es ist
    verschlüsselt, aber seine Sicherheit hängt an der Passphrase und daran,
    dass das Paket nach dem Umzug gelöscht wird.
-3. **I7 (72):** Das Datenbankpasswort ist während der ersten Installation
+4. **I7 (72):** Das Datenbankpasswort ist während der ersten Installation
    kurz sichtbar.
-4. **F5 (72):** Eine Änderung von Hand in einem verwalteten Block zwischen
+5. **F5 (72):** Eine Änderung von Hand in einem verwalteten Block zwischen
    Vorschau und Anwenden wird überschrieben. Rückgängig bringt sie zurück.
-5. **U3 (60):** DSM-Updates verändern die Umgebung immer wieder; die
+6. **U3 (60):** DSM-Updates verändern die Umgebung immer wieder; die
    Abweichungsprüfung findet das, muss aber für neue DSM-Versionen aktuell
    gehalten werden.

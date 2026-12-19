@@ -355,6 +355,12 @@ pub enum Request {
     MoveBack {
         instance: InstanceRef,
     },
+    /// Tell the administrators through DSM that a regular backup failed.
+    /// That a package was made, the helper says by itself.
+    NotifyBackupFailed {
+        /// Name of the installation.
+        name: String,
+    },
     /// Remove a trial import: exactly what the helper's own record says the
     /// import made, never the data folder, and only while the installation
     /// is in maintenance mode.
@@ -644,6 +650,12 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             Ok(())
         }
         Request::MoveBack { instance } | Request::MoveDiscard { instance } => check_instance(instance),
+        Request::NotifyBackupFailed { name } => {
+            if name.is_empty() || name.len() > 253 || name.chars().any(char::is_control) {
+                return Err(Refused::Name(name.clone()));
+            }
+            Ok(())
+        }
         Request::MovePackageInfo { dir } | Request::MovePackageDelete { dir } => {
             if crate::movepkg::valid_package_dir(dir) {
                 Ok(())

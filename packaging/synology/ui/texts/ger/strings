@@ -1,3 +1,8 @@
 [app]
 title = "Manager for Nextcloud"
 desc = "Nextcloud einrichten, betreiben und pflegen"
+
+[notify]
+package_made = "In {1} wurde ein Umzugspaket von {0} erstellt. Es enthält alle Passwörter der Installation, verschlüsselt. Hat das niemand von Ihnen gestartet, ändern Sie die Passwörter Ihrer Administratoren und löschen Sie das Paket."
+backup_made = "Die regelmäßige Konfigurationssicherung von {0} wurde in {1} erstellt."
+backup_failed = "Die regelmäßige Konfigurationssicherung von {0} ist fehlgeschlagen. Den Grund zeigt der Manager for Nextcloud auf der Seite Umzug auf ein neues NAS."

@@ -2090,13 +2090,27 @@ fn config_backup(run: &Run, instance: &str) -> Outcome {
         });
     };
     note(&|b| b.last_try = Some(ncm_core::now()));
+    let failed_before = app.store.read(|s| s.backup_plans.get(instance).is_some_and(|b| b.last_error.is_some()));
     let outcome = config_backup_steps(run, instance);
     match &outcome {
         Ok(_) => note(&|b| {
             b.last_at = Some(ncm_core::now());
             b.last_error = None;
         }),
-        Err(e) => note(&|b| b.last_error = Some(e.clone())),
+        Err(e) => {
+            note(&|b| b.last_error = Some(e.clone()));
+            // Only the first failure in a row is worth a mail.
+            if !failed_before {
+                let name = app.store.read(|s| {
+                    s.instances
+                        .get(instance)
+                        .map(|r| r.profile.as_ref().map(|p| p.hostname.clone()).filter(|h| !h.is_empty()).unwrap_or_else(|| r.name.clone()))
+                });
+                if let Some(name) = name.filter(|n| !n.is_empty()) {
+                    let _ = app.ask(&Request::NotifyBackupFailed { name });
+                }
+            }
+        }
     }
     outcome
 }

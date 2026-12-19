@@ -283,4 +283,11 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     root-Passwort nicht kennt. Eine Installation, die keine Probe ist, und
     eine Probe außerhalb des Wartungsmodus lehnt der Helfer selbst ab.
 
+32. **Meldungen in DSM:** Das gebaute Paket lässt sich über ein älteres
+    installieren (das Paket-Zentrum lehnt Pakete ab, die einen Synology
+    vorbehaltenen Baustein anfordern). Das installierte Programm erstellt ein
+    Paket, und jeder Administrator bekommt eine Meldung, ohne die Passphrase.
+    Eine gelungene regelmäßige Sicherung ergibt eine Meldung, zwei Fehler
+    hintereinander zusammen eine.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

@@ -4,6 +4,16 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.3
+
+- New: **a message on the DSM desktop for every administrator** when a move
+  package was made, when a regular configuration backup was made, and when
+  one failed. DSM lets only packages signed by Synology send such messages
+  by mail, so they appear in DSM only.
+- The message about a package comes from the root helper itself, so the
+  manager's other part cannot leave it out.
+- A failing backup is reported once, not at every new try.
+
 ## 0.6.2
 
 - New: **discard a trial** (page "Move to a new NAS" of the trial). Removes

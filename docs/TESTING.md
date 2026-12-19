@@ -253,4 +253,10 @@ PHP 8.4 and Container Manager. Scenarios:
     An installation no trial made and a trial outside maintenance mode are
     refused by the helper itself.
 
+32. **Messages in DSM:** the built package installs over an older one (Package
+    Center refuses a package that asks for a worker reserved for Synology).
+    The installed program makes a package, and every administrator gets one
+    message, without the passphrase. A regular backup that works gives one
+    message, two failures in a row give one together.
+
 Test addresses use `example.test`; no real system is involved.

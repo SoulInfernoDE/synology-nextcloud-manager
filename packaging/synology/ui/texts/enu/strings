@@ -1,3 +1,8 @@
 [app]
 title = "Manager for Nextcloud"
 desc = "Set up, run and maintain Nextcloud"
+
+[notify]
+package_made = "A move package of {0} was made in {1}. It holds every password of the installation, encrypted. If none of you started this, change your administrators' passwords and delete the package."
+backup_made = "The regular configuration backup of {0} was made in {1}."
+backup_failed = "The regular configuration backup of {0} failed. The reason is in Manager for Nextcloud, page Move to a new NAS."

@@ -16,6 +16,7 @@ pub mod feeds;
 pub mod files;
 pub mod moveimport;
 pub mod movepkg;
+pub mod notify;
 pub mod observe;
 pub mod ops;
 pub mod perms;
@@ -358,6 +359,7 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::MoveImport { dir, passphrase, part, path_map, database_root_password } => {
             result(moveimport::import(&dir, &passphrase, part, &path_map, &database_root_password))
         }
+        Request::NotifyBackupFailed { name } => Response::ok(json!({ "sent": notify::backup_failed(&name) })),
         Request::MoveDiscard { instance } => result(moveimport::discard(&instance)),
         Request::MoveBack { instance } => {
             let off = observe::occ(&instance, &["maintenance:mode".to_string(), "--off".to_string()], 300);

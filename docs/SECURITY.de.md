@@ -268,6 +268,20 @@ Socket, den `config.php` nennt.
   bleibt, und dann auch der Ordner. Geheimnisse bleiben, weil andere
   Installationen sie nutzen können.
 
+## Änderungen in 0.6.3
+
+- Der root-Helfer selbst zeigt jedem Administrator eine Meldung auf der
+  DSM-Oberfläche, wenn ein Umzugspaket erstellt wurde. Ein übernommener Agent
+  kann das weder weglassen noch den Text ändern: Er ist Teil des Pakets, und
+  nur Name der Installation und Ordner werden eingesetzt, auf einfache
+  Zeichen beschränkt.
+- Das Paket meldet keine Texte für DSMs E-Mails an (`sysnotify`): Das ist
+  Paketen vorbehalten, die Synology signiert hat, und der Manager umgeht es
+  nicht.
+- Der Agent kann nur eine einzige Meldung anfordern, nämlich dass eine
+  regelmäßige Sicherung fehlgeschlagen ist, und das höchstens einmal in zehn
+  Minuten.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

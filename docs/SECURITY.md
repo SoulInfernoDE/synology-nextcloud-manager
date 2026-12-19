@@ -258,6 +258,19 @@ its empty database through the socket that `config.php` names.
   stays, and so does the folder. Secrets stay, since other installations may
   use them.
 
+## Changes in 0.6.3
+
+- The root helper itself puts a message on the DSM desktop of every
+  administrator when a move package was made. A taken over agent can neither
+  leave that out nor change the text: it is part of the package, and only the
+  installation's name and the folder are filled in, limited to plain
+  characters.
+- The package does not register texts for DSM's mails (`sysnotify`): that is
+  reserved for packages signed by Synology, and the manager does not work
+  around it.
+- The agent can ask for one message only, that a regular backup failed, and
+  for that at most once in ten minutes.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two
