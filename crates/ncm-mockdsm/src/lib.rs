@@ -66,6 +66,8 @@ pub struct Nas {
     pub foreign_project: bool,
     /// The packaged installation uses nginx and the Redis package.
     pub nginx_package: bool,
+    /// The packaged installation's database is in the MariaDB 10 package.
+    pub mariadb10_package: bool,
 }
 
 impl Nas {
@@ -141,6 +143,7 @@ impl Nas {
                 container_manager: true,
                 apache24: true,
                 redis_package: false,
+                mariadb10_package: false,
                 interfaces: vec!["eth0".into()],
                 volumes: vec![ncm_api::VolumeInfo {
                     path: "/volume1".into(),
@@ -401,6 +404,9 @@ impl Nas {
                 if self.nginx_package {
                     profile.runtime.web_server = ncm_api::WebServer::Nginx;
                     profile.cache.kind = ncm_api::CacheKind::RedisPackage;
+                }
+                if self.mariadb10_package {
+                    profile.database.kind = ncm_api::DatabaseKind::Mariadb10Package;
                 }
                 ok(json!({
                     "kind": kind, "created_at": 1_766_000_000u64, "manager_version": "mock", "nextcloud_version": "35.0.3",

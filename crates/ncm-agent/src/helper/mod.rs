@@ -354,7 +354,9 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::MovePackageInfo { dir } => result(movepkg::info(&dir)),
         Request::MovePackageDelete { dir } => result(movepkg::delete(&dir)),
         Request::MoveInspect { dir, passphrase } => result(movepkg::inspect(&dir, &passphrase)),
-        Request::MoveImport { dir, passphrase, part, path_map } => result(moveimport::import(&dir, &passphrase, part, &path_map)),
+        Request::MoveImport { dir, passphrase, part, path_map, database_root_password } => {
+            result(moveimport::import(&dir, &passphrase, part, &path_map, &database_root_password))
+        }
         Request::MoveBack { instance } => {
             let off = observe::occ(&instance, &["maintenance:mode".to_string(), "--off".to_string()], 300);
             if !off.ok() {

@@ -215,4 +215,14 @@ PHP 8.4 and Container Manager. Scenarios:
     gets the manager's block and answers with the password taken over; the
     Apache block and the command line settings stay as they were.
 
+28. **MariaDB 10 package:** an installation whose database runs in Synology's
+    package is set up from its package next to an empty MariaDB 10. Without
+    and with a wrong root password the import stops at the database and makes
+    nothing; with the right one it makes one account that may use one
+    database, fills it, and users, apps, web answers and the integrity check
+    equal the source, a file scan finds nothing new or removed. Importing
+    again needs no root password. An account of the same name with another
+    password stops the import and its database stays. The database password
+    holds a quote and a backslash; neither password is in a log or the state.
+
 Test addresses use `example.test`; no real system is involved.

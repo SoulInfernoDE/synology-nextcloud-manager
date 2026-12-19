@@ -1446,6 +1446,10 @@
       "MoveImportRequest": {
         "description": "Set an installation up from a move package on this NAS\n(`POST /api/v1/move/import`).",
         "properties": {
+          "database_root_password": {
+            "description": "Password of `root` in the MariaDB 10 package, to make the database\nand its user; empty if both exist already. Neither stored nor logged.",
+            "type": "string"
+          },
           "dir": {
             "type": "string"
           },
@@ -3544,6 +3548,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "mariadb10_package": {
+            "description": "Synology's MariaDB 10 package.",
+            "type": "boolean"
           },
           "memory_mb": {
             "format": "int64",

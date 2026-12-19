@@ -168,6 +168,14 @@ line settings and blocks, and renames the data folder's storage
 (`local::<folder>/` in `oc_storages`). A PHP profile whose name is taken here
 gets `-moved` appended; the target follows the name.
 
+**Database in the MariaDB 10 package.** `POST /api/v1/move/import` takes an
+optional `"database_root_password"`: the password of MariaDB's `root` on this
+NAS. Only the database step gets it, to make the database and its user if the
+installation's account cannot sign in yet; like the passphrase it is never
+stored. Errors: `move-database-login` (no password given),
+`move-database-root-password`, `move-database-password-policy`,
+`move-database-user-exists`, `move-database-not-empty`.
+
 **The final state and the switch.** `POST
 /api/v1/instances/{id}/move-packages` with `"final_state": true` switches
 maintenance mode on and the installation's background job tasks off before

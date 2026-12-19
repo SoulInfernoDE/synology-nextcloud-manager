@@ -212,6 +212,19 @@ Socket, den `config.php` nennt.
   bisher (Socket, Passwort, Speicher). Ein hier schon vorhandener Block wird
   nicht überschrieben.
 
+## Änderungen in 0.5.8
+
+- Das Passwort von `root` in MariaDB 10 kommt vom Nutzer für einen einzigen
+  Import. Nur der Datenbank-Schritt bekommt es; es geht über die Umgebung an
+  MariaDBs Client und wird weder gespeichert noch protokolliert; ein
+  fortgesetzter Import hat es nicht. Wege des Pakets um dieses Passwort
+  herum nutzt der Manager nicht.
+- Damit legt der Helfer genau ein Konto (`@localhost`) an, das genau eine
+  Datenbank nutzen darf. Ein Konto dieses Namens oder eine Datenbank mit
+  Tabellen stoppt den Import; Vorhandenes wird nicht geändert. Namen sind
+  auf einfache Zeichen beschränkt, Werte maskiert, und das SQL geht über die
+  Standardeingabe, nie über eine Kommandozeile.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

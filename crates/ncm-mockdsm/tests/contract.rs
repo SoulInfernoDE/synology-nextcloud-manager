@@ -954,6 +954,58 @@ async fn an_nginx_package_gets_its_rules_first() {
     }
 }
 
+/// The database in the MariaDB 10 package: the package must be here, and the
+/// password of its `root` reaches only the database step and no file.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_database_password_is_used_once_and_never_stored() {
+    use ncm_core::protocol::{MoveImportPart as Part, Request};
+    const ROOT: &str = "root-of-mariadb-10-Xy7";
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    mock.nas.lock().unwrap().mariadb10_package = true;
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let pass = ncm_core::movepkg::passphrase_from(&[2; 30]);
+    let made = c
+        .call(
+            "POST",
+            &format!("/api/v1/instances/{id}/move-packages"),
+            Some(json!({ "target_dir": "/volume1/backup", "passphrase": pass })),
+        )
+        .await
+        .unwrap();
+    let dir = wait_job(&c, made.body["id"].as_str().unwrap()).await["result"]["dir"].as_str().unwrap().to_string();
+    let bad = json!({ "dir": dir, "passphrase": pass, "database_root_password": "two\nlines" });
+    assert_eq!(c.call("POST", "/api/v1/move/import", Some(bad)).await.unwrap().status, 400);
+    let body = Some(json!({ "dir": dir, "passphrase": pass, "database_root_password": ROOT }));
+    let job = c.call("POST", "/api/v1/move/import", body.clone()).await.unwrap();
+    let failed = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(failed["error"]["code"], "move-not-ready", "{failed}");
+    mock.nas.lock().unwrap().facts.mariadb10_package = true;
+    let job = c.call("POST", "/api/v1/move/import", body).await.unwrap();
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let requests = mock.nas.lock().unwrap().requests.clone();
+    let mut given = 0;
+    for r in &requests {
+        ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}"));
+        if let Request::MoveImport { part, database_root_password, .. } = r {
+            assert_eq!(database_root_password == ROOT, *part == Part::Database, "{part:?}");
+            given += usize::from(*part == Part::Database);
+        }
+    }
+    assert_eq!(given, 1);
+    assert!(!done.to_string().contains(ROOT));
+    assert!(!c.call("GET", "/api/v1/audit", None).await.unwrap().body.to_string().contains(ROOT));
+    for entry in std::fs::read_dir(mock.app.paths.jobs()).unwrap() {
+        assert!(!std::fs::read_to_string(entry.unwrap().path()).unwrap().contains(ROOT));
+    }
+    assert!(!std::fs::read_to_string(mock.app.paths.state()).unwrap_or_default().contains(ROOT));
+}
+
 /// Other folders on the new NAS: the checks and the import use the folders
 /// here; the target follows the folders and the PHP profile's name.
 #[tokio::test(flavor = "multi_thread")]

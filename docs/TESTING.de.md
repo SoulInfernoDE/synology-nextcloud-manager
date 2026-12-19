@@ -241,4 +241,16 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Passwort; Apache-Block und Einstellungen der Kommandozeile bleiben, wie
     sie waren.
 
+28. **Paket MariaDB 10:** Eine Installation, deren Datenbank in Synologys
+    Paket läuft, wird aus ihrem Umzugspaket neben einem leeren MariaDB 10
+    eingerichtet. Ohne und mit falschem root-Passwort stoppt der Import an
+    der Datenbank und legt nichts an; mit dem richtigen legt er ein Konto an,
+    das eine Datenbank nutzen darf, und füllt sie; Benutzer, Apps,
+    Web-Antworten und Integritätsprüfung gleichen der Quelle, ein Dateiscan
+    findet nichts Neues oder Entferntes. Ein erneuter Import braucht kein
+    root-Passwort. Ein Konto gleichen Namens mit anderem Passwort stoppt den
+    Import, seine Datenbank bleibt. Das Datenbank-Passwort enthält ein
+    Hochkomma und einen Rückstrich; keines der Passwörter steht in einem
+    Protokoll oder im Zustand.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

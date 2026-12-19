@@ -613,7 +613,9 @@ pub fn run_job(run: &Run) -> Outcome {
         }
         Spec::MoveInspect { dir, passphrase, path_map } => move_inspect(run, &dir, &passphrase, &path_map),
         Spec::MoveFetch { source, instance, name, target_dir } => move_fetch(run, &source, &instance, &name, &target_dir),
-        Spec::MoveImport { dir, passphrase, path_map } => move_import(run, &dir, &passphrase, &path_map),
+        Spec::MoveImport { dir, passphrase, path_map, database_root_password } => {
+            move_import(run, &dir, &passphrase, &path_map, &database_root_password)
+        }
     }
 }
 
@@ -731,14 +733,20 @@ fn move_inspect(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::mov
 /// database, Web Station's service and portal. A trial stays in
 /// maintenance mode without a background job task; a final state goes
 /// online. Running it again replaces only what an earlier import made.
-fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::movepkg::PathMap) -> Outcome {
+fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::movepkg::PathMap, database_root_password: &str) -> Outcome {
     use ncm_core::protocol::MoveImportPart as Part;
     if passphrase.is_empty() {
         return Err(ApiError::new("move-passphrase-missing", "error-move-passphrase-missing"));
     }
     let app = &run.app;
-    let part =
-        |p: Part| Request::MoveImport { dir: dir.to_string(), passphrase: passphrase.to_string(), part: p, path_map: path_map.clone() };
+    let part = |p: Part| Request::MoveImport {
+        dir: dir.to_string(),
+        passphrase: passphrase.to_string(),
+        part: p,
+        path_map: path_map.clone(),
+        // Only the step that needs it gets it.
+        database_root_password: if p == Part::Database { database_root_password.to_string() } else { String::new() },
+    };
     let names = [
         "step-move-open",
         "step-move-data",

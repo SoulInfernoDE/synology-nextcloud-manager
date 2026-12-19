@@ -4,6 +4,18 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.5.8
+
+- Neu: **Auch Installationen, deren Datenbank im Paket MariaDB 10 von
+  Synology läuft, ziehen um.** Der Import legt dort Datenbank und Benutzer
+  an. Dafür fragt er einmal nach dem Passwort von root in MariaDB, das nicht
+  gespeichert wird; lassen Sie es leer, wenn Sie beide selbst angelegt
+  haben. Konten und Datenbanken anderer Programme werden nie geändert.
+- Die Einstellungen des Managers für MariaDB 10 werden übernommen, wenn es
+  noch keine gibt; starten Sie MariaDB 10 danach im Paket-Zentrum neu.
+- Lehnt MariaDB 10 auf dem neuen NAS das Datenbank-Passwort der Installation
+  ab (das Paket verlangt Sonderzeichen), sagt der Import das.
+
 ## 0.5.7
 
 - Neu: **Auch Installationen mit nginx ziehen um** (Seite „Umzug auf ein

@@ -109,8 +109,18 @@ export class Api {
   moveInspect = (dir: string, passphrase: string, pathMap: Record<string, string> = {}) =>
     this.call<T.Job>('POST', '/api/v1/move/inspect', { dir, passphrase, path_map: pathMap });
   moveReceived = () => this.call<T.MovePackage[]>('GET', '/api/v1/move/received');
-  moveImport = (dir: string, passphrase: string, pathMap: Record<string, string> = {}) =>
-    this.call<T.Job>('POST', '/api/v1/move/import', { dir, passphrase, path_map: pathMap });
+  moveImport = (
+    dir: string,
+    passphrase: string,
+    pathMap: Record<string, string> = {},
+    databaseRootPassword = '',
+  ) =>
+    this.call<T.Job>('POST', '/api/v1/move/import', {
+      dir,
+      passphrase,
+      path_map: pathMap,
+      database_root_password: databaseRootPassword,
+    });
   moveSources = () => this.call<T.MoveSource[]>('GET', '/api/v1/move/sources');
   moveSourceAdd = (pairing: string) =>
     this.call<T.MoveSource>('POST', '/api/v1/move/sources', { pairing });

@@ -91,6 +91,7 @@ pub fn facts() -> SystemFacts {
         container_manager: installed("ContainerManager") || installed("Docker"),
         apache24: installed("Apache2.4"),
         redis_package: installed("redis"),
+        mariadb10_package: installed("MariaDB10"),
         interfaces,
         volumes,
         timezone_label,

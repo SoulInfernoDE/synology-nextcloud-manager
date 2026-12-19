@@ -98,7 +98,13 @@ fn moved(c: &Contents, map: &movepkg::PathMap) -> Result<Contents, String> {
 }
 
 /// Runs one part of the import.
-pub fn import(dir: &str, passphrase: &str, part: MoveImportPart, map: &movepkg::PathMap) -> Result<Value, String> {
+pub fn import(
+    dir: &str,
+    passphrase: &str,
+    part: MoveImportPart,
+    map: &movepkg::PathMap,
+    database_root_password: &str,
+) -> Result<Value, String> {
     let fd = pkg::open_package(dir)?;
     let (manifest, original) = contents(fd.as_fd(), passphrase)?;
     let c = moved(&original, map)?;
@@ -112,7 +118,7 @@ pub fn import(dir: &str, passphrase: &str, part: MoveImportPart, map: &movepkg::
         MoveImportPart::Blocks => import_blocks(&c),
         MoveImportPart::Program => import_program(fd.as_fd(), &manifest, passphrase, &paths),
         MoveImportPart::Config => import_config(&c, &paths),
-        MoveImportPart::Database => import_database(fd.as_fd(), &manifest, passphrase, &paths, &manifest.php_version, &old_data),
+        MoveImportPart::Database => import_database(fd.as_fd(), &manifest, passphrase, &paths, &old_data, database_root_password),
         MoveImportPart::DataCheck => data_check(fd.as_fd(), &manifest, passphrase, &paths),
     }
 }
@@ -214,25 +220,28 @@ fn import_php_cli(c: &Contents, m: &movepkg::Manifest) -> Result<Value, String> 
     Ok(json!({ "written": true }))
 }
 
-/// The manager's blocks this installation needs. `redis_block_here` says
-/// whether the Redis package here already has one (another installation
-/// uses it): that one stays.
-fn wanted_block(name: &str, p: Option<&ncm_api::Profile>, redis_block_here: bool) -> Option<BlockFile> {
+/// The manager's blocks this installation needs. `here` says whether a
+/// package already has one (another installation uses it): that one stays.
+fn wanted_block(name: &str, p: Option<&ncm_api::Profile>, here: impl Fn(BlockFile) -> bool) -> Option<BlockFile> {
     match name {
         "apache_user_conf" if p.is_none_or(|p| p.runtime.web_server == ncm_api::WebServer::Apache) => Some(BlockFile::ApacheUserConf),
         "sysctl" => Some(BlockFile::Sysctl),
-        "redis_package_conf" if p.is_some_and(|p| p.cache.kind == ncm_api::CacheKind::RedisPackage) && !redis_block_here => {
-            Some(BlockFile::RedisPackageConf)
+        "redis_package_conf" if p.is_some_and(|p| p.cache.kind == ncm_api::CacheKind::RedisPackage) => {
+            Some(BlockFile::RedisPackageConf).filter(|f| !here(*f))
+        }
+        // MariaDB reads it at its next start, which is left to the user:
+        // other packages may use this server.
+        "mariadb10_cnf" if p.is_some_and(|p| p.database.kind == ncm_api::DatabaseKind::Mariadb10Package) => {
+            Some(BlockFile::Mariadb10Cnf).filter(|f| !here(*f))
         }
         _ => None,
     }
 }
 
 fn import_blocks(c: &Contents) -> Result<Value, String> {
-    let redis_block_here = !files::read_block(BlockFile::RedisPackageConf).trim().is_empty();
     let mut written = 0;
     for (name, body) in &c.blocks {
-        let Some(file) = wanted_block(name, c.profile.as_ref(), redis_block_here) else { continue };
+        let Some(file) = wanted_block(name, c.profile.as_ref(), |f| !files::read_block(f).trim().is_empty()) else { continue };
         let body = files::mask(body);
         ncm_core::config::guard::block_file(file, &body).map_err(|e| format!("content-refused: {}", e.0))?;
         let answer = super::write_block(file, &body, "move-import")?;
@@ -388,94 +397,185 @@ fn root_has(root: &OwnedFd, name: &str) -> bool {
         .is_ok_and(|st| rustix::fs::FileType::from_raw_mode(st.st_mode) == rustix::fs::FileType::RegularFile)
 }
 
-/// The dump into the empty database of the manager's container, read
-/// straight from the encrypted part.
+/// Where the installation's database runs, with its connection from
+/// `config.php`.
+struct Database {
+    /// The container behind the socket; `None`: the MariaDB 10 package.
+    container: Option<String>,
+    socket: String,
+    name: String,
+    user: String,
+    password: String,
+}
+
+const MARIADB10: &str = "/usr/local/mariadb10/bin/mysql";
+
+impl Database {
+    /// The client as `user`, with standard input piped; the password goes
+    /// through the environment.
+    fn client(&self, user: &str, password: &str, args: &[&str]) -> Command {
+        let mut cmd = match &self.container {
+            Some(c) => {
+                let mut cmd = Command::new(DOCKER);
+                cmd.args(["exec", "-i", "-e", "MYSQL_PWD", c, "mariadb"]);
+                cmd
+            }
+            None => {
+                let mut cmd = Command::new(MARIADB10);
+                cmd.arg(format!("--socket={}", self.socket));
+                cmd
+            }
+        };
+        cmd.args(["--default-character-set=utf8mb4", "-u", user]).args(args).env("MYSQL_PWD", password);
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd
+    }
+
+    /// An error text without any password.
+    fn excerpt(&self, stderr: &[u8], max: usize) -> String {
+        let mut text = files::mask(&String::from_utf8_lossy(stderr));
+        if !self.password.is_empty() {
+            text = text.replace(&self.password, "***");
+        }
+        ncm_core::secrets::mask_and_shorten(&text, max)
+    }
+
+    /// Runs short SQL from standard input; answers its rows or the error.
+    fn sql(&self, user: &str, password: &str, args: &[&str], sql: &str) -> Result<String, String> {
+        let mut child = self.client(user, password, args).spawn().map_err(|e| e.to_string())?;
+        if let Some(mut stdin) = child.stdin.take() {
+            // A refused login closes the pipe first; its message counts.
+            let _ = std::io::Write::write_all(&mut stdin, sql.as_bytes());
+        }
+        let o = child.wait_with_output().map_err(|e| e.to_string())?;
+        if o.status.success() { Ok(String::from_utf8_lossy(&o.stdout).into_owned()) } else { Err(self.excerpt(&o.stderr, 300)) }
+    }
+
+    /// Tables in the database, as the installation's own account sees it.
+    fn tables(&self) -> Result<u64, String> {
+        let sql = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE();\n";
+        self.sql(&self.user, &self.password, &["-N", &self.name], sql)?.trim().parse().map_err(|_| "answer".to_string())
+    }
+
+    /// Name of the place in the record of an import.
+    fn place(&self) -> String {
+        self.container.clone().unwrap_or_else(|| "package:MariaDB10".into())
+    }
+}
+
+/// What an error of MariaDB's client means for the user.
+fn create_error(text: &str) -> String {
+    let code = |n: &str| text.contains(&format!("ERROR {n} "));
+    if code("1045") {
+        "move-database-root-password".into()
+    } else if code("1819") {
+        // Synology's package asks for upper and lower case, digits and
+        // special characters.
+        "move-database-password-policy".into()
+    } else {
+        format!("move-database-create: {text}")
+    }
+}
+
+/// Makes the database and its account in the MariaDB 10 package with the
+/// password the user gave. Nothing that exists is changed: neither an
+/// account of that name nor a database with tables.
+fn create_in_package(db: &Database, root_password: &str) -> Result<(), String> {
+    if !movepkg::plain_database_names(&db.name, &db.user) {
+        return Err("move-database-names".into());
+    }
+    let root = |sql: &str| db.sql("root", root_password, &["-N"], sql).map_err(|e| create_error(&e));
+    let answer = root(&movepkg::database_taken_sql(&db.name, &db.user))?;
+    let counts: Vec<u64> = answer.lines().filter_map(|l| l.trim().parse().ok()).collect();
+    match counts.as_slice() {
+        [0, 0] => {}
+        [0, _] => return Err("move-database-not-empty".into()),
+        [_, _] => return Err("move-database-user-exists".into()),
+        _ => return Err("move-database-create: answer".into()),
+    }
+    root(&movepkg::create_database_sql(&db.name, &db.user, &db.password)).map(|_| ())
+}
+
+/// The dump into the empty database of the manager's container or of the
+/// MariaDB 10 package, read straight from the encrypted part.
 fn import_database(
     dir: BorrowedFd<'_>,
     m: &movepkg::Manifest,
     passphrase: &str,
     paths: &Paths,
-    php: &str,
     old_data: &str,
+    root_password: &str,
 ) -> Result<Value, String> {
-    let instance =
-        InstanceRef { kind: ncm_api::InstanceKind::Native, path: paths.webroot.clone(), container: String::new(), php: php.to_string() };
+    let php = m.php_version.clone();
+    let instance = InstanceRef { kind: ncm_api::InstanceKind::Native, path: paths.webroot.clone(), container: String::new(), php };
     let code = "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode(['t'=>$CONFIG['dbtype']??'','h'=>$CONFIG['dbhost']??'','n'=>$CONFIG['dbname']??'','u'=>$CONFIG['dbuser']??'','p'=>$CONFIG['dbpassword']??'']);";
     let out = observe::php_code(&instance, code, 30);
     let c: Value = out.stdout.split_once("@@NCM@@").and_then(|(_, j)| serde_json::from_str(j.trim()).ok()).ok_or("db-config")?;
     let s = |k: &str| c.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-    let (kind, host, name, user, password) = (s("t"), s("h"), s("n"), s("u"), s("p"));
+    let (kind, host, name) = (s("t"), s("h"), s("n"));
     if kind != "mysql" || name.is_empty() || !name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
         return Err("move-database-kind".into());
     }
     let socket = host.split_once(':').map(|x| x.1.to_string()).filter(|s| s.starts_with('/')).ok_or("move-database-socket")?;
-    let container = super::ops::container_for_socket(&socket).ok_or("db-container")?;
-    // The container may still be starting.
-    let count_tables = || {
-        Command::new(DOCKER)
-            .args(["exec", "-e", "MYSQL_PWD", &container, "mariadb", "-N", "-u", &user, &name, "-e"])
-            .arg("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()")
-            .env("MYSQL_PWD", &password)
-            .stdin(Stdio::null())
-            .output()
-    };
-    let mut tables = None;
-    for _ in 0..60 {
-        if let Ok(o) = count_tables()
-            && o.status.success()
-        {
-            tables = String::from_utf8_lossy(&o.stdout).trim().parse::<u64>().ok();
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_secs(3));
+    let container = super::ops::container_for_socket(&socket);
+    let in_package = container.is_none() && movepkg::MARIADB10_SOCKETS.contains(&socket.as_str()) && Path::new(MARIADB10).exists();
+    if container.is_none() && !in_package {
+        return Err("db-container".into());
     }
+    let db = Database { container, socket, name, user: s("u"), password: s("p") };
+    let mut tables = db.tables();
+    if in_package {
+        if tables.is_err() {
+            if root_password.is_empty() {
+                return Err("move-database-login".into());
+            }
+            create_in_package(&db, root_password)?;
+            tables = db.tables();
+        }
+    } else {
+        // The container may still be starting.
+        for _ in 0..60 {
+            if tables.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            tables = db.tables();
+        }
+    }
+    let here = Some((db.place(), db.name.clone()));
     match tables {
-        None => return Err("move-database-unreachable".into()),
-        Some(n) if n > 0 => {
+        Err(_) => return Err("move-database-unreachable".into()),
+        Ok(0) => {}
+        Ok(_) => {
             // Only a database an earlier import filled is emptied again.
-            if record_of(&paths.webroot).database != Some((container.clone(), name.clone())) {
+            if record_of(&paths.webroot).database != here {
                 return Err("move-database-not-empty".into());
             }
-            let root_pw = files::secret(ncm_core::config::secret::DB_ROOT).ok_or("secret-missing: db_root_password")?;
-            let sql = format!("DROP DATABASE `{name}`; CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;");
-            let o = Command::new(DOCKER)
-                .args(["exec", "-e", "MYSQL_PWD", &container, "mariadb", "-u", "root", "-e", &sql])
-                .env("MYSQL_PWD", &root_pw)
-                .stdin(Stdio::null())
-                .output()
-                .map_err(|e| e.to_string())?;
-            if !o.status.success() {
-                return Err(format!(
-                    "move-database-empty: {}",
-                    ncm_core::secrets::mask_and_shorten(&files::mask(&String::from_utf8_lossy(&o.stderr)), 300)
-                ));
+            let sql = movepkg::empty_database_sql(&db.name);
+            if in_package {
+                // Its own account may do this to its own database.
+                db.sql(&db.user, &db.password, &[], &sql)
+            } else {
+                let root_pw = files::secret(ncm_core::config::secret::DB_ROOT).ok_or("secret-missing: db_root_password")?;
+                db.sql("root", &root_pw, &[], &sql)
             }
+            .map_err(|e| format!("move-database-empty: {e}"))?;
         }
-        Some(_) => {}
     }
-    record(&paths.webroot, |r| r.database = Some((container.clone(), name.clone())))?;
+    record(&paths.webroot, |r| r.database = here)?;
     let part = m.files.iter().find(|f| f.name == movepkg::DATABASE).cloned().ok_or("move-parts")?;
     let (mut reader, tally) = pkg::open_part(dir, &part, passphrase)?;
-    let mut child = Command::new(DOCKER)
-        .args(["exec", "-i", "-e", "MYSQL_PWD", &container, "mariadb", "--default-character-set=utf8mb4", "-u", &user, &name])
-        .env("MYSQL_PWD", &password)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    let mut child = db.client(&db.user, &db.password, &[&db.name]).stdout(Stdio::null()).spawn().map_err(|e| e.to_string())?;
     let mut stdin = child.stdin.take().ok_or("db-stdin")?;
     let copied = io::copy(&mut reader, &mut stdin);
     drop(stdin);
     let result = child.wait_with_output().map_err(|e| e.to_string())?;
+    // A failed client closes the pipe: its own message says why.
+    if !result.status.success() {
+        return Err(format!("move-database-import: {}", db.excerpt(&result.stderr, 500)));
+    }
     let n = copied.map_err(|e| format!("move-part-damaged: {e}"))?;
     pkg::finish_part(reader, &tally, &part)?;
-    if !result.status.success() {
-        return Err(format!(
-            "move-database-import: {}",
-            ncm_core::secrets::mask_and_shorten(&files::mask(&String::from_utf8_lossy(&result.stderr)), 500)
-        ));
-    }
     // Another data folder here: Nextcloud names its storage after the folder.
     let mut storage = false;
     if !old_data.is_empty() && old_data.trim_end_matches('/') != paths.data.trim_end_matches('/') {
@@ -484,25 +584,8 @@ fn import_database(
         if !prefix.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
             return Err("move-database-prefix".into());
         }
-        let sql = movepkg::storage_rename_sql(&prefix, old_data, &paths.data);
-        let mut child = Command::new(DOCKER)
-            .args(["exec", "-i", "-e", "MYSQL_PWD", &container, "mariadb", "-u", &user, &name])
-            .env("MYSQL_PWD", &password)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        if let Some(mut stdin) = child.stdin.take() {
-            std::io::Write::write_all(&mut stdin, sql.as_bytes()).map_err(|e| e.to_string())?;
-        }
-        let o = child.wait_with_output().map_err(|e| e.to_string())?;
-        if !o.status.success() {
-            return Err(format!(
-                "move-database-storage: {}",
-                ncm_core::secrets::mask_and_shorten(&files::mask(&String::from_utf8_lossy(&o.stderr)), 300)
-            ));
-        }
+        db.sql(&db.user, &db.password, &[&db.name], &movepkg::storage_rename_sql(&prefix, old_data, &paths.data))
+            .map_err(|e| format!("move-database-storage: {e}"))?;
         storage = true;
     }
     Ok(json!({ "bytes": n, "storage_renamed": storage }))
@@ -556,17 +639,28 @@ mod tests {
     }
 
     #[test]
+    fn database_errors_are_told_apart() {
+        assert_eq!(create_error("ERROR 1045 (28000): Access denied for user 'root'@'localhost'"), "move-database-root-password");
+        assert_eq!(create_error("ERROR 1819 (HY000) at line 3: Your password does not satisfy"), "move-database-password-policy");
+        assert!(create_error("ERROR 1044 (42000): x").starts_with("move-database-create: "));
+    }
+
+    #[test]
     fn only_the_blocks_the_installation_needs() {
+        let none = |_: BlockFile| false;
         let mut p = ncm_api::Profile::default();
-        assert_eq!(wanted_block("apache_user_conf", Some(&p), false), Some(BlockFile::ApacheUserConf));
-        assert_eq!(wanted_block("redis_package_conf", Some(&p), false), None);
-        assert_eq!(wanted_block("mariadb10_cnf", Some(&p), false), None);
+        assert_eq!(wanted_block("apache_user_conf", Some(&p), none), Some(BlockFile::ApacheUserConf));
+        assert_eq!(wanted_block("redis_package_conf", Some(&p), none), None);
+        assert_eq!(wanted_block("mariadb10_cnf", Some(&p), none), None);
         p.runtime.web_server = ncm_api::WebServer::Nginx;
         p.cache.kind = ncm_api::CacheKind::RedisPackage;
-        assert_eq!(wanted_block("apache_user_conf", Some(&p), false), None);
-        assert_eq!(wanted_block("sysctl", Some(&p), false), Some(BlockFile::Sysctl));
-        assert_eq!(wanted_block("redis_package_conf", Some(&p), false), Some(BlockFile::RedisPackageConf));
-        assert_eq!(wanted_block("redis_package_conf", Some(&p), true), None);
+        assert_eq!(wanted_block("apache_user_conf", Some(&p), none), None);
+        assert_eq!(wanted_block("sysctl", Some(&p), none), Some(BlockFile::Sysctl));
+        assert_eq!(wanted_block("redis_package_conf", Some(&p), none), Some(BlockFile::RedisPackageConf));
+        assert_eq!(wanted_block("redis_package_conf", Some(&p), |_| true), None);
+        p.database.kind = ncm_api::DatabaseKind::Mariadb10Package;
+        assert_eq!(wanted_block("mariadb10_cnf", Some(&p), none), Some(BlockFile::Mariadb10Cnf));
+        assert_eq!(wanted_block("mariadb10_cnf", Some(&p), |_| true), None);
     }
 
     fn evil(path: &str, kind: tar::EntryType, link: Option<&str>) -> Vec<u8> {

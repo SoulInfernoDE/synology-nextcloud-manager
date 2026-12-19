@@ -440,6 +440,13 @@ pub fn target_checks(i: &ncm_api::MoveInspection, facts: &ncm_api::SystemFacts, 
         if p.runtime.web_server == ncm_api::WebServer::Nginx && p.kept.leave_web_conf {
             out.push(check("move-check-nginx-rules", Warning, &[]));
         }
+        if p.database.kind == ncm_api::DatabaseKind::Mariadb10Package {
+            out.push(check("move-check-mariadb10-package", if facts.mariadb10_package { Ok } else { Critical }, &[]));
+            out.push(check("move-check-mariadb10-login", Info, &[("name", p.database.name.clone()), ("user", p.database.user.clone())]));
+            if i.blocks.iter().any(|b| b == "mariadb10_cnf") {
+                out.push(check("move-check-mariadb10-restart", Info, &[]));
+            }
+        }
         if p.cache.kind == ncm_api::CacheKind::RedisPackage {
             out.push(check("move-check-redis-package", if facts.redis_package { Ok } else { Critical }, &[]));
             // Set up by hand on the old NAS: so it has to be here.
@@ -575,6 +582,55 @@ pub fn storage_rename_sql(prefix: &str, old: &str, new: &str) -> String {
     let q = |s: &str| s.replace('\\', "\\\\").replace('\'', "\\'");
     let id = |d: &str| format!("local::{}/", d.trim_end_matches('/'));
     format!("UPDATE `{prefix}storages` SET id = '{}' WHERE id = '{}';\n", q(&id(new)), q(&id(old)))
+}
+
+/// Socket files of Synology's MariaDB 10 package (the second is a link).
+pub const MARIADB10_SOCKETS: &[&str] = &["/run/mysqld/mysqld10.sock", "/run/mysqld/mysqld.sock"];
+
+/// A password of the database's `root` the helper passes on (may be empty).
+pub fn valid_database_password(p: &str) -> bool {
+    p.chars().count() <= MAX_PASSPHRASE && !p.chars().any(char::is_control)
+}
+
+fn sql_text(s: &str) -> String {
+    format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+/// Whether names from `config.php` can go into [`create_database_sql`].
+pub fn plain_database_names(name: &str, user: &str) -> bool {
+    let plain = |s: &str, more: &str| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || more.contains(c));
+    plain(name, "_") && plain(user, "_.-") && !user.eq_ignore_ascii_case("root")
+}
+
+/// SQL that tells how many accounts are called `user` and how many tables
+/// `name` holds, as two lines.
+pub fn database_taken_sql(name: &str, user: &str) -> String {
+    format!(
+        "SELECT COUNT(*) FROM mysql.user WHERE User = {};\nSELECT COUNT(*) FROM information_schema.tables WHERE table_schema = {};\n",
+        sql_text(user),
+        sql_text(name)
+    )
+}
+
+/// SQL that makes one empty database and one local account that may use
+/// only this database; the account first, so a password MariaDB refuses
+/// leaves nothing behind. Names must pass [`plain_database_names`].
+pub fn create_database_sql(name: &str, user: &str, password: &str) -> String {
+    // `_` is a wildcard in GRANT: escaped, or `nc_1` would open `ncx1` too.
+    let pattern = name.replace('_', "\\_");
+    format!(
+        "SET SESSION sql_mode = '';\n\
+         CREATE USER {user}@'localhost' IDENTIFIED BY {password};\n\
+         CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;\n\
+         GRANT ALL PRIVILEGES ON `{pattern}`.* TO {user}@'localhost';\n",
+        user = sql_text(user),
+        password = sql_text(password),
+    )
+}
+
+/// SQL that empties a database.
+pub fn empty_database_sql(name: &str) -> String {
+    format!("DROP DATABASE `{name}`; CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;\n")
 }
 
 /// Why a manifest cannot be used here.
@@ -777,6 +833,40 @@ $CONFIG = array (
         let s = states(&target_checks(&i, &f, &[]));
         assert!(s.contains(&("move-check-nginx-rules".to_string(), Warning)), "{s:?}");
         assert!(s.contains(&("move-check-redis-package-own".to_string(), Warning)), "{s:?}");
+    }
+
+    #[test]
+    fn the_mariadb_package_is_checked() {
+        use ncm_api::Severity::{Critical, Info, Ok};
+        let mut i = inspection();
+        let mut p = ncm_api::Profile::default();
+        p.database.kind = ncm_api::DatabaseKind::Mariadb10Package;
+        i.profile = Some(Box::new(p));
+        i.blocks = vec!["mariadb10_cnf".into()];
+        let mut f = facts();
+        let s = states(&target_checks(&i, &f, &[]));
+        assert!(s.contains(&("move-check-mariadb10-package".to_string(), Critical)), "{s:?}");
+        f.mariadb10_package = true;
+        let s = states(&target_checks(&i, &f, &[]));
+        assert!(s.contains(&("move-check-mariadb10-package".to_string(), Ok)), "{s:?}");
+        assert!(s.contains(&("move-check-mariadb10-login".to_string(), Info)), "{s:?}");
+        assert!(s.contains(&("move-check-mariadb10-restart".to_string(), Info)), "{s:?}");
+    }
+
+    #[test]
+    fn database_statements_are_quoted() {
+        assert!(plain_database_names("nextcloud", "oc_admin"));
+        for (n, u) in [("", "nc"), ("nc`; DROP", "nc"), ("nc", "root"), ("nc", "Root"), ("nc", "a'b"), ("nc", ""), ("n-c", "nc")] {
+            assert!(!plain_database_names(n, u), "{n} {u}");
+        }
+        let sql = create_database_sql("nc_1", "nc", r"a'b\c");
+        assert!(sql.contains("CREATE DATABASE IF NOT EXISTS `nc_1` "), "{sql}");
+        assert!(sql.contains(r"CREATE USER 'nc'@'localhost' IDENTIFIED BY 'a\'b\\c';"), "{sql}");
+        assert!(sql.contains(r"ON `nc\_1`.* TO 'nc'@'localhost'"), "{sql}");
+        assert_eq!(sql.lines().count(), 4);
+        assert!(valid_database_password(""));
+        assert!(valid_database_password("a'b\"c"));
+        assert!(!valid_database_password("a\nb"));
     }
 
     #[test]

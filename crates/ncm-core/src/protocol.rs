@@ -383,6 +383,10 @@ pub enum Request {
         /// Folders of the old NAS and where they are here.
         #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
         path_map: crate::movepkg::PathMap,
+        /// Only with [`MoveImportPart::Database`]: the password of `root` in
+        /// the MariaDB 10 package, to make the database and its user.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        database_root_password: String,
     },
     /// A piece of a file of a move package (encrypted parts or manifest).
     MovePackageRead {
@@ -586,6 +590,12 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             Ok(())
         }
         Request::MoveImport { path_map, .. } if !crate::movepkg::valid_path_map(path_map) => Err(Refused::Path("path map".into())),
+        Request::MoveImport { part, database_root_password, .. }
+            if !crate::movepkg::valid_database_password(database_root_password)
+                || (!database_root_password.is_empty() && *part != MoveImportPart::Database) =>
+        {
+            Err(Refused::Content("database password".into()))
+        }
         Request::MoveImport { dir, passphrase, .. } | Request::MoveInspect { dir, passphrase } => {
             if !crate::movepkg::valid_package_dir(dir) {
                 return Err(Refused::Path(dir.clone()));

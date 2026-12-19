@@ -61,6 +61,11 @@
 
   // Setting the installation up from the checked package.
   let importPass = $state('');
+  // Database in the MariaDB 10 package: its root password, used once.
+  let databasePass = $state('');
+  const databasePackage = $derived(
+    report?.checks.some((c) => c.key === 'move-check-mariadb10-login') ?? false,
+  );
   let importJob = $state<Job | null>(null);
   let confirmed = $state(false);
 
@@ -69,8 +74,14 @@
     error = null;
     if (!(await s.ensureStepUp())) return;
     try {
-      importJob = await s.api.moveImport(dir.trim(), importPass, pathMap());
+      importJob = await s.api.moveImport(
+        dir.trim(),
+        importPass,
+        pathMap(),
+        databasePackage ? databasePass : '',
+      );
       importPass = '';
+      databasePass = '';
       confirmed = false;
     } catch (e) {
       error = s.message(e);
@@ -190,6 +201,15 @@
             bind:value={importPass}
           /></label
         >
+        {#if databasePackage}
+          <label class="field"
+            >{t('move-database-root')}<input
+              type="password"
+              autocomplete="off"
+              bind:value={databasePass}
+            /><span class="muted small">{t('move-database-root-text')}</span></label
+          >
+        {/if}
         <label class="check"
           ><input type="checkbox" bind:checked={confirmed} />
           {t('move-import-confirm', { path: report.webroot })}</label

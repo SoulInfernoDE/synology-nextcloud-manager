@@ -136,6 +136,9 @@ pub struct SystemFacts {
     /// SynoCommunity's Redis package.
     #[serde(default)]
     pub redis_package: bool,
+    /// Synology's MariaDB 10 package.
+    #[serde(default)]
+    pub mariadb10_package: bool,
     /// Network interfaces, e.g. `eth0`, `ovs_eth0`, `bond0`.
     pub interfaces: Vec<String>,
     pub volumes: Vec<VolumeInfo>,
@@ -888,6 +891,10 @@ pub struct MoveImportRequest {
     /// Folders of the old NAS and where they are here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub path_map: BTreeMap<String, String>,
+    /// Password of `root` in the MariaDB 10 package, to make the database
+    /// and its user; empty if both exist already. Neither stored nor logged.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub database_root_password: String,
 }
 
 /// An old NAS this NAS is paired with for a move

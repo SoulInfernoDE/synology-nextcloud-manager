@@ -69,6 +69,9 @@ pub enum Spec {
         passphrase: String,
         #[serde(default)]
         path_map: ncm_core::movepkg::PathMap,
+        /// Not stored either.
+        #[serde(default)]
+        database_root_password: String,
     },
     /// Copy a move package from a paired old NAS; resumes where it stopped.
     MoveFetch {
@@ -125,9 +128,12 @@ impl Spec {
             Self::MoveInspect { dir, path_map, .. } => {
                 Self::MoveInspect { dir: dir.clone(), passphrase: String::new(), path_map: path_map.clone() }
             }
-            Self::MoveImport { dir, path_map, .. } => {
-                Self::MoveImport { dir: dir.clone(), passphrase: String::new(), path_map: path_map.clone() }
-            }
+            Self::MoveImport { dir, path_map, .. } => Self::MoveImport {
+                dir: dir.clone(),
+                passphrase: String::new(),
+                path_map: path_map.clone(),
+                database_root_password: String::new(),
+            },
             other => other.clone(),
         }
     }

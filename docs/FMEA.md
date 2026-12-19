@@ -96,6 +96,7 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | M27 | Own database containers not started on the new NAS | Import stops at the database | Compose project of the user's own | The check names the project before the import; the database step waits for it and says what to start | 4 | 3 | 1 | 12 |
 | M3 | Wrong folder map | Nextcloud sees an empty storage, shares orphaned | Volume or share named differently | The check uses the folders here; the import moves every place a folder is named and renames the data folder's storage, so Nextcloud keeps the same storage (tested: a scan finds nothing new or removed) | 9 | 2 | 2 | 36 |
 | M28 | nginx serves closed folders after a move | `config.php` or data readable from outside | nginx ignores `.htaccess`, rules missing on the new NAS | The import writes and tests the manager's rules before the portal is made; if that fails, the import stops without an address | 10 | 1 | 1 | 10 |
+| M29 | The import changes a database of another program in the MariaDB 10 package | Another website broken | Same name of database or user | Nothing existing is changed: an account of that name or a database with tables stops the import before anything is made; only a database an earlier import of the same webroot filled is emptied | 8 | 2 | 1 | 16 |
 | M21 | Dump not consistent | Tables of different moments | Writes during the dump | `--single-transaction`; the final state for the switch is taken in maintenance mode (later version) | 6 | 2 | 3 | 36 |
 
 ## Highest remaining risks

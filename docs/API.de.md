@@ -180,6 +180,15 @@ den Speicher des Datenordners um (`local::<Ordner>/` in `oc_storages`). Ein
 PHP-Profil, dessen Name hier vergeben ist, bekommt `-moved` angehängt; das
 Soll folgt dem Namen.
 
+**Datenbank im Paket MariaDB 10.** `POST /api/v1/move/import` nimmt optional
+`"database_root_password"`: das Passwort von `root` in MariaDB auf diesem NAS.
+Nur der Datenbank-Schritt bekommt es, um Datenbank und Benutzer anzulegen,
+wenn sich das Konto der Installation noch nicht anmelden kann; wie die
+Passphrase wird es nie gespeichert. Fehler: `move-database-login` (kein
+Passwort angegeben), `move-database-root-password`,
+`move-database-password-policy`, `move-database-user-exists`,
+`move-database-not-empty`.
+
 **Endstand und Umschalten.** `POST /api/v1/instances/{id}/move-packages`
 mit `"final_state": true` schaltet den Wartungsmodus an und die Aufgaben für
 Hintergrundjobs der Installation aus, bevor das Paket entsteht (beides wird

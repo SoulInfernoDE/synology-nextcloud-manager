@@ -960,7 +960,16 @@ async fn move_import(
     if !ncm_core::movepkg::valid_path_map(&req.path_map) {
         return Err(fail(StatusCode::BAD_REQUEST, "move-path-map-invalid"));
     }
-    start(&app, &caller, Spec::MoveImport { dir: dir.clone(), passphrase: req.passphrase, path_map: req.path_map }, "move-import", &dir)
+    if !ncm_core::movepkg::valid_database_password(&req.database_root_password) {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let spec = Spec::MoveImport {
+        dir: dir.clone(),
+        passphrase: req.passphrase,
+        path_map: req.path_map,
+        database_root_password: req.database_root_password,
+    };
+    start(&app, &caller, spec, "move-import", &dir)
 }
 
 /// A random passphrase for a move package: shown once, never stored.

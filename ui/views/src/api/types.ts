@@ -38,6 +38,7 @@ export interface SystemFacts {
   container_manager: boolean;
   apache24: boolean;
   redis_package?: boolean;
+  mariadb10_package?: boolean;
   interfaces: string[];
   volumes: {
     path: string;

@@ -207,6 +207,18 @@ its empty database through the socket that `config.php` names.
   before (socket, password, memory). A block that is already here is not
   written over.
 
+## Changes in 0.5.8
+
+- The password of MariaDB 10's `root` comes from the user for one import. It
+  reaches only the database step, goes to MariaDB's client through the
+  environment and is neither stored nor logged; a resumed import does not
+  have it. The manager uses none of the package's ways around that password.
+- With it the helper makes exactly one account (`@localhost`) that may use
+  exactly one database. An account of that name or a database with tables
+  stops the import; nothing that exists is changed. Names are limited to
+  plain characters, values are quoted, and the SQL goes through standard
+  input, never a command line.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two
