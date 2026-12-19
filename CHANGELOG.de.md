@@ -4,6 +4,24 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.0
+
+- Neu: **Auch Container-Installationen ziehen um**, wenn der Manager sie
+  eingerichtet hat. Das Paket enthält das Compose-Projekt, den
+  Programmordner, die Datenbank und die Adresse des Reverse Proxys. Auf dem
+  neuen NAS startet der Import zuerst die Datenbank und Nextcloud zuletzt,
+  sodass das Image nie eine neue Nextcloud installiert oder gegen eine leere
+  Datenbank aktualisiert.
+- Der Import vergleicht die Nextcloud im Image mit der Installation, bevor
+  er das Programm einrichtet: Ein älteres Image wird abgelehnt, ein neueres
+  aktualisiert Nextcloud beim ersten Start.
+- Compose-Projekte, die nicht der Manager geschrieben hat, werden nicht
+  verpackt: Ihre Datei liefe auf dem neuen NAS als root.
+- Behoben: Bekam der Projektordner auf dem neuen NAS einen anderen Namen,
+  behielt das Compose-Projekt seinen alten. Die nächste Änderung des
+  Managers hätte ein zweites Projekt auf demselben Datenbank-Ordner
+  gestartet. Projekt und Container folgen jetzt dem Namen des Ordners.
+
 ## 0.5.8
 
 - Neu: **Auch Installationen, deren Datenbank im Paket MariaDB 10 von

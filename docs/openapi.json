@@ -1505,6 +1505,12 @@
       "MoveInspection": {
         "description": "What a move package holds, without any secret, and whether this NAS can\ntake it (the result of the `move-inspect` job).",
         "properties": {
+          "app_port": {
+            "description": "Port on the loopback address of a container installation's app.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "apps": {
             "description": "Apps enabled and disabled.",
             "format": "int64",
@@ -1515,7 +1521,7 @@
             "type": "string"
           },
           "backend": {
-            "description": "`apache` or `nginx`.",
+            "description": "`apache`, `nginx` or `container`.",
             "type": "string"
           },
           "blocks": {

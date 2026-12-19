@@ -246,17 +246,36 @@ pub fn portal_hsts(id: &str, hsts: bool) -> Result<(), String> {
     webapi("SYNO.WebStation.WebService.Portal", "update", 1, &[("portal", portal)]).map(|_| ())
 }
 
-/// A reverse proxy rule of DSM's login portal for the Docker variant.
+/// The reverse proxy rule that leads to a port of this NAS: address, HSTS
+/// and time limit.
+pub fn reverse_proxy_to(port: u16) -> Option<Value> {
+    let list = webapi("SYNO.Core.AppPortal.ReverseProxy", "list", 1, &[]).ok()?;
+    let entry = list.get("entries").and_then(Value::as_array)?.iter().find(|e| leads_to(e, port)).cloned()?;
+    Some(json!({
+        "fqdn": entry.pointer("/frontend/fqdn").cloned().unwrap_or(Value::Null),
+        "hsts": entry.pointer("/frontend/https/hsts").and_then(Value::as_bool).unwrap_or(false),
+        "https": entry.pointer("/frontend/protocol").and_then(Value::as_u64) == Some(1),
+        "timeout": entry.get("proxy_read_timeout").cloned().unwrap_or(Value::Null),
+    }))
+}
+
+fn leads_to(entry: &Value, port: u16) -> bool {
+    entry.pointer("/backend/port").and_then(Value::as_u64) == Some(u64::from(port))
+        && entry.pointer("/backend/fqdn").and_then(Value::as_str).is_some_and(|h| ["localhost", "127.0.0.1"].contains(&h))
+}
+
+/// A reverse proxy rule of DSM's login portal for the Docker variant; a
+/// rule that already leads this address there is kept.
 pub fn reverse_proxy(fqdn: &str, port: u16, timeout: u32, hsts: bool) -> Result<(), String> {
     let existing = webapi("SYNO.Core.AppPortal.ReverseProxy", "list", 1, &[])?;
-    let taken = existing.get("entries").and_then(Value::as_array).is_some_and(|l| {
-        l.iter().any(|e| {
+    let same = existing.get("entries").and_then(Value::as_array).and_then(|l| {
+        l.iter().find(|e| {
             e.pointer("/frontend/fqdn").and_then(Value::as_str) == Some(fqdn)
                 && e.pointer("/frontend/port").and_then(Value::as_u64) == Some(443)
         })
     });
-    if taken {
-        return Err("reverse-proxy-exists".into());
+    if let Some(e) = same {
+        return if leads_to(e, port) { Ok(()) } else { Err("reverse-proxy-exists".into()) };
     }
     let entry = json!({
         "description": format!("Nextcloud {fqdn}"),

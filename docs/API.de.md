@@ -189,6 +189,15 @@ Passwort angegeben), `move-database-root-password`,
 `move-database-password-policy`, `move-database-user-exists`,
 `move-database-not-empty`.
 
+**Container-Installationen.** Pakete gibt es auch für
+Container-Installationen, deren Compose-Projekt der Manager geschrieben hat
+(sonst `move-docker-foreign`). `MoveInspection.backend` ist dann `container`
+und `app_port` der Port auf der Loopback-Adresse, auf den der Reverse Proxy
+führt. Der Import-Auftrag hat eigene Schritte: Projekt, Image, Programm,
+Konfiguration, Container für Datenbank und Redis, Datenbank, App, Reverse
+Proxy. Fehler: `move-image-older`, `move-image-too-new`,
+`move-image-unreadable`, `move-app-timeout`.
+
 **Endstand und Umschalten.** `POST /api/v1/instances/{id}/move-packages`
 mit `"final_state": true` schaltet den Wartungsmodus an und die Aufgaben für
 Hintergrundjobs der Installation aus, bevor das Paket entsteht (beides wird

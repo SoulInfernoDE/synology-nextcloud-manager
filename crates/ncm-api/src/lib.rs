@@ -851,8 +851,11 @@ pub struct MoveInspection {
     pub data: String,
     /// The manager's project folder; empty without one.
     pub project: String,
-    /// `apache` or `nginx`.
+    /// `apache`, `nginx` or `container`.
     pub backend: String,
+    /// Port on the loopback address of a container installation's app.
+    #[serde(default)]
+    pub app_port: u16,
     pub php_profile: String,
     pub hsts: bool,
     pub trusted_domains: Vec<String>,

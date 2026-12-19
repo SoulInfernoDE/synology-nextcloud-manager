@@ -48,6 +48,14 @@ pub fn compose(project: &str, action: ComposeAction) -> Result<String, String> {
         ComposeAction::Up => {
             args.extend(["up".into(), "-d".into(), "--quiet-pull".into(), "--wait".into(), "--wait-timeout".into(), "300".into()])
         }
+        ComposeAction::UpServices => {
+            let services = ncm_core::movepkg::compose_services(&yaml, &["mariadb", "redis"]);
+            if services.is_empty() {
+                return Err("compose-failed: no database".into());
+            }
+            args.extend(["up", "-d", "--quiet-pull", "--wait", "--wait-timeout", "300"].map(String::from));
+            args.extend(services.into_iter().map(String::from));
+        }
         ComposeAction::Down => args.push("down".into()),
         ComposeAction::Pull => args.push("pull".into()),
         ComposeAction::Restart => {
@@ -284,6 +292,39 @@ pub(crate) fn container_for_socket(socket: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The running container of a service in the compose project of a folder.
+pub(crate) fn project_container(project: &str, service: &str) -> Option<String> {
+    let real = std::fs::canonicalize(project).ok()?;
+    let ps = Run::new(
+        DOCKER,
+        [
+            "ps",
+            "--filter",
+            &format!("label=com.docker.compose.project.working_dir={}", real.display()),
+            "--filter",
+            &format!("label=com.docker.compose.service={service}"),
+            "--format",
+            "{{.Names}}",
+        ],
+    )
+    .timeout(20)
+    .run();
+    ps.stdout.lines().map(str::trim).find(|n| ncm_core::protocol::valid_container(n)).map(str::to_string)
+}
+
+/// The Nextcloud version inside an image, read without network, folders or
+/// the image's own start script.
+pub(crate) fn image_nextcloud(image: &str) -> Result<String, String> {
+    let code = "require '/usr/src/nextcloud/version.php'; echo implode('.', $OC_Version);";
+    let out = Run::new(DOCKER, ["run", "--rm", "--network", "none", "--entrypoint", "php", image, "-r", code]).timeout(600).run();
+    let version = out.stdout.trim().to_string();
+    if out.ok() && !version.is_empty() && version.len() < 32 && version.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        Ok(version)
+    } else {
+        Err(format!("move-image-unreadable: {}", ncm_core::secrets::mask_and_tail(&out.text(), 300)))
+    }
 }
 
 /// A container of the same compose project with one of the service names.

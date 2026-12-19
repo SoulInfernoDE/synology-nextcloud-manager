@@ -643,7 +643,8 @@ async fn move_export(
     Json(req): Json<ncm_api::MoveExportRequest>,
 ) -> R<ncm_api::Job> {
     let r = known(&app, &id)?;
-    if r.kind != ncm_api::InstanceKind::Native {
+    // The helper refuses container projects the manager did not write.
+    if r.kind == ncm_api::InstanceKind::Aio {
         return Err(fail(StatusCode::BAD_REQUEST, "move-native-only"));
     }
     require_step_up(&app, &caller)?;

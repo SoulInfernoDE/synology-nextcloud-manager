@@ -4,6 +4,23 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.0
+
+- New: **container installations move too**, if the manager set them up.
+  The package holds the Compose project, the program folder, the database
+  and the address of the reverse proxy. On the new NAS the import starts
+  the database first and Nextcloud last, so the image never installs a new
+  Nextcloud or updates against an empty database.
+- The import compares the Nextcloud in the image with the installation
+  before it sets the program up: an older image is refused, a newer one
+  updates Nextcloud at its first start.
+- Compose projects the manager did not write are not packed: their file
+  would run as root on the new NAS.
+- Fixed: with another name for the project folder on the new NAS, the
+  Compose project kept its old name. The manager's next change would have
+  started a second project on the same database folder. Project and
+  containers now follow the folder's name.
+
 ## 0.5.8
 
 - New: **installations whose database runs in Synology's MariaDB 10 package

@@ -428,13 +428,20 @@ pub fn target_checks(i: &ncm_api::MoveInspection, facts: &ncm_api::SystemFacts, 
     if i.program_refused > 0 {
         out.push(check("move-check-program-refused", Critical, &[("count", bytes(i.program_refused))]));
     }
-    let php_ok = facts.php_versions.contains(&i.php_version) && facts.php_backends.contains_key(&i.php_version);
-    out.push(check("move-check-php", if php_ok { Ok } else { Critical }, &[("version", i.php_version.clone())]));
-    out.push(check("move-check-web-station", if facts.web_station { Ok } else { Critical }, &[]));
+    // A container installation brings PHP and its web server in the image.
+    let docker = i.profile.as_ref().is_some_and(|p| p.runtime.kind == ncm_api::RuntimeKind::Docker);
+    if docker {
+        let image = i.profile.as_ref().map(|p| p.runtime.image.clone()).unwrap_or_default();
+        out.push(check("move-check-image", Info, &[("image", image)]));
+    } else {
+        let php_ok = facts.php_versions.contains(&i.php_version) && facts.php_backends.contains_key(&i.php_version);
+        out.push(check("move-check-php", if php_ok { Ok } else { Critical }, &[("version", i.php_version.clone())]));
+        out.push(check("move-check-web-station", if facts.web_station { Ok } else { Critical }, &[]));
+    }
     if i.backend == "apache" {
         out.push(check("move-check-apache", if facts.apache24 { Ok } else { Critical }, &[]));
     }
-    if let Some(p) = &i.profile {
+    if let Some(p) = i.profile.as_ref().filter(|_| !docker) {
         // The user's own nginx rules are not in the package: the import
         // writes the manager's.
         if p.runtime.web_server == ncm_api::WebServer::Nginx && p.kept.leave_web_conf {
@@ -502,7 +509,8 @@ pub fn target_checks(i: &ncm_api::MoveInspection, facts: &ncm_api::SystemFacts, 
             &[("need", bytes(i.data_bytes)), ("free", bytes(v.free_bytes)), ("volume", v.path.clone())],
         ));
     }
-    if known.iter().any(|k| k.webroot == i.webroot) {
+    // Container installations are known by their project folder.
+    if known.iter().any(|k| k.webroot == i.webroot || docker && k.webroot == i.project) {
         out.push(check("move-check-webroot-taken", Critical, &[("path", i.webroot.clone())]));
     }
     if !i.hostname.is_empty() && known.iter().any(|k| k.hostname.eq_ignore_ascii_case(&i.hostname)) {
@@ -582,6 +590,110 @@ pub fn storage_rename_sql(prefix: &str, old: &str, new: &str) -> String {
     let q = |s: &str| s.replace('\\', "\\\\").replace('\'', "\\'");
     let id = |d: &str| format!("local::{}/", d.trim_end_matches('/'));
     format!("UPDATE `{prefix}storages` SET id = '{}' WHERE id = '{}';\n", q(&id(new)), q(&id(old)))
+}
+
+/// Folders on the NAS that a compose file of the manager mounts for a
+/// container installation.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DockerPaths {
+    pub webroot: String,
+    pub data: String,
+    pub database: String,
+    pub backups: String,
+}
+
+/// Reads the folders from the manager's own compose file; `None` if program,
+/// data or database folder is missing.
+pub fn docker_paths(compose: &str) -> Option<DockerPaths> {
+    let source = |dest: &str| {
+        compose.lines().find_map(|l| {
+            let v = l.trim().strip_prefix("- ")?.trim().trim_matches('"');
+            v.strip_suffix(dest)?.strip_suffix(':').filter(|s| s.starts_with('/')).map(str::to_string)
+        })
+    };
+    Some(DockerPaths {
+        webroot: source("/var/www/html")?,
+        data: source("/var/www/html/data")?,
+        database: source("/var/lib/mysql")?,
+        backups: source("/backups").unwrap_or_default(),
+    })
+}
+
+/// Lines of one service in a compose file of the manager.
+fn service_lines<'a>(compose: &'a str, service: &str) -> Vec<&'a str> {
+    let head = format!("  {service}:");
+    compose.lines().skip_while(|l| *l != head).skip(1).take_while(|l| l.starts_with("   ") || l.trim().is_empty()).collect()
+}
+
+/// Services of `wanted` that the compose file has, in that order.
+pub fn compose_services<'a>(compose: &str, wanted: &[&'a str]) -> Vec<&'a str> {
+    wanted.iter().copied().filter(|s| compose.lines().any(|l| l == format!("  {s}:"))).collect()
+}
+
+/// Image of the app container.
+pub fn compose_app_image(compose: &str) -> Option<String> {
+    service_lines(compose, "app").iter().find_map(|l| l.trim().strip_prefix("image: ")).map(|v| v.trim_matches('"').to_string())
+}
+
+/// Port on this NAS's loopback address behind which the app answers.
+pub fn compose_app_port(compose: &str) -> Option<u16> {
+    service_lines(compose, "app").iter().find_map(|l| {
+        let v = l.trim().strip_prefix("- ")?.trim_matches('"');
+        v.strip_prefix("127.0.0.1:")?.strip_suffix(":80")?.parse().ok()
+    })
+}
+
+/// The manager's compose file under another project name. Project and
+/// containers are named after the folder: with the old names, the manager's
+/// next change would start a second project on the same database folder.
+pub fn rename_project(compose: &str, old: &str, new: &str) -> String {
+    if old == new {
+        return compose.to_string();
+    }
+    let (name, container) = (format!("name: {old}"), format!("    container_name: {old}-"));
+    let mut text: String = compose
+        .lines()
+        .map(|l| {
+            let l = if l == name {
+                format!("name: {new}")
+            } else if let Some(rest) = l.strip_prefix(&container) {
+                format!("    container_name: {new}-{rest}")
+            } else {
+                l.to_string()
+            };
+            l + "\n"
+        })
+        .collect();
+    if !compose.ends_with('\n') {
+        text.pop();
+    }
+    text
+}
+
+/// How the Nextcloud in the image relates to the one in the package.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageVersion {
+    Same,
+    /// The image brings the newer version itself when it starts.
+    Newer,
+    /// The image refuses to start: going back is not supported.
+    Older,
+    /// More than one major version ahead: the image refuses to start.
+    TooNew,
+}
+
+pub fn image_version(image: &str, package: &str) -> Option<ImageVersion> {
+    let parse = |v: &str| -> Option<Vec<u32>> { v.trim().split('.').take(3).map(|p| p.parse().ok()).collect() };
+    let (i, p) = (parse(image)?, parse(package)?);
+    if i.len() < 3 || p.len() < 3 {
+        return None;
+    }
+    Some(match i.cmp(&p) {
+        std::cmp::Ordering::Equal => ImageVersion::Same,
+        std::cmp::Ordering::Less => ImageVersion::Older,
+        std::cmp::Ordering::Greater if i[0] > p[0] + 1 => ImageVersion::TooNew,
+        std::cmp::Ordering::Greater => ImageVersion::Newer,
+    })
 }
 
 /// Socket files of Synology's MariaDB 10 package (the second is a link).
@@ -833,6 +945,88 @@ $CONFIG = array (
         let s = states(&target_checks(&i, &f, &[]));
         assert!(s.contains(&("move-check-nginx-rules".to_string(), Warning)), "{s:?}");
         assert!(s.contains(&("move-check-redis-package-own".to_string(), Warning)), "{s:?}");
+    }
+
+    fn docker_profile() -> ncm_api::Profile {
+        let mut p = ncm_api::Profile::default();
+        p.runtime.kind = ncm_api::RuntimeKind::Docker;
+        p.hostname = "cloud.example.test".into();
+        p.paths.project = "/volume1/docker/nc".into();
+        p.paths.webroot = "/volume1/docker/nc/html".into();
+        p.paths.data = "/volume2/nc data".into();
+        p.paths.database = "/volume1/docker/nc/mariadb".into();
+        p.paths.backups = "/volume1/docker/nc/backups".into();
+        p
+    }
+
+    #[test]
+    fn the_managers_compose_file_is_read() {
+        let text = crate::config::compose::docker_services(&docker_profile(), 18080);
+        assert_eq!(
+            docker_paths(&text),
+            Some(DockerPaths {
+                webroot: "/volume1/docker/nc/html".into(),
+                data: "/volume2/nc data".into(),
+                database: "/volume1/docker/nc/mariadb".into(),
+                backups: "/volume1/docker/nc/backups".into(),
+            })
+        );
+        assert_eq!(compose_app_image(&text).as_deref(), Some("nextcloud:35-apache"));
+        assert_eq!(compose_app_port(&text), Some(18080));
+        assert_eq!(compose_services(&text, &["mariadb", "redis", "other"]), ["mariadb", "redis"]);
+        let mut p = docker_profile();
+        p.cache.kind = ncm_api::CacheKind::ApcuOnly;
+        assert_eq!(compose_services(&crate::config::compose::docker_services(&p, 1), &["mariadb", "redis"]), ["mariadb"]);
+        let native = crate::config::compose::native_services(&ncm_api::Profile::default());
+        assert_eq!((docker_paths(&native), compose_app_image(&native), compose_app_port(&native)), (None, None, None));
+    }
+
+    /// The renamed file is the one the manager writes for the new folder.
+    #[test]
+    fn projects_are_renamed() {
+        let mut p = docker_profile();
+        let old = crate::config::compose::docker_services(&p, 18080);
+        let map: PathMap = [("/volume1/docker/nc".to_string(), "/volume1/docker/cloud".to_string())].into_iter().collect();
+        p = serde_json::from_str(&map_paths(&serde_json::to_string(&p).unwrap(), &map)).unwrap();
+        let new = crate::config::compose::docker_services(&p, 18080);
+        assert_eq!(rename_project(&map_paths(&old, &map), "nc", "cloud"), new);
+        assert_eq!(rename_project(&old, "nc", "nc"), old);
+        // Only whole names: another project's file stays as it is.
+        assert_eq!(rename_project(&old, "n", "x"), old);
+        assert_eq!(rename_project("name: a", "a", "b"), "name: b");
+    }
+
+    #[test]
+    fn image_versions() {
+        assert_eq!(image_version("35.0.4.3", "35.0.4"), Some(ImageVersion::Same));
+        assert_eq!(image_version("35.0.10.1", "35.0.4"), Some(ImageVersion::Newer));
+        assert_eq!(image_version("36.0.0.1", "35.0.4"), Some(ImageVersion::Newer));
+        assert_eq!(image_version("37.0.0.1", "35.0.4"), Some(ImageVersion::TooNew));
+        assert_eq!(image_version("35.0.3.2", "35.0.4"), Some(ImageVersion::Older));
+        assert_eq!(image_version("", "35.0.4"), None);
+        assert_eq!(image_version("35", "35.0.4"), None);
+    }
+
+    #[test]
+    fn container_installations_need_other_things() {
+        use ncm_api::Severity::{Critical, Info, Ok};
+        let mut i = inspection();
+        i.backend = "container".into();
+        i.project = "/volume1/docker/nc".into();
+        i.webroot = "/volume1/docker/nc/html".into();
+        i.profile = Some(Box::new(docker_profile()));
+        let mut f = facts();
+        f.php_versions.clear();
+        f.web_station = false;
+        f.apache24 = false;
+        let s = states(&target_checks(&i, &f, &[]));
+        assert!(s.iter().all(|(_, state)| *state <= Info), "{s:?}");
+        assert!(s.contains(&("move-check-container-manager".to_string(), Ok)), "{s:?}");
+        assert!(s.contains(&("move-check-image".to_string(), Info)), "{s:?}");
+        let known = [Known { webroot: "/volume1/docker/nc".into(), hostname: String::new() }];
+        assert!(states(&target_checks(&i, &f, &known)).contains(&("move-check-webroot-taken".to_string(), Critical)));
+        f.container_manager = false;
+        assert!(states(&target_checks(&i, &f, &[])).contains(&("move-check-container-manager".to_string(), Critical)));
     }
 
     #[test]

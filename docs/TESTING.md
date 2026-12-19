@@ -225,4 +225,15 @@ PHP 8.4 and Container Manager. Scenarios:
     password stops the import and its database stays. The database password
     holds a quote and a backslash; neither password is in a log or the state.
 
+29. **Container installation:** one the manager set up is moved on the test
+    DSM into another project folder and another data folder. Project and
+    containers are named after the new folder; database and Redis start
+    before the app; the reverse proxy rule is made anew. Users, apps, web
+    answers and the integrity check equal the source, a file scan finds
+    nothing new or removed, and importing again over the running trial
+    works. The final state switches maintenance mode on and the task off on
+    the source; its import stops while the data folder is older, then goes
+    online with a task for the new container. The way back gives the source
+    its task and address again.
+
 Test addresses use `example.test`; no real system is involved.

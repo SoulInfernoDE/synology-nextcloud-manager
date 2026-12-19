@@ -219,6 +219,19 @@ its empty database through the socket that `config.php` names.
   plain characters, values are quoted, and the SQL goes through standard
   input, never a command line.
 
+## Changes in 0.6.0
+
+- Only Compose projects that carry the manager's marker are packed, and the
+  compose file and `.env` pass the same allowlists on the new NAS as the
+  manager's own writes before `docker compose` reads them.
+- The image's Nextcloud version is read in a throwaway container without
+  network and without any folder of the NAS, and with PHP in place of the
+  image's own start script.
+- The database connection of a container installation is read from the
+  package's `config.php` as text; no PHP of the package runs for it.
+- A reverse proxy rule of the same address that leads somewhere else stops
+  the import; one that already leads to the installation's port is kept.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

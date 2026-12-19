@@ -362,7 +362,7 @@ pub fn dispatch(request: Request, package: &str) -> Response {
             if !off.ok() {
                 return Response::fail("occ-failed", ncm_core::secrets::mask_and_shorten(&files::mask(&off.text()), 2000));
             }
-            result(tasks::set_webroot_cron(&instance.path, true).map(|names| json!({ "started_tasks": names })))
+            result(tasks::set_cron(&instance, true).map(|names| json!({ "started_tasks": names })))
         }
         Request::MovePackageRead { dir, file, offset, length } => result(movepkg::read_chunk(&dir, &file, offset, length)),
         Request::MovePackageWrite { dir, file, offset, data } => result(movepkg::write_chunk(&dir, &file, offset, &data)),

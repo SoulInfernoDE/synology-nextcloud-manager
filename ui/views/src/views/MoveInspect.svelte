@@ -148,7 +148,7 @@
           >{/if}
       </dd>
       <dt>{t('move-inspect-web')}</dt>
-      <dd>{report.backend} · {report.php_profile}</dd>
+      <dd>{[report.backend, report.php_profile].filter(Boolean).join(' · ')}</dd>
       <dt>{t('move-inspect-program')}</dt>
       <dd>
         {t('move-inspect-program-value', {

@@ -64,7 +64,8 @@ einer Schaltfläche zum Rückgängigmachen danach.
   bemerkt der Manager zurückgesetzte Einstellungen und bietet an, sie
   wiederherzustellen.
 - **Umzugspaket** für den Umzug auf ein neues NAS: alles, was eine
-  Installation in Web Station braucht, um dort genau wie vorher zu laufen
+  Installation in Web Station oder in Containern, die der Manager
+  eingerichtet hat, braucht, um dort genau wie vorher zu laufen
   (config.php mit ihren Geheimnissen, Dienst, Portal und PHP-Profil von Web
   Station, Container und Einstellungen des Managers, der Programmordner mit
   allen Apps, ein Datenbankabzug und Prüfsummen des Datenordners),

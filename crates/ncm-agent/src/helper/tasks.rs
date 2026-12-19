@@ -161,12 +161,21 @@ fn cron_target(command: &str) -> Option<String> {
     words.last().filter(|w| w.starts_with('/') && w.ends_with("/cron.php")).map(|w| format!("native:{w}"))
 }
 
-/// Switches the DSM tasks that run `cron.php` of a webroot on or off;
-/// answers their names. Used around a move's final state.
-pub fn set_webroot_cron(webroot: &str, enable: bool) -> Result<Vec<String>, String> {
-    let needle = format!("{webroot}/cron.php");
+/// Whether a task's command runs the background jobs of an installation:
+/// `cron.php` of its webroot, or inside its app container.
+pub fn runs_cron_of(command: &str, i: &ncm_core::protocol::InstanceRef) -> bool {
+    if i.kind == ncm_api::InstanceKind::Native {
+        return command.contains(&format!("{}/cron.php", i.path));
+    }
+    let words: Vec<&str> = command.split_whitespace().collect();
+    !i.container.is_empty() && words.contains(&"docker") && words.contains(&i.container.as_str()) && command.contains("/cron.php")
+}
+
+/// Switches the DSM tasks that run an installation's background jobs on or
+/// off; answers their names. Used around a move's final state.
+pub fn set_cron(i: &ncm_core::protocol::InstanceRef, enable: bool) -> Result<Vec<String>, String> {
     let mut names = Vec::new();
-    for t in all().iter().filter(|t| t.command.contains(&needle) && t.enabled != enable) {
+    for t in all().iter().filter(|t| runs_cron_of(&t.command, i) && t.enabled != enable) {
         webapi("SYNO.Core.TaskScheduler", "set_enable", 2, &[("status", json!([{ "id": t.id, "real_owner": "root", "enable": enable }]))])?;
         names.push(t.name.clone());
     }

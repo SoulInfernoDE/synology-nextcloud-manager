@@ -25,7 +25,8 @@
   let finalState = $state(false);
   const moved = $derived(!!s.current?.moved_at);
 
-  const native = $derived(s.current?.kind === 'native');
+  // All-in-One brings its own backup; the helper refuses foreign containers.
+  const movable = $derived(s.current?.kind === 'native' || s.current?.kind === 'docker');
   const passphrase = $derived(own ? ownPass : generated);
   const passOk = $derived(
     own
@@ -123,7 +124,7 @@
     <p class="notice">{t('move-not-data')}</p>
   </section>
 
-  {#if !native}
+  {#if !movable}
     <p class="notice">{t('move-native-only')}</p>
   {:else}
     <section class="card stack">

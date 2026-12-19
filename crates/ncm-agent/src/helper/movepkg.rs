@@ -287,17 +287,52 @@ pub fn config_files(webroot: BorrowedFd<'_>) -> Result<BTreeMap<String, String>,
 
 /// What PHP says about the installation.
 struct Installation {
+    /// As PHP sees it (inside the container for container installations).
     data: String,
     db_kind: String,
     version: String,
+    /// Major and minor version of its PHP.
+    php: String,
 }
 
 fn installation(i: &InstanceRef) -> Result<Installation, String> {
-    let code = "$CONFIG=[];include 'config/config.php';include 'version.php';echo \"\\n@@NCM@@\".json_encode(['d'=>$CONFIG['datadirectory']??'','t'=>$CONFIG['dbtype']??'','v'=>$OC_VersionString??'']);";
+    let code = "$CONFIG=[];include 'config/config.php';include 'version.php';echo \"\\n@@NCM@@\".json_encode(['d'=>$CONFIG['datadirectory']??'','t'=>$CONFIG['dbtype']??'','v'=>$OC_VersionString??'','p'=>PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION]);";
     let out = observe::php_code(i, code, 60);
     let v: Value = out.stdout.split_once("@@NCM@@").and_then(|(_, j)| serde_json::from_str(j.trim()).ok()).ok_or("nextcloud-config")?;
     let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-    Ok(Installation { data: s("d"), db_kind: s("t"), version: s("v") })
+    Ok(Installation { data: s("d"), db_kind: s("t"), version: s("v"), php: s("p") })
+}
+
+/// The folders of an installation on this NAS.
+struct Place {
+    webroot: String,
+    data: String,
+    /// Container installations: what their compose file mounts.
+    docker: Option<movepkg::DockerPaths>,
+}
+
+fn place(i: &InstanceRef, nc: &Installation) -> Result<Place, String> {
+    let real = |p: &str, what: &str| {
+        std::fs::canonicalize(p).map(|r| r.to_string_lossy().into_owned()).map_err(|e| format!("{what}-missing: {e}"))
+    };
+    if i.kind == InstanceKind::Native {
+        let (webroot, _) = observe::native_target(&i.path)?;
+        return Ok(Place { webroot, data: real(&nc.data, "data")?, docker: None });
+    }
+    if i.kind != InstanceKind::Docker {
+        return Err("move-native-only".into());
+    }
+    observe::check_container(i)?;
+    // Only projects the manager wrote: a foreign compose file is never
+    // started as root on the new NAS.
+    let files = project_files(&i.path);
+    let compose = files.get("compose.yaml").ok_or("move-docker-foreign")?;
+    let d = movepkg::docker_paths(compose).ok_or("move-docker-foreign")?;
+    let webroot = real(&d.webroot, "webroot")?;
+    if !ncm_core::validate::valid_managed_path(&webroot) || !Path::new(&webroot).join("occ").is_file() {
+        return Err("path-refused".into());
+    }
+    Ok(Place { webroot, data: real(&d.data, "data")?, docker: Some(d) })
 }
 
 /// Writes the database dump into the stream; answers the server version
@@ -363,6 +398,17 @@ fn web_station_part(webroot: &str) -> WebStationPart {
     }
 }
 
+/// How a container installation is reached: the reverse proxy rule that
+/// leads to its port.
+fn proxy_part(project: &str) -> WebStationPart {
+    let port = project_files(project).get("compose.yaml").and_then(|c| movepkg::compose_app_port(c));
+    WebStationPart {
+        service: json!({ "backend": "container" }),
+        portal: port.and_then(webstation::reverse_proxy_to).unwrap_or(Value::Null),
+        php_profile: Value::Null,
+    }
+}
+
 /// The manager's project files, if `project` carries its marker.
 fn project_files(project: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
@@ -405,11 +451,10 @@ fn blocks() -> BTreeMap<String, String> {
     .collect()
 }
 
-fn cron_tasks(webroot: &str) -> Vec<Value> {
-    let needle = format!("{webroot}/cron.php");
+fn cron_tasks(i: &InstanceRef) -> Vec<Value> {
     tasks::all()
         .into_iter()
-        .filter(|t| t.command.contains(&needle))
+        .filter(|t| tasks::runs_cron_of(&t.command, i))
         .map(|t| json!({ "name": t.name, "enabled": t.enabled, "command": t.command, "interval_minutes": t.interval_minutes }))
         .collect()
 }
@@ -437,15 +482,12 @@ pub struct ExportRequest<'a> {
 /// Writes a move package and answers its folder, manifest and counts.
 pub fn export(r: &ExportRequest<'_>) -> Result<Value, String> {
     let i = r.instance;
-    if i.kind != InstanceKind::Native {
-        return Err("move-native-only".into());
-    }
-    let (webroot, _) = observe::native_target(&i.path)?;
     let nc = installation(i)?;
     if nc.version.is_empty() || nc.data.is_empty() {
         return Err("nextcloud-config".into());
     }
-    let data = std::fs::canonicalize(&nc.data).map_err(|e| format!("data-missing: {e}"))?.to_string_lossy().into_owned();
+    let place = place(i, &nc)?;
+    let (webroot, data) = (place.webroot.clone(), place.data.clone());
     let target = std::fs::canonicalize(r.target_dir).map_err(|e| format!("target-missing: {e}"))?.to_string_lossy().into_owned();
     let inside = ncm_core::validate::is_inside;
     if !ncm_core::validate::valid_managed_path(&target) || inside(&target, &webroot) || inside(&target, &data) {
@@ -460,13 +502,13 @@ pub fn export(r: &ExportRequest<'_>) -> Result<Value, String> {
         if !on.ok() {
             return Err(format!("maintenance-failed: {}", ncm_core::secrets::mask_and_shorten(&files::mask(&on.text()), 300)));
         }
-        stopped = tasks::set_webroot_cron(&i.path, false)?;
+        stopped = tasks::set_cron(i, false)?;
     }
     let undo = |stopped: &[String]| {
         if r.kind == PackageKind::Final {
             let _ = observe::occ(i, &["maintenance:mode".to_string(), "--off".to_string()], 300);
             if !stopped.is_empty() {
-                let _ = tasks::set_webroot_cron(&i.path, true);
+                let _ = tasks::set_cron(i, true);
             }
         }
     };
@@ -485,7 +527,7 @@ pub fn export(r: &ExportRequest<'_>) -> Result<Value, String> {
         .map_err(|e| e.to_string())?;
         let owner = (0, group_administrators());
         let t = Target { dir: dir.as_fd(), passphrase: r.passphrase, log_n: WORK_FACTOR, owner: Some(owner) };
-        let counts = write_package(r, &t, &webroot, &data, &nc)?;
+        let counts = write_package(r, &t, &place, &nc)?;
         safe_fs::set_owner_mode(dir.as_fd(), Some(owner), 0o750).map_err(|e| e.to_string())?;
         Ok(counts)
     })();
@@ -515,11 +557,11 @@ pub fn export(r: &ExportRequest<'_>) -> Result<Value, String> {
 fn write_package(
     r: &ExportRequest<'_>,
     t: &Target<'_>,
-    webroot: &str,
-    data: &str,
+    place: &Place,
     nc: &Installation,
 ) -> Result<(ProgramCount, movepkg::InventorySummary), String> {
     let i = r.instance;
+    let (webroot, data) = (place.webroot.as_str(), place.data.as_str());
     let root = safe_fs::open_dir_nofollow(Path::new(webroot)).map_err(|e| e.to_string())?;
     let data_fd = safe_fs::open_dir_nofollow(Path::new(data)).map_err(|e| format!("data: {e}"))?;
     let data_id = rustix::fs::fstat(&data_fd).ok().map(|st| safe_fs::file_id(&st));
@@ -541,7 +583,7 @@ fn write_package(
         manager_version: env!("CARGO_PKG_VERSION").into(),
         runtime: i.kind,
         nextcloud_version: nc.version.clone(),
-        php_version: i.php.clone(),
+        php_version: if i.php.is_empty() { nc.php.clone() } else { i.php.clone() },
         database: nc.db_kind.clone(),
         database_version: db_version,
         dsm_version: facts::facts().dsm_version,
@@ -550,18 +592,30 @@ fn write_package(
     };
     let secrets: BTreeMap<String, String> =
         ncm_core::config::secret::ALL.iter().filter_map(|n| files::secret(n).map(|v| ((*n).to_string(), v))).collect();
-    let php_cli_ini =
-        files::target(&ManagedFile::PhpCliIni { php: i.php.clone() }).ok().map(|t| files::read_nofollow(&t.path)).filter(|s| !s.is_empty());
+    let native = i.kind == InstanceKind::Native;
+    let mut profile = r.profile.clone();
+    if let (Some(p), Some(d)) = (&mut profile, &place.docker) {
+        // Where the folders really are, whatever the stored target says.
+        p.paths.project = i.path.clone();
+        p.paths.webroot.clone_from(&d.webroot);
+        p.paths.data.clone_from(&d.data);
+        p.paths.database.clone_from(&d.database);
+        p.paths.backups.clone_from(&d.backups);
+    }
+    let php_cli_ini = files::target(&ManagedFile::PhpCliIni { php: i.php.clone() })
+        .ok()
+        .map(|t| files::read_nofollow(&t.path))
+        .filter(|s| native && !s.is_empty());
     let contents = Contents {
         manifest: manifest.clone(),
-        profile: r.profile.clone(),
+        profile,
         config_files: config_files(root.as_fd())?,
         secrets,
-        web_station: web_station_part(&i.path),
-        project_files: project_files(r.project),
+        web_station: if native { web_station_part(&i.path) } else { proxy_part(&i.path) },
+        project_files: project_files(if native { r.project } else { &i.path }),
         php_cli_ini,
         blocks: blocks(),
-        cron_tasks: cron_tasks(&i.path),
+        cron_tasks: cron_tasks(i),
         apps: apps(i),
     };
     let ((), config_part) = encrypt_part(t, movepkg::CONFIG, |out| serde_json::to_writer(out, &contents).map_err(|e| e.to_string()))?;
@@ -790,6 +844,14 @@ pub fn inspect_dir(dir: BorrowedFd<'_>, passphrase: &str) -> Result<ncm_api::Mov
     Ok(summary(&manifest, &contents, &inventory, program, database_bytes))
 }
 
+/// The data folder on the NAS: containers see it under another path.
+pub(crate) fn data_folder(c: &Contents) -> String {
+    match &c.profile {
+        Some(p) if p.runtime.kind == ncm_api::RuntimeKind::Docker => p.paths.data.clone(),
+        _ => movepkg::php_config_string(c.config_files.get("config.php").map_or("", String::as_str), "datadirectory").unwrap_or_default(),
+    }
+}
+
 fn summary(m: &Manifest, c: &Contents, inv: &Inventory, program: ArchiveCount, database_bytes: u64) -> ncm_api::MoveInspection {
     let config = c.config_files.get("config.php").map_or("", String::as_str);
     let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -820,9 +882,10 @@ fn summary(m: &Manifest, c: &Contents, inv: &Inventory, program: ArchiveCount, d
         size: m.size(),
         hostname,
         webroot,
-        data: movepkg::php_config_string(config, "datadirectory").unwrap_or_default(),
+        data: data_folder(c),
         project,
         backend: s(service, "backend"),
+        app_port: c.project_files.get("compose.yaml").and_then(|t| movepkg::compose_app_port(t)).unwrap_or(0),
         php_profile: s(service, "php_profile"),
         hsts: portal.get("hsts").and_then(Value::as_bool).unwrap_or(false),
         trusted_domains: movepkg::php_config_list(config, "trusted_domains"),

@@ -628,7 +628,7 @@ fn move_export(run: &Run, instance: &str, target_dir: &str, passphrase: &str, fi
         return Err(ApiError::new("move-passphrase-missing", "error-move-passphrase-missing"));
     }
     let record = run.app.store.read(|s| s.instances.get(instance).cloned()).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
-    if record.kind != InstanceKind::Native {
+    if !matches!(record.kind, InstanceKind::Native | InstanceKind::Docker) {
         return Err(ApiError::new("move-native-only", "error-move-native-only"));
     }
     let project = record
@@ -776,10 +776,6 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
         run.end_step(0, StepState::Failed, "no target");
         return Err(ApiError::new("move-no-profile", "error-move-no-profile"));
     };
-    if p.runtime.kind != RuntimeKind::Native {
-        run.end_step(0, StepState::Failed, "runtime");
-        return Err(ApiError::new("move-runtime-later", "error-move-runtime-later"));
-    }
     let system = facts(app);
     inspection.checks = ncm_core::movepkg::target_checks(&inspection, &system, &other_installations(app));
     let problems: Vec<String> = inspection.checks.iter().filter(|c| c.state == Severity::Critical).map(|c| c.key.clone()).collect();
@@ -788,6 +784,11 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
         return Err(ApiError::new("move-not-ready", "error-move-not-ready").with("checks", problems.join(", ")));
     }
     let final_state = inspection.kind == "final";
+    let docker = p.runtime.kind == RuntimeKind::Docker;
+    if docker {
+        // Containers are set up in another order.
+        run.set_steps(DOCKER_IMPORT_STEPS.iter().map(|n| step(n)).collect());
+    }
     run.end_step(0, StepState::Done, &format!("{} {}", inspection.kind, inspection.nextcloud_version));
 
     // 2. The data folder must be there; a final state must match.
@@ -817,6 +818,10 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
         return Err(ApiError::new("move-data-differs", "error-move-data-differs").with("detail", summary));
     }
     run.end_step(1, if cmp.matches { StepState::Done } else { StepState::Skipped }, &summary);
+    if docker {
+        let id = import_containers(run, &p, inspection.app_port, final_state, &part)?;
+        return Ok(Some(json!({ "instance": id, "final": final_state, "data_matches": cmp.matches })));
+    }
 
     let instance = InstanceRef {
         kind: InstanceKind::Native,
@@ -978,17 +983,29 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
     }
     run_group(run, 10, &online)?;
 
-    let id = instance_id(InstanceKind::Native, &instance.path);
+    let id = adopt_imported(app, &instance, &name, &p);
+    let last = names.len() - 1;
+    run.start_step(last);
+    match check(app, &id, true) {
+        Ok(f) => run.end_step(last, StepState::Done, &format!("{} findings", f.len())),
+        Err(e) => run.end_step(last, StepState::Failed, &e.code),
+    }
+    Ok(Some(json!({ "instance": id, "final": final_state, "data_matches": cmp.matches })))
+}
+
+/// Registers an imported installation with the package's target.
+fn adopt_imported(app: &App, instance: &InstanceRef, name: &str, p: &Profile) -> String {
+    let id = instance_id(instance.kind, &instance.path);
     app.store.write(|s| {
         if !s.move_imported.contains(&instance.path) {
             s.move_imported.push(instance.path.clone());
         }
         let record = s.instances.entry(id.clone()).or_insert_with(|| InstanceRecord {
             id: id.clone(),
-            kind: InstanceKind::Native,
-            name: name.clone(),
+            kind: instance.kind,
+            name: name.to_string(),
             path: instance.path.clone(),
-            container: String::new(),
+            container: instance.container.clone(),
             php: instance.php.clone(),
             adopted: true,
             profile: None,
@@ -1004,15 +1021,149 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
             moved_at: None,
         });
         record.adopted = true;
+        record.container.clone_from(&instance.container);
         record.profile = Some(p.clone());
     });
-    let last = names.len() - 1;
-    run.start_step(last);
-    match check(app, &id, true) {
-        Ok(f) => run.end_step(last, StepState::Done, &format!("{} findings", f.len())),
-        Err(e) => run.end_step(last, StepState::Failed, &e.code),
+    id
+}
+
+const DOCKER_IMPORT_STEPS: &[&str] = &[
+    "step-move-open",
+    "step-move-data",
+    "step-move-secrets",
+    "step-move-project",
+    "step-move-image",
+    "step-move-program",
+    "step-move-config",
+    "step-move-containers",
+    "step-move-database",
+    "step-move-app",
+    "step-move-proxy",
+    "step-move-online",
+    "step-check-deep",
+];
+
+/// The rest of an import for a container installation. The app container
+/// starts last: without program and database its image would install a new
+/// Nextcloud, or update against an empty database.
+fn import_containers(
+    run: &Run,
+    p: &Profile,
+    port: u16,
+    final_state: bool,
+    part: &dyn Fn(ncm_core::protocol::MoveImportPart) -> Request,
+) -> Result<String, ApiError> {
+    use ncm_core::protocol::MoveImportPart as Part;
+    let app = &run.app;
+    let project = p.paths.project.clone();
+    let compose_request = |action: ComposeAction| Request::Compose { project: project.clone(), action };
+    let instance = InstanceRef {
+        kind: InstanceKind::Docker,
+        path: project.clone(),
+        container: format!("{}-app", compose::project_name(p)),
+        php: String::new(),
+    };
+    let mut folders = vec![
+        Request::EnsureFolder { path: project.clone(), uid: 0, gid: 0, mode: 0o755 },
+        part(Part::Project),
+        // An earlier import's app must not write while its program and
+        // database are replaced.
+        compose_request(ComposeAction::Down),
+        Request::EnsureFolder { path: p.paths.database.clone(), uid: compose::MARIADB_UID, gid: compose::MARIADB_UID, mode: 0o700 },
+    ];
+    if !p.paths.backups.is_empty() {
+        folders.push(Request::EnsureFolder { path: p.paths.backups.clone(), uid: 0, gid: 0, mode: 0o700 });
     }
-    Ok(Some(json!({ "instance": id, "final": final_state, "data_matches": cmp.matches })))
+    run_group(run, 2, &[part(Part::Secrets)])?;
+    run_group(run, 3, &folders)?;
+
+    run.start_step(4);
+    match app.ask(&part(Part::AppImage)) {
+        Ok(v) => {
+            let version = v.get("version").and_then(Value::as_str).unwrap_or_default();
+            let newer = v.get("newer").and_then(Value::as_bool) == Some(true);
+            run.end_step(4, StepState::Done, &format!("{version}{}", if newer { ", newer: updates at its first start" } else { "" }));
+        }
+        Err(e) => {
+            run.end_step(4, StepState::Failed, &format!("{}: {}", e.code(), e.log()));
+            return Err(helper_error(&e));
+        }
+    }
+    for (index, requests) in [
+        (5, vec![part(Part::Program)]),
+        (6, vec![part(Part::Config)]),
+        (7, vec![part(Part::Blocks), Request::SysctlApply, compose_request(ComposeAction::UpServices)]),
+        (8, vec![part(Part::Database)]),
+    ] {
+        run_group(run, index, &requests)?;
+    }
+
+    // Now the app; a newer image updates Nextcloud before it answers.
+    run.start_step(9);
+    if let Err(e) = app.ask(&compose_request(ComposeAction::Up)) {
+        run.end_step(9, StepState::Failed, &format!("{}: {}", e.code(), e.log()));
+        return Err(helper_error(&e));
+    }
+    let mut version = None;
+    for _ in 0..120 {
+        if let Ok(v) = app.ask(&occ(&instance, &["status", "--output=json"]))
+            && let Some(o) = v.get("output").and_then(Value::as_str)
+            && o.contains("\"installed\":true")
+            && !o.contains("\"needsDbUpgrade\":true")
+        {
+            version = Some(o.to_string());
+            break;
+        }
+        if run.cancelled() {
+            return Err(ApiError::new("job-cancelled", "error-job-cancelled"));
+        }
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    }
+    let Some(version) = version else {
+        run.end_step(9, StepState::Failed, "no answer");
+        return Err(ApiError::new("move-app-timeout", "error-move-app-timeout"));
+    };
+    run.end_step(9, StepState::Done, &version);
+
+    // Maintenance mode before the address leads here.
+    let name = p.hostname.split('.').next().unwrap_or("nextcloud").to_string();
+    if !final_state && let Err(e) = app.ask(&occ(&instance, &["maintenance:mode", "--on"])) {
+        run.start_step(10);
+        run.end_step(10, StepState::Failed, &format!("{}: {}", e.code(), e.log()));
+        return Err(helper_error(&e));
+    }
+    run_group(
+        run,
+        10,
+        &[Request::WebStation {
+            call: WebStation::ReverseProxy { fqdn: p.hostname.clone(), port, timeout: p.web.timeout_seconds, hsts: p.web.hsts },
+            backup: "move-import".into(),
+        }],
+    )?;
+    let online = if final_state {
+        vec![
+            occ(&instance, &["maintenance:mode", "--off"]),
+            Request::CronTask {
+                spec: CronSpec {
+                    name: config::cron::task_name(&name),
+                    user: config::cron::user(p).into(),
+                    command: config::cron::command(p, &instance.container),
+                    interval_minutes: p.cron.interval_minutes,
+                    mail_on_error: p.cron.mail_on_error,
+                },
+            },
+        ]
+    } else {
+        Vec::new()
+    };
+    run_group(run, 11, &online)?;
+    let id = adopt_imported(app, &instance, &name, p);
+    run.start_step(12);
+    match check(app, &id, true) {
+        Ok(f) => run.end_step(12, StepState::Done, &format!("{} findings", f.len())),
+        Err(e) => run.end_step(12, StepState::Failed, &e.code),
+    }
+    Ok(id)
 }
 
 /// Copies a package from a paired old NAS, piece by piece, into a folder of

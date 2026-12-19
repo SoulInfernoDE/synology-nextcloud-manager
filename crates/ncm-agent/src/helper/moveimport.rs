@@ -78,8 +78,7 @@ pub struct Paths {
 
 pub fn paths(c: &Contents) -> Result<Paths, String> {
     let p = c.profile.as_ref().ok_or("move-no-profile")?;
-    let config = c.config_files.get("config.php").map_or("", String::as_str);
-    let data = movepkg::php_config_string(config, "datadirectory").unwrap_or_default();
+    let data = pkg::data_folder(c);
     // The webroot lies in a shared folder; the data folder may be one.
     let ok = |s: &str, parts: usize| ncm_core::validate::valid_managed_path(s) && s.split('/').count() >= parts;
     if !ok(&p.paths.webroot, 4) || !ok(&data, 3) || (!p.paths.project.is_empty() && !ncm_core::protocol::valid_project(&p.paths.project)) {
@@ -94,7 +93,36 @@ fn moved(c: &Contents, map: &movepkg::PathMap) -> Result<Contents, String> {
         return Ok(c.clone());
     }
     let text = serde_json::to_string(c).map_err(|e| e.to_string())?;
-    serde_json::from_str(&movepkg::map_paths(&text, map)).map_err(|e| format!("move-path-map: {e}"))
+    let mut new: Contents = serde_json::from_str(&movepkg::map_paths(&text, map)).map_err(|e| format!("move-path-map: {e}"))?;
+    // Project and containers are named after the folder.
+    if let (Some(before), Some(after)) = (&c.profile, &new.profile)
+        && let Some(compose) = new.project_files.get_mut("compose.yaml")
+    {
+        let name = ncm_core::config::compose::project_name;
+        *compose = movepkg::rename_project(compose, &name(before), &name(after));
+    }
+    Ok(new)
+}
+
+fn is_docker(c: &Contents) -> bool {
+    c.profile.as_ref().is_some_and(|p| p.runtime.kind == ncm_api::RuntimeKind::Docker)
+}
+
+/// Who owns an unpacked installation: root with the web server's group
+/// natively (`config/` belongs to `http`), the image's `www-data` in
+/// containers.
+struct Owners {
+    program: (u32, u32),
+    config: (u32, u32),
+}
+
+fn owners(docker: bool) -> Result<Owners, String> {
+    if docker {
+        let www = ncm_core::config::compose::WWW_DATA_UID;
+        return Ok(Owners { program: (www, www), config: (www, www) });
+    }
+    let http = http_owner()?;
+    Ok(Owners { program: (0, http.1), config: http })
 }
 
 /// Runs one part of the import.
@@ -109,22 +137,38 @@ pub fn import(
     let (manifest, original) = contents(fd.as_fd(), passphrase)?;
     let c = moved(&original, map)?;
     let paths = paths(&c)?;
-    let old_data = paths_data(&original);
+    // Containers see their data folder under the same path everywhere.
+    let docker = is_docker(&c);
+    let old_data = if docker { String::new() } else { pkg::data_folder(&original) };
     match part {
         MoveImportPart::Secrets => import_secrets(&c),
         MoveImportPart::Project => import_project(&c, &paths),
         MoveImportPart::PhpProfile => import_php_profile(&c, &manifest),
         MoveImportPart::PhpCli => import_php_cli(&c, &manifest),
         MoveImportPart::Blocks => import_blocks(&c),
-        MoveImportPart::Program => import_program(fd.as_fd(), &manifest, passphrase, &paths),
-        MoveImportPart::Config => import_config(&c, &paths),
-        MoveImportPart::Database => import_database(fd.as_fd(), &manifest, passphrase, &paths, &old_data, database_root_password),
+        MoveImportPart::Program => import_program(fd.as_fd(), &manifest, passphrase, &paths, docker),
+        MoveImportPart::Config => import_config(&c, &paths, docker),
+        MoveImportPart::AppImage => app_image(&c, &manifest),
+        MoveImportPart::Database => {
+            import_database(fd.as_fd(), &manifest, passphrase, &paths, &old_data, database_root_password, docker.then_some(&c))
+        }
         MoveImportPart::DataCheck => data_check(fd.as_fd(), &manifest, passphrase, &paths),
     }
 }
 
-fn paths_data(c: &Contents) -> String {
-    movepkg::php_config_string(c.config_files.get("config.php").map_or("", String::as_str), "datadirectory").unwrap_or_default()
+/// Compares the Nextcloud in the app image with the package's before the
+/// app starts: an older image would not start, a newer one updates itself.
+fn app_image(c: &Contents, m: &movepkg::Manifest) -> Result<Value, String> {
+    let compose = c.project_files.get("compose.yaml").ok_or("move-docker-foreign")?;
+    let image = movepkg::compose_app_image(compose).ok_or("move-docker-foreign")?;
+    let found = super::ops::image_nextcloud(&image)?;
+    match movepkg::image_version(&found, &m.nextcloud_version) {
+        Some(movepkg::ImageVersion::Same) => Ok(json!({ "version": found, "newer": false })),
+        Some(movepkg::ImageVersion::Newer) => Ok(json!({ "version": found, "newer": true })),
+        Some(movepkg::ImageVersion::Older) => Err(format!("move-image-older: {found}")),
+        Some(movepkg::ImageVersion::TooNew) => Err(format!("move-image-too-new: {found}")),
+        None => Err(format!("move-image-unreadable: {found}")),
+    }
 }
 
 /// The manager's secrets: a secret of the same name with another value is
@@ -224,7 +268,11 @@ fn import_php_cli(c: &Contents, m: &movepkg::Manifest) -> Result<Value, String> 
 /// package already has one (another installation uses it): that one stays.
 fn wanted_block(name: &str, p: Option<&ncm_api::Profile>, here: impl Fn(BlockFile) -> bool) -> Option<BlockFile> {
     match name {
-        "apache_user_conf" if p.is_none_or(|p| p.runtime.web_server == ncm_api::WebServer::Apache) => Some(BlockFile::ApacheUserConf),
+        "apache_user_conf"
+            if p.is_none_or(|p| p.runtime.web_server == ncm_api::WebServer::Apache && p.runtime.kind == ncm_api::RuntimeKind::Native) =>
+        {
+            Some(BlockFile::ApacheUserConf)
+        }
         "sysctl" => Some(BlockFile::Sysctl),
         "redis_package_conf" if p.is_some_and(|p| p.cache.kind == ncm_api::CacheKind::RedisPackage) => {
             Some(BlockFile::RedisPackageConf).filter(|f| !here(*f))
@@ -259,8 +307,8 @@ fn http_owner() -> Result<(u32, u32), String> {
 }
 
 /// Opens the folder `rel` below `root`, making missing folders (0750,
-/// root and the group `gid` when given).
-fn folder_beneath(root: BorrowedFd<'_>, rel: &str, gid: Option<u32>) -> io::Result<OwnedFd> {
+/// `owner` when given).
+fn folder_beneath(root: BorrowedFd<'_>, rel: &str, owner: Option<(u32, u32)>) -> io::Result<OwnedFd> {
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let mut current = rustix::fs::openat(root, ".", flags, Mode::empty())?;
     for part in rel.split('/').filter(|p| !p.is_empty()) {
@@ -273,8 +321,8 @@ fn folder_beneath(root: BorrowedFd<'_>, rel: &str, gid: Option<u32>) -> io::Resu
             Err(e) => return Err(e.into()),
         };
         current = rustix::fs::openat(&current, part, flags, Mode::empty())?;
-        if made && let Some(g) = gid {
-            safe_fs::set_owner_mode(current.as_fd(), Some((0, g)), 0o750)?;
+        if made && owner.is_some() {
+            safe_fs::set_owner_mode(current.as_fd(), owner, 0o750)?;
         }
     }
     Ok(current)
@@ -283,7 +331,7 @@ fn folder_beneath(root: BorrowedFd<'_>, rel: &str, gid: Option<u32>) -> io::Resu
 /// Unpacks a program archive below the open, empty folder `root` by the
 /// import rules: regular files, folders and relative links that stay
 /// inside; anything else stops the import.
-pub fn extract_program<R: Read>(root: BorrowedFd<'_>, reader: R, gid: Option<u32>) -> Result<(pkg::ArchiveCount, R), String> {
+pub fn extract_program<R: Read>(root: BorrowedFd<'_>, reader: R, owner: Option<(u32, u32)>) -> Result<(pkg::ArchiveCount, R), String> {
     let mut count = pkg::ArchiveCount::default();
     let mut archive = tar::Archive::new(reader);
     for entry in archive.entries().map_err(|e| format!("move-part-damaged: {e}"))? {
@@ -294,17 +342,17 @@ pub fn extract_program<R: Read>(root: BorrowedFd<'_>, reader: R, gid: Option<u32
         let (parent, name) = path.trim_end_matches('/').rsplit_once('/').unwrap_or(("", path.trim_end_matches('/')));
         match kind {
             tar::EntryType::Directory if movepkg::program_entry(path.trim_end_matches('/'), true) => {
-                let d = folder_beneath(root, path.trim_end_matches('/'), gid).map_err(|e| format!("{path}: {e}"))?;
-                if let Some(g) = gid {
-                    // The archive's mode, as the old NAS had it (root and the web server's group).
-                    safe_fs::set_owner_mode(d.as_fd(), Some((0, g)), (mode & 0o775) | 0o700).map_err(|e| format!("{path}: {e}"))?;
+                let d = folder_beneath(root, path.trim_end_matches('/'), owner).map_err(|e| format!("{path}: {e}"))?;
+                if owner.is_some() {
+                    // The archive's mode, as the old NAS had it.
+                    safe_fs::set_owner_mode(d.as_fd(), owner, (mode & 0o775) | 0o700).map_err(|e| format!("{path}: {e}"))?;
                 }
             }
             tar::EntryType::Regular if movepkg::program_entry(&path, false) => {
-                let dir = folder_beneath(root, parent, gid).map_err(|e| format!("{path}: {e}"))?;
+                let dir = folder_beneath(root, parent, owner).map_err(|e| format!("{path}: {e}"))?;
                 let mut file = safe_fs::create_new_at(dir.as_fd(), OsStr::new(name), mode | 0o400).map_err(|e| format!("{path}: {e}"))?;
-                if let Some(g) = gid {
-                    safe_fs::set_owner_mode(file.as_fd(), Some((0, g)), mode | 0o400).map_err(|e| format!("{path}: {e}"))?;
+                if owner.is_some() {
+                    safe_fs::set_owner_mode(file.as_fd(), owner, mode | 0o400).map_err(|e| format!("{path}: {e}"))?;
                 }
                 let n = io::copy(&mut entry, &mut file).map_err(|e| format!("{path}: {e}"))?;
                 count.files += 1;
@@ -315,7 +363,7 @@ pub fn extract_program<R: Read>(root: BorrowedFd<'_>, reader: R, gid: Option<u32
                 if !movepkg::program_entry(&path, false) || !movepkg::link_inside(&path, &target) {
                     return Err(format!("move-program-refused: {path}"));
                 }
-                let dir = folder_beneath(root, parent, gid).map_err(|e| format!("{path}: {e}"))?;
+                let dir = folder_beneath(root, parent, owner).map_err(|e| format!("{path}: {e}"))?;
                 rustix::fs::symlinkat(target.as_str(), &dir, name).map_err(|e| format!("{path}: {e}"))?;
                 count.links += 1;
             }
@@ -327,7 +375,7 @@ pub fn extract_program<R: Read>(root: BorrowedFd<'_>, reader: R, gid: Option<u32
 
 /// Unpacks the program into the webroot, which must not exist yet (or be
 /// an empty folder); its parent must exist.
-fn import_program(dir: BorrowedFd<'_>, m: &movepkg::Manifest, passphrase: &str, paths: &Paths) -> Result<Value, String> {
+fn import_program(dir: BorrowedFd<'_>, m: &movepkg::Manifest, passphrase: &str, paths: &Paths, docker: bool) -> Result<Value, String> {
     let (parent, name) = paths.webroot.rsplit_once('/').ok_or("path-refused")?;
     let parent_real = std::fs::canonicalize(parent).map_err(|e| format!("move-webroot-parent: {e}"))?;
     if !ncm_core::validate::valid_managed_path(&parent_real.to_string_lossy()) {
@@ -363,25 +411,25 @@ fn import_program(dir: BorrowedFd<'_>, m: &movepkg::Manifest, passphrase: &str, 
     }
     let root = rustix::fs::openat(&parent_fd, name, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())
         .map_err(|e| e.to_string())?;
-    let (_, gid) = http_owner()?;
-    safe_fs::set_owner_mode(root.as_fd(), Some((0, gid)), 0o750).map_err(|e| e.to_string())?;
+    let owner = owners(docker)?.program;
+    safe_fs::set_owner_mode(root.as_fd(), Some(owner), 0o750).map_err(|e| e.to_string())?;
     let id = rustix::fs::fstat(&root).map(|st| safe_fs::file_id(&st)).map_err(|e| e.to_string())?;
     record(&paths.webroot, |r| r.webroot_id = Some(id))?;
     let part = m.files.iter().find(|f| f.name == movepkg::PROGRAM).cloned().ok_or("move-parts")?;
     let (reader, tally) = pkg::open_part(dir, &part, passphrase)?;
-    let (count, rest) = extract_program(root.as_fd(), reader, Some(gid))?;
+    let (count, rest) = extract_program(root.as_fd(), reader, Some(owner))?;
     pkg::finish_part(rest, &tally, &part)?;
     Ok(json!({ "files": count.files, "bytes": count.bytes, "links": count.links }))
 }
 
 /// `config/*.php` into the webroot, owned by `http` like Nextcloud's own.
-fn import_config(c: &Contents, paths: &Paths) -> Result<Value, String> {
+fn import_config(c: &Contents, paths: &Paths, docker: bool) -> Result<Value, String> {
     let root = safe_fs::open_dir_nofollow(Path::new(&paths.webroot)).map_err(|e| e.to_string())?;
     if !root_has(&root, "occ") {
         return Err("move-program-missing".into());
     }
     let config = folder_beneath(root.as_fd(), "config", None).map_err(|e| e.to_string())?;
-    let owner = http_owner()?;
+    let owner = owners(docker)?.config;
     safe_fs::set_owner_mode(config.as_fd(), Some(owner), 0o750).map_err(|e| e.to_string())?;
     for (name, text) in &c.config_files {
         if !movepkg::config_file_name(name) {
@@ -496,6 +544,48 @@ fn create_in_package(db: &Database, root_password: &str) -> Result<(), String> {
     root(&movepkg::create_database_sql(&db.name, &db.user, &db.password)).map(|_| ())
 }
 
+fn plain_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || !name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+        return Err("move-database-kind".into());
+    }
+    Ok(())
+}
+
+/// The database of a container installation: the connection is read from
+/// the package, since the app that could run `config.php` is not up yet.
+fn container_database(c: &Contents, project: &str) -> Result<Database, String> {
+    let config = c.config_files.get("config.php").map_or("", String::as_str);
+    let s = |k: &str| movepkg::php_config_string(config, k).unwrap_or_default();
+    if s("dbtype") != "mysql" {
+        return Err("move-database-kind".into());
+    }
+    plain_name(&s("dbname"))?;
+    let container = super::ops::project_container(project, "mariadb").ok_or("db-container")?;
+    Ok(Database { container: Some(container), socket: String::new(), name: s("dbname"), user: s("dbuser"), password: s("dbpassword") })
+}
+
+/// The database `config.php` in the webroot names, and whether it is the
+/// MariaDB 10 package.
+fn native_database(m: &movepkg::Manifest, paths: &Paths) -> Result<(Database, bool), String> {
+    let php = m.php_version.clone();
+    let instance = InstanceRef { kind: ncm_api::InstanceKind::Native, path: paths.webroot.clone(), container: String::new(), php };
+    let code = "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode(['t'=>$CONFIG['dbtype']??'','h'=>$CONFIG['dbhost']??'','n'=>$CONFIG['dbname']??'','u'=>$CONFIG['dbuser']??'','p'=>$CONFIG['dbpassword']??'']);";
+    let out = observe::php_code(&instance, code, 30);
+    let c: Value = out.stdout.split_once("@@NCM@@").and_then(|(_, j)| serde_json::from_str(j.trim()).ok()).ok_or("db-config")?;
+    let s = |k: &str| c.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    if s("t") != "mysql" {
+        return Err("move-database-kind".into());
+    }
+    plain_name(&s("n"))?;
+    let socket = s("h").split_once(':').map(|x| x.1.to_string()).filter(|s| s.starts_with('/')).ok_or("move-database-socket")?;
+    let container = super::ops::container_for_socket(&socket);
+    let in_package = container.is_none() && movepkg::MARIADB10_SOCKETS.contains(&socket.as_str()) && Path::new(MARIADB10).exists();
+    if container.is_none() && !in_package {
+        return Err("db-container".into());
+    }
+    Ok((Database { container, socket, name: s("n"), user: s("u"), password: s("p") }, in_package))
+}
+
 /// The dump into the empty database of the manager's container or of the
 /// MariaDB 10 package, read straight from the encrypted part.
 fn import_database(
@@ -505,24 +595,12 @@ fn import_database(
     paths: &Paths,
     old_data: &str,
     root_password: &str,
+    docker: Option<&Contents>,
 ) -> Result<Value, String> {
-    let php = m.php_version.clone();
-    let instance = InstanceRef { kind: ncm_api::InstanceKind::Native, path: paths.webroot.clone(), container: String::new(), php };
-    let code = "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode(['t'=>$CONFIG['dbtype']??'','h'=>$CONFIG['dbhost']??'','n'=>$CONFIG['dbname']??'','u'=>$CONFIG['dbuser']??'','p'=>$CONFIG['dbpassword']??'']);";
-    let out = observe::php_code(&instance, code, 30);
-    let c: Value = out.stdout.split_once("@@NCM@@").and_then(|(_, j)| serde_json::from_str(j.trim()).ok()).ok_or("db-config")?;
-    let s = |k: &str| c.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-    let (kind, host, name) = (s("t"), s("h"), s("n"));
-    if kind != "mysql" || name.is_empty() || !name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
-        return Err("move-database-kind".into());
-    }
-    let socket = host.split_once(':').map(|x| x.1.to_string()).filter(|s| s.starts_with('/')).ok_or("move-database-socket")?;
-    let container = super::ops::container_for_socket(&socket);
-    let in_package = container.is_none() && movepkg::MARIADB10_SOCKETS.contains(&socket.as_str()) && Path::new(MARIADB10).exists();
-    if container.is_none() && !in_package {
-        return Err("db-container".into());
-    }
-    let db = Database { container, socket, name, user: s("u"), password: s("p") };
+    let (db, in_package) = match docker {
+        Some(c) => (container_database(c, &paths.project)?, false),
+        None => native_database(m, paths)?,
+    };
     let mut tables = db.tables();
     if in_package {
         if tables.is_err() {

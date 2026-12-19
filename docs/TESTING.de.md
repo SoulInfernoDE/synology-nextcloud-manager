@@ -253,4 +253,16 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Hochkomma und einen Rückstrich; keines der Passwörter steht in einem
     Protokoll oder im Zustand.
 
+29. **Container-Installation:** Eine vom Manager eingerichtete Installation
+    zieht auf dem Test-DSM in einen anderen Projektordner und einen anderen
+    Datenordner um. Projekt und Container heißen nach dem neuen Ordner;
+    Datenbank und Redis starten vor der App; die Reverse-Proxy-Regel entsteht
+    neu. Benutzer, Apps, Web-Antworten und Integritätsprüfung gleichen der
+    Quelle, ein Dateiscan findet nichts Neues oder Entferntes, und ein
+    erneuter Import über die laufende Probe funktioniert. Der Endstand
+    schaltet auf der Quelle den Wartungsmodus an und die Aufgabe aus; sein
+    Import stoppt, solange der Datenordner älter ist, und geht danach mit
+    einer Aufgabe für den neuen Container online. Der Rückweg gibt der
+    Quelle Aufgabe und Adresse zurück.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

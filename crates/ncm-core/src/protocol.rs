@@ -48,6 +48,9 @@ pub enum PermissionMode {
 #[serde(rename_all = "snake_case")]
 pub enum ComposeAction {
     Up,
+    /// Only database and Redis: the app must not start before its program
+    /// and database are there, or its image installs a new Nextcloud.
+    UpServices,
     Down,
     Pull,
     Restart,
@@ -163,6 +166,8 @@ pub enum MoveImportPart {
     Config,
     /// The dump into the empty database.
     Database,
+    /// Compare the Nextcloud in the app image with the package's.
+    AppImage,
 }
 
 /// A request to the helper.

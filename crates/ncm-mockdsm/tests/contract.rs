@@ -1006,6 +1006,74 @@ async fn the_database_password_is_used_once_and_never_stored() {
     assert!(!std::fs::read_to_string(mock.app.paths.state()).unwrap_or_default().contains(ROOT));
 }
 
+/// A container installation: database and Redis first, the app only when its
+/// program and database are there; a trial stays in maintenance mode.
+#[tokio::test(flavor = "multi_thread")]
+async fn containers_start_the_app_last() {
+    use ncm_core::protocol::{ComposeAction, MoveImportPart as Part, Request, WebStation};
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    {
+        let mut nas = mock.nas.lock().unwrap();
+        nas.docker_package = true;
+        // None of these is needed for containers.
+        nas.facts.apache24 = false;
+        nas.facts.web_station = false;
+    }
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let pass = ncm_core::movepkg::passphrase_from(&[11; 30]);
+    let made = c
+        .call(
+            "POST",
+            &format!("/api/v1/instances/{id}/move-packages"),
+            Some(json!({ "target_dir": "/volume1/backup", "passphrase": pass })),
+        )
+        .await
+        .unwrap();
+    let dir = wait_job(&c, made.body["id"].as_str().unwrap()).await["result"]["dir"].as_str().unwrap().to_string();
+    let before = mock.nas.lock().unwrap().requests.len();
+    let map = json!({ "/volume1/docker/moved": "/volume1/docker/cloud" });
+    let body = Some(json!({ "dir": dir, "passphrase": pass, "path_map": map }));
+    let job = c.call("POST", "/api/v1/move/import", body.clone()).await.unwrap();
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let requests = mock.nas.lock().unwrap().requests[before..].to_vec();
+    for r in &requests {
+        ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
+    }
+    let at = |what: &str, f: &dyn Fn(&Request) -> bool| requests.iter().position(f).unwrap_or_else(|| panic!("{what} missing"));
+    let compose = |a: ComposeAction| move |r: &Request| matches!(r, Request::Compose { action, project } if *action == a && project == "/volume1/docker/cloud");
+    let part = |p: Part| move |r: &Request| matches!(r, Request::MoveImport { part, .. } if *part == p);
+    let order = [
+        at("project", &part(Part::Project)),
+        at("down", &compose(ComposeAction::Down)),
+        at("image", &part(Part::AppImage)),
+        at("program", &part(Part::Program)),
+        at("config", &part(Part::Config)),
+        at("services", &compose(ComposeAction::UpServices)),
+        at("database", &part(Part::Database)),
+        at("app", &compose(ComposeAction::Up)),
+        at("maintenance", &|r| matches!(r, Request::Occ { args, .. } if args == &["maintenance:mode", "--on"])),
+        at("proxy", &|r| matches!(r, Request::WebStation { call: WebStation::ReverseProxy { port: 18080, .. }, .. })),
+    ];
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+    // Nothing of a Web Station installation, and no background jobs yet.
+    assert!(!requests.iter().any(|r| matches!(
+        r,
+        Request::WebStation { call: WebStation::CreateService { .. } | WebStation::PhpProfile { .. }, .. } | Request::CronTask { .. }
+    )));
+    assert!(!requests.iter().any(|r| part(Part::PhpProfile)(r) || part(Part::PhpCli)(r)));
+    let rec = mock.app.store.read(|s| s.instances.values().find(|r| r.path == "/volume1/docker/cloud").cloned()).expect("imported");
+    assert_eq!((rec.kind, rec.container.as_str(), rec.adopted), (ncm_api::InstanceKind::Docker, "cloud-app", true));
+    // A newer package may replace the trial.
+    let again = c.call("POST", "/api/v1/move/import", body).await.unwrap();
+    assert_eq!(wait_job(&c, again.body["id"].as_str().unwrap()).await["state"], "done");
+}
+
 /// Other folders on the new NAS: the checks and the import use the folders
 /// here; the target follows the folders and the PHP profile's name.
 #[tokio::test(flavor = "multi_thread")]

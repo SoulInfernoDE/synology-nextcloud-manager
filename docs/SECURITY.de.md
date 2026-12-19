@@ -225,6 +225,20 @@ Socket, den `config.php` nennt.
   auf einfache Zeichen beschränkt, Werte maskiert, und das SQL geht über die
   Standardeingabe, nie über eine Kommandozeile.
 
+## Änderungen in 0.6.0
+
+- Nur Compose-Projekte mit der Markierung des Managers werden verpackt, und
+  Compose-Datei und `.env` durchlaufen auf dem neuen NAS dieselben
+  Positivlisten wie eigene Schreibvorgänge des Managers, bevor
+  `docker compose` sie liest.
+- Die Nextcloud-Version des Images wird in einem Wegwerf-Container ohne Netz
+  und ohne Ordner des NAS gelesen, mit PHP anstelle des Startskripts des
+  Images.
+- Die Datenbankverbindung einer Container-Installation wird als Text aus der
+  `config.php` des Pakets gelesen; dafür läuft kein PHP aus dem Paket.
+- Eine Reverse-Proxy-Regel derselben Adresse, die woanders hinführt, stoppt
+  den Import; eine, die schon zum Port der Installation führt, bleibt.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

@@ -68,6 +68,8 @@ pub struct Nas {
     pub nginx_package: bool,
     /// The packaged installation's database is in the MariaDB 10 package.
     pub mariadb10_package: bool,
+    /// The packaged installation runs in containers of the manager.
+    pub docker_package: bool,
 }
 
 impl Nas {
@@ -246,6 +248,10 @@ impl Nas {
                 ok(json!({ "id": "4c1e2b9a-1111-4222-8333-444455556666" }))
             }
             Request::WebStation { .. } => ok(json!({})),
+            Request::Occ { args, .. } if args.first().is_some_and(|a| a == "status") => {
+                let status = json!({ "installed": true, "versionstring": "35.0.3", "needsDbUpgrade": false }).to_string();
+                ok(json!({ "output": status }))
+            }
             Request::Occ { args, .. } => {
                 match args.first().map(String::as_str) {
                     Some("config:system:set") if args.len() >= 3 => {
@@ -405,15 +411,25 @@ impl Nas {
                     profile.runtime.web_server = ncm_api::WebServer::Nginx;
                     profile.cache.kind = ncm_api::CacheKind::RedisPackage;
                 }
+                if self.docker_package {
+                    profile.runtime.kind = ncm_api::RuntimeKind::Docker;
+                    profile.paths.project = "/volume1/docker/moved".into();
+                    profile.paths.webroot = "/volume1/docker/moved/html".into();
+                    profile.paths.data = "/volume1/moved-data".into();
+                    profile.paths.database = "/volume1/docker/moved/mariadb".into();
+                    profile.paths.backups = "/volume1/docker/moved/backups".into();
+                }
                 if self.mariadb10_package {
                     profile.database.kind = ncm_api::DatabaseKind::Mariadb10Package;
                 }
                 ok(json!({
                     "kind": kind, "created_at": 1_766_000_000u64, "manager_version": "mock", "nextcloud_version": "35.0.3",
                     "php_version": "8.4", "database": "mysql", "database_version": "11.8.9-MariaDB", "dsm_version": "7.3.2-86009",
-                    "architecture": "x86_64", "size": 4000, "hostname": "cloud.example.test", "webroot": "/volume1/web/moved",
+                    "architecture": "x86_64", "size": 4000, "hostname": "cloud.example.test",
+                    "webroot": if self.docker_package { "/volume1/docker/moved/html" } else { "/volume1/web/moved" },
+                    "app_port": if self.docker_package { 18080 } else { 0 },
                     "data": "/volume1/moved-data", "project": "/volume1/docker/moved",
-                    "backend": if self.nginx_package { "nginx" } else { "apache" }, "php_profile": "NC",
+                    "backend": if self.docker_package { "container" } else if self.nginx_package { "nginx" } else { "apache" }, "php_profile": "NC",
                     "hsts": true, "trusted_domains": ["cloud.example.test"], "secrets": ["db_password", "redis_password"],
                     "config_files": ["config.php"],
                     "project_files": if self.foreign_project { json!([]) } else { json!(["compose.yaml", ".env"]) },

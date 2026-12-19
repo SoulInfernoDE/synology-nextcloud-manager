@@ -176,6 +176,15 @@ stored. Errors: `move-database-login` (no password given),
 `move-database-root-password`, `move-database-password-policy`,
 `move-database-user-exists`, `move-database-not-empty`.
 
+**Container installations.** Packages are also made for container
+installations whose Compose project the manager wrote
+(`move-docker-foreign` otherwise). `MoveInspection.backend` is then
+`container`, and `app_port` is the port on the loopback address the reverse
+proxy leads to. The import job has steps of its own: project, image, program,
+configuration, database and Redis containers, database, app, reverse proxy.
+Errors: `move-image-older`, `move-image-too-new`, `move-image-unreadable`,
+`move-app-timeout`.
+
 **The final state and the switch.** `POST
 /api/v1/instances/{id}/move-packages` with `"final_state": true` switches
 maintenance mode on and the installation's background job tasks off before
