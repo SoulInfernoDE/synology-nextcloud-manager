@@ -23,6 +23,7 @@
 
 <div class="guide stack small">
   <p>{t(guide.text, guide.args)}</p>
+  {#if guide.note}<p><strong>{t('own-problem')}</strong> {t(guide.note)}</p>{/if}
   {#each guide.snippets ?? [] as x, i (i)}
     <div>
       <div class="row spread">

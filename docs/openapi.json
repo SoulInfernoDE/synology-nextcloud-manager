@@ -375,6 +375,37 @@
         ],
         "type": "object"
       },
+      "ConnectionInfo": {
+        "description": "How an app reaches this NAS: the local network first, then the internet.",
+        "properties": {
+          "internet": {
+            "description": "Address from the internet, if there is one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "local": {
+            "description": "Addresses of DSM in the local network, best first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pins": {
+            "description": "SHA-256 of the certificates DSM shows at these addresses.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "local",
+          "pins"
+        ],
+        "type": "object"
+      },
       "CronSettings": {
         "properties": {
           "interval_minutes": {
@@ -837,6 +868,13 @@
             "description": "The installation is as the user set it, which differs from the\nmanager's recommendation: a note, not a warning.",
             "type": "boolean"
           },
+          "own_service": {
+            "description": "Container of the user's own this is about: the manager can put the\nvalues of the guide in on request.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "settings": {
             "description": "Settings of the settings page this check is about: fixing it means\ntaking the recommendation of these settings.",
             "items": {
@@ -957,6 +995,13 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "note": {
+            "description": "Locale key: why the manager cannot put the lines in itself.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "page": {
             "description": "A page of the app that helps.",
@@ -2353,6 +2398,28 @@
               "null"
             ]
           },
+          "own_database": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OwnServiceInfo",
+                "description": "The same for its database."
+              }
+            ]
+          },
+          "own_redis": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OwnServiceInfo",
+                "description": "The installation's Redis, if it runs in a container of the user's own."
+              }
+            ]
+          },
           "permissions": {
             "oneOf": [
               {
@@ -2545,6 +2612,35 @@
         ],
         "type": "object"
       },
+      "OwnServiceInfo": {
+        "description": "A container the user runs, whose settings the manager changes only when\nasked.",
+        "properties": {
+          "container": {
+            "type": "string"
+          },
+          "file": {
+            "description": "The file a value goes into.",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Locale key: why the manager cannot change it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project": {
+            "description": "Its Compose project; empty if it has none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "container",
+          "project",
+          "file"
+        ],
+        "type": "object"
+      },
       "PairAnswer": {
         "properties": {
           "device_id": {
@@ -2620,6 +2716,13 @@
       "PairingPayload": {
         "description": "Content of the pairing QR code.",
         "properties": {
+          "addresses": {
+            "description": "All addresses to try in this order (local network, then internet);\nempty from versions before 0.6.12: only `url`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "code": {
             "description": "One-time code.",
             "type": "string"
@@ -2627,6 +2730,13 @@
           "pin": {
             "description": "SHA-256 of the certificate (DER), lower-case hex.",
             "type": "string"
+          },
+          "pins": {
+            "description": "More certificates, where DSM shows another one at an address.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "url": {
             "description": "Address of the API, e.g. `https://nas.example.com:5001/webman/3rdparty/NCManager/api.cgi`.",
@@ -3686,6 +3796,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "internet_address": {
+            "description": "Address of DSM from the internet, e.g. `https://nas.example.com:5001`,\nfor apps that are not in the local network. `None`: what DSM has as\nits external address; empty: none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "remote_access": {
             "description": "Paired devices and app sign-ins; off by default.",
             "type": "boolean"
@@ -3716,6 +3833,13 @@
           "database_managed": {
             "description": "The manager may write the database's settings (its own container or\nSynology's MariaDB 10 package).",
             "type": "boolean"
+          },
+          "database_own": {
+            "description": "Container of a database the user runs, when the manager can put the\ntarget into its settings on request.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "database_snippet": {
             "description": "The target's MariaDB settings as `[mysqld]` lines, for a database the\nuser runs: to put into its own configuration.",
@@ -3878,7 +4002,17 @@
             "minimum": 0,
             "type": "integer"
           },
+          "dsm_https_port": {
+            "description": "Port of DSM's own HTTPS; 0 if not known.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "dsm_version": {
+            "type": "string"
+          },
+          "external_address": {
+            "description": "Host name DSM is reached at from the internet, as set in DSM\n(external access or DDNS), with the port if it is not the usual one.",
             "type": "string"
           },
           "interfaces": {
@@ -4324,6 +4458,33 @@
           }
         },
         "summary": "Confirm the DSM password (and 2-step code)"
+      }
+    },
+    "/api/v1/connection": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Addresses of this NAS for apps: local network first, then internet"
       }
     },
     "/api/v1/devices": {

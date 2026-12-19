@@ -221,6 +221,8 @@ pub enum Item {
     ExtensionList { path: String },
     /// A Web Station PHP profile before (masked by nothing: root only).
     PhpProfile { profile: serde_json::Value },
+    /// Settings of a service the user runs; undone by `own::undo`.
+    OwnService(super::own::Undo),
 }
 
 fn valid_backup_id(id: &str) -> bool {
@@ -248,6 +250,7 @@ fn add_item(id: &str, item: Item) -> Result<(), String> {
     let duplicate = match &item {
         Item::File { path, .. } => m.items.iter().any(|i| matches!(i, Item::File { path: p, .. } if p == path)),
         Item::ExtensionList { path } => m.items.iter().any(|i| matches!(i, Item::ExtensionList { path: p } if p == path)),
+        Item::OwnService(u) => m.items.iter().any(|i| matches!(i, Item::OwnService(x) if x.path == u.path)),
         Item::PhpProfile { profile } => {
             m.items.iter().any(|i| matches!(i, Item::PhpProfile { profile: p } if p.get("uuid") == profile.get("uuid")))
         }
@@ -283,6 +286,10 @@ pub fn backup_file(id: &str, path: &Path) -> Result<(), String> {
         Err(_) => (None, 0o644, 0, 0),
     };
     add_item(id, Item::File { path: path.to_string_lossy().into_owned(), before, mode, uid, gid })
+}
+
+pub fn backup_own(id: &str, undo: super::own::Undo) -> Result<(), String> {
+    add_item(id, Item::OwnService(undo))
 }
 
 pub fn backup_profile(id: &str, profile: serde_json::Value) -> Result<(), String> {
@@ -351,6 +358,7 @@ pub fn restore_files(m: &Manifest) -> Result<Vec<serde_json::Value>, String> {
                 }
             }
             Item::PhpProfile { profile } => profiles.push(profile.clone()),
+            Item::OwnService(_) => {}
         }
     }
     Ok(profiles)

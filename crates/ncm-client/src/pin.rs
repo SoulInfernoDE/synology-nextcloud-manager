@@ -28,7 +28,7 @@ pub fn fingerprint(certificate: &[u8]) -> String {
 struct PinningVerifier {
     system: Arc<dyn ServerCertVerifier>,
     provider: Arc<CryptoProvider>,
-    pinned: Option<String>,
+    pinned: Vec<String>,
     verdict: VerdictSlot,
 }
 
@@ -50,7 +50,7 @@ impl ServerCertVerifier for PinningVerifier {
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
         let presented = fingerprint(end_entity);
-        if self.pinned.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&presented)) {
+        if self.pinned.iter().any(|p| p.eq_ignore_ascii_case(&presented)) {
             self.record(Verdict::Trusted);
             return Ok(ServerCertVerified::assertion());
         }
@@ -60,7 +60,7 @@ impl ServerCertVerifier for PinningVerifier {
                 Ok(ok)
             }
             Err(e) => {
-                self.record(if self.pinned.is_some() {
+                self.record(if !self.pinned.is_empty() {
                     Verdict::Changed { fingerprint: presented }
                 } else {
                     Verdict::Unknown { fingerprint: presented }
@@ -93,8 +93,9 @@ impl ServerCertVerifier for PinningVerifier {
     }
 }
 
-/// An HTTP client with the pinning verifier and a short time limit.
-pub(crate) fn http_client(pinned: Option<String>) -> Result<(reqwest::Client, VerdictSlot), Box<dyn std::error::Error>> {
+/// HTTP clients with the pinning verifier: one that waits for a slow
+/// connection, and one that soon tries the next address instead.
+pub(crate) fn http_clients(pinned: Vec<String>) -> Result<(reqwest::Client, reqwest::Client, VerdictSlot), Box<dyn std::error::Error>> {
     // aws-lc-rs: rustls' own default, with post-quantum key exchange
     // (X25519MLKEM768) preferred; DSM falls back to X25519.
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
@@ -106,12 +107,14 @@ pub(crate) fn http_client(pinned: Option<String>) -> Result<(reqwest::Client, Ve
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(verifier))
         .with_no_client_auth();
-    let client = reqwest::Client::builder()
-        .tls_backend_preconfigured(config)
-        .connect_timeout(std::time::Duration::from_secs(15))
-        .timeout(std::time::Duration::from_secs(600))
-        .build()?;
-    Ok((client, verdict))
+    let client = |connect: u64| {
+        reqwest::Client::builder()
+            .tls_backend_preconfigured(config.clone())
+            .connect_timeout(std::time::Duration::from_secs(connect))
+            .timeout(std::time::Duration::from_secs(600))
+            .build()
+    };
+    Ok((client(15)?, client(4)?, verdict))
 }
 
 #[cfg(test)]
@@ -133,6 +136,6 @@ mod tests {
 
     #[test]
     fn the_http_client_builds_with_the_pinning_verifier() {
-        super::http_client(Some("00".repeat(32))).unwrap();
+        super::http_clients(vec!["00".repeat(32)]).unwrap();
     }
 }

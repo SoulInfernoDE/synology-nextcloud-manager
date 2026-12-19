@@ -9,6 +9,7 @@ pub mod config;
 pub mod guides;
 pub mod logs;
 pub mod movepkg;
+pub mod own_service;
 pub mod pairing;
 pub mod parts;
 pub mod plan;

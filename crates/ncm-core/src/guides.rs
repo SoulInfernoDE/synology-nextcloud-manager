@@ -167,6 +167,7 @@ mod tests {
             own_choice: false,
             settings: Vec::new(),
             guide: None,
+            own_service: None,
         }
     }
 

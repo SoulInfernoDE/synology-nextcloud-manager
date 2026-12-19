@@ -141,6 +141,17 @@ pub struct RedisUse {
     pub container: String,
 }
 
+/// A change of a service the user runs, as the helper would make it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnChange {
+    pub container: String,
+    pub file: String,
+    /// Empty if the values are there already.
+    pub diff: String,
+    /// Names exactly this change.
+    pub digest: String,
+}
+
 /// Time limit of work that must not be cut off halfway: Nextcloud's
 /// updater, `occ upgrade` and other long `occ` commands, and the database
 /// dump before an update. A large installation can need hours; the limit
@@ -314,6 +325,22 @@ pub enum Request {
     RedisSources {
         #[serde(default)]
         uses: Vec<RedisUse>,
+    },
+    /// What putting values into the user's own Redis or database would
+    /// change. `used` is where the installation reaches it.
+    OwnServicePreview {
+        kind: crate::own_service::OwnKind,
+        used: RedisUse,
+        values: crate::own_service::Values,
+    },
+    /// The same for real: exactly the change `digest` names, with a backup,
+    /// and the container starts again.
+    OwnServiceApply {
+        kind: crate::own_service::OwnKind,
+        used: RedisUse,
+        values: crate::own_service::Values,
+        digest: String,
+        backup: String,
     },
     /// Keep the Redis password of an installation's `config.php` as the
     /// secret for a Redis of the user's own, unless one is stored. The
@@ -550,6 +577,13 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             }
         }
         Request::CronTask { spec } => check_cron(spec),
+        Request::OwnServicePreview { kind, values, .. } | Request::OwnServiceApply { kind, values, .. } => {
+            if crate::own_service::valid_values(*kind, values) {
+                Ok(())
+            } else {
+                Err(Refused::Name(values.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(" ")))
+            }
+        }
         Request::EnsureSecret { name } => {
             if crate::config::secret::ALL.contains(&name.as_str()) {
                 Ok(())

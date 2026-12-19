@@ -33,6 +33,37 @@
     }
   }
 
+  // Empty means "none"; what DSM has as its own address is filled in.
+  let internet = $state(s.info?.settings.internet_address ?? s.info?.system.external_address ?? '');
+  let internetSaved = $state(false);
+  async function saveInternet() {
+    if (!s.info || !(await s.ensureStepUp())) return;
+    error = null;
+    try {
+      const saved = await s.api.saveSettings({
+        ...s.info.settings,
+        internet_address: internet.trim(),
+      });
+      await s.refreshInfo();
+      internet = saved.internet_address ?? internet;
+      offer = null;
+      internetSaved = true;
+      setTimeout(() => (internetSaved = false), 3000);
+    } catch (e) {
+      error = s.message(e);
+    }
+  }
+
+  /** The addresses in the pairing code, in the order the app tries them. */
+  const ways = $derived.by((): string[] => {
+    try {
+      const p = JSON.parse(offer?.qr ?? '{}');
+      return p.addresses?.length ? p.addresses : p.url ? [new URL(p.url).origin] : [];
+    } catch {
+      return [];
+    }
+  });
+
   async function pair() {
     if (!(await s.ensureStepUp())) return;
     try {
@@ -93,6 +124,30 @@
     <p class="notice {remote ? 'warn' : ''}">
       {remote ? t('devices-remote-on') : t('devices-remote-off')}
     </p>
+    {#if remote}
+      <form
+        class="stack"
+        onsubmit={(e) => {
+          e.preventDefault();
+          saveInternet();
+        }}
+      >
+        <label class="field"
+          >{t('devices-internet')}<input
+            type="text"
+            inputmode="url"
+            bind:value={internet}
+            placeholder="https://nas.example.com:5001"
+          /><span class="hint">{t('devices-internet-hint')}</span></label
+        >
+        <div class="row">
+          <button class="btn">{t('action-save')}</button>{#if internetSaved}<span
+              class="muted"
+              role="status">{t('settings-saved')}</span
+            >{/if}
+        </div>
+      </form>
+    {/if}
   </section>
 
   {#if self && s.info?.session.mode === 'dsm_session'}
@@ -127,6 +182,10 @@
             <code class="code">{offer.code}</code>
             <span class="muted small">{t('devices-expires', { date: date(offer.expires_at) })}</span
             >
+            <span class="muted small">{t('devices-ways')}</span>
+            <ol class="small ways">
+              {#each ways as a, i (i)}<li><code>{a}</code></li>{/each}
+            </ol>
           </div>
         </div>
         <details>
@@ -171,6 +230,11 @@
 </div>
 
 <style>
+  .ways {
+    margin: 0;
+    padding-left: 1.2em;
+    word-break: break-all;
+  }
   .code {
     font-size: 1.1rem;
     padding: 8px 12px;

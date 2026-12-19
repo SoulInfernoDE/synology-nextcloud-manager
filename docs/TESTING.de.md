@@ -359,4 +359,16 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     geleertes freiwilliges Feld verschwindet daraus. Angewendete Werte kommen
     in Nextcloud an.
 
+44. **Werte für einen eigenen Dienst des Nutzers:** Bei Redis und Datenbank in
+    einem Compose-Projekt, das nicht vom Manager stammt, zeigt die Vorschau nur
+    den Befehl des Dienstes. Nach dem Anwenden gelten die Werte; „Rückgängig“
+    ergibt Byte für Byte dieselbe Datei mit derselben Zugriffsliste. Startet
+    der Dienst mit einem Wert nicht, sind am Ende die alte Datei und ein
+    laufender Dienst da. Eine Compose-Datei mit anderen Änderungen wird mit
+    Begründung abgelehnt.
+45. **Adresse aus dem Internet:** Der Kopplungscode nennt die lokale Adresse
+    zuerst und die Internetadresse zuletzt. Antwortet unter der ersten
+    niemand, koppelt die App unter der nächsten. Eine gekoppelte App erfährt
+    eine geänderte Adresse beim nächsten Start.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

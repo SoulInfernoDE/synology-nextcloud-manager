@@ -156,6 +156,13 @@ pub struct SystemFacts {
     /// the agent; zones with the same rule are treated as the same.
     #[serde(default)]
     pub timezone_rules: BTreeMap<String, String>,
+    /// Port of DSM's own HTTPS; 0 if not known.
+    #[serde(default)]
+    pub dsm_https_port: u16,
+    /// Host name DSM is reached at from the internet, as set in DSM
+    /// (external access or DDNS), with the port if it is not the usual one.
+    #[serde(default)]
+    pub external_address: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -176,6 +183,22 @@ pub struct Settings {
     pub drift_check_hours: u32,
     /// Days a paired device stays valid without use.
     pub device_lifetime_days: u32,
+    /// Address of DSM from the internet, e.g. `https://nas.example.com:5001`,
+    /// for apps that are not in the local network. `None`: what DSM has as
+    /// its external address; empty: none.
+    #[serde(default)]
+    pub internet_address: Option<String>,
+}
+
+/// How an app reaches this NAS: the local network first, then the internet.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionInfo {
+    /// Addresses of DSM in the local network, best first.
+    pub local: Vec<String>,
+    /// Address from the internet, if there is one.
+    pub internet: Option<String>,
+    /// SHA-256 of the certificates DSM shows at these addresses.
+    pub pins: Vec<String>,
 }
 
 
@@ -288,6 +311,10 @@ pub struct Finding {
     /// has this or a fix.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guide: Option<Guide>,
+    /// Container of the user's own this is about: the manager can put the
+    /// values of the guide in on request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_service: Option<String>,
 }
 
 /// How a person solves something the manager does not change itself.
@@ -303,6 +330,9 @@ pub struct Guide {
     /// A page of the app that helps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<String>,
+    /// Locale key: why the manager cannot put the lines in itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// Lines to copy; `title` is the locale key that says where they go.
@@ -388,6 +418,25 @@ pub struct Observed {
     pub log: Option<LogSummary>,
     pub runtime: Option<RuntimeStats>,
     pub docker: Option<DockerInfo>,
+    /// The installation's Redis, if it runs in a container of the user's own.
+    #[serde(default)]
+    pub own_redis: Option<OwnServiceInfo>,
+    /// The same for its database.
+    #[serde(default)]
+    pub own_database: Option<OwnServiceInfo>,
+}
+
+/// A container the user runs, whose settings the manager changes only when
+/// asked.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnServiceInfo {
+    pub container: String,
+    /// Its Compose project; empty if it has none.
+    pub project: String,
+    /// The file a value goes into.
+    pub file: String,
+    /// Locale key: why the manager cannot change it.
+    pub problem: Option<String>,
 }
 
 /// One ini file of PHP's command line: the settings the manager knows and
@@ -784,6 +833,10 @@ pub struct SettingsReport {
     /// user runs: to put into its own configuration.
     #[serde(default)]
     pub database_snippet: String,
+    /// Container of a database the user runs, when the manager can put the
+    /// target into its settings on request.
+    #[serde(default)]
+    pub database_own: Option<String>,
 }
 
 /// A Redis the manager found on the NAS.
@@ -1173,6 +1226,13 @@ pub struct PairingPayload {
     pub pin: String,
     /// One-time code.
     pub code: String,
+    /// All addresses to try in this order (local network, then internet);
+    /// empty from versions before 0.6.12: only `url`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<String>,
+    /// More certificates, where DSM shows another one at an address.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<String>,
 }
 
 /// Request of a device to pair (unauthenticated, protected by the code).
@@ -1232,7 +1292,7 @@ pub struct DriftReport {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { remote_access: false, drift_check_hours: 6, device_lifetime_days: 90 }
+        Self { remote_access: false, drift_check_hours: 6, device_lifetime_days: 90, internet_address: None }
     }
 }
 
@@ -1290,6 +1350,7 @@ pub mod paths {
     pub const DEVICES: &str = "/api/v1/devices";
     pub const PAIRING: &str = "/api/v1/devices/pairing";
     pub const PAIR: &str = "/api/v1/pair";
+    pub const CONNECTION: &str = "/api/v1/connection";
     pub const STEP_UP: &str = "/api/v1/auth/step-up";
     pub const SETTINGS: &str = "/api/v1/settings";
     pub const HELPER: &str = "/api/v1/helper";

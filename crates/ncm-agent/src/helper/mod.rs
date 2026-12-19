@@ -19,6 +19,7 @@ pub mod movepkg;
 pub mod notify;
 pub mod observe;
 pub mod ops;
+mod own;
 pub mod perms;
 pub mod redis;
 pub mod sys;
@@ -82,10 +83,17 @@ pub fn serve(config: &Config) -> i32 {
     let package_root = PathBuf::from(format!("/var/packages/{}", config.package));
     let restart_marker = package_root.join("var/run/helper-restart");
     let started = std::time::SystemTime::now();
+    let busy = Arc::new(AtomicUsize::new(0));
+    let working = Arc::clone(&busy);
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_secs(30));
             write_status(&watch_dir, "ready");
+            // Never in the middle of a change: a file written and a service
+            // not started again would be left behind.
+            if working.load(Ordering::SeqCst) > 0 {
+                continue;
+            }
             if !package_root.exists() {
                 std::process::exit(0);
             }
@@ -102,7 +110,6 @@ pub fn serve(config: &Config) -> i32 {
         }
     });
 
-    let busy = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let Ok(cred) = rustix::net::sockopt::socket_peercred(&stream) else { continue };
@@ -339,6 +346,8 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::Retire => result(tasks::remove_helper_task().map(|()| json!({}))),
         Request::RedisSources { uses } => result(redis::sources(&uses)),
         Request::TakeRedisPassword { instance } => result(redis::take_password(&instance)),
+        Request::OwnServicePreview { kind, used, values } => result(own::preview(kind, &used, &values)),
+        Request::OwnServiceApply { kind, used, values, digest, backup } => result(own::apply(kind, &used, &values, &digest, &backup)),
         Request::AddSynoCommunity => result(feeds::add_synocommunity()),
         Request::RedisCheck { instance, host, port, secret, dbindex } => {
             result(redis::check(&instance, &host, port, secret.as_deref(), dbindex))
@@ -664,6 +673,13 @@ fn restore(backup: &str) -> Result<Value, String> {
             && Path::new(project).join(files::PROJECT_MARKER).is_file()
         {
             let _ = ops::compose(project, ncm_core::protocol::ComposeAction::Down);
+        }
+    }
+    // The user's own services: refused before anything else goes back, if
+    // their files were changed since.
+    for item in manifest.items.iter().rev() {
+        if let files::Item::OwnService(u) = item {
+            own::undo(u)?;
         }
     }
     let profiles = files::restore_files(&manifest)?;

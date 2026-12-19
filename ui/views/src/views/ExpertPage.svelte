@@ -110,7 +110,7 @@
         <h2 id="expert-{g.id}">{t(g.title)}</h2>
         {#if g.text}<p class="muted">{t(g.text)}</p>{/if}
         {#if g.database && report && !report.database_managed}
-          <p class="notice">{t('settings-db-own')}</p>
+          <p class="notice">{t(report.database_own ? 'expert-db-own' : 'settings-db-own')}</p>
         {:else if g.leave && left.has(g.leave)}
           <label class="check notice"
             ><input

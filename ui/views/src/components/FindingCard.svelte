@@ -47,7 +47,7 @@
       {#if finding.fixable && onfix}
         <button class="btn small primary" onclick={() => onfix(finding.id)}>
           {#if finding.needs_step_up}<Icon name="lock" size={16} />{/if}
-          {t('action-fix')}
+          {finding.own_service ? t('action-incorporate') : t('action-fix')}
         </button>
       {/if}
     </div>

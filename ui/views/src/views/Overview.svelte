@@ -14,7 +14,11 @@
   const pendingAreas = $derived([
     ...new Set(
       (report?.settings ?? [])
-        .filter((x) => !x.applied && (report?.database_managed || x.area !== 'database'))
+        .filter(
+          (x) =>
+            !x.applied &&
+            (report?.database_managed || report?.database_own || x.area !== 'database'),
+        )
         .map((x) => x.area),
     ),
   ] as SettingsArea[]);

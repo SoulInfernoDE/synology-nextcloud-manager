@@ -33,6 +33,24 @@ pub fn api_address(url: &str) -> Option<(String, u16)> {
     ok.then(|| (host.to_string(), port))
 }
 
+/// DSM's address as people type it (`nas.example.com`, `nas.example.com:5001`
+/// or a full `https://` address) in one form, without a path.
+pub fn base_address(text: &str) -> Option<String> {
+    let t = text.trim().trim_end_matches('/');
+    let authority = t.strip_prefix("https://").unwrap_or(t);
+    if authority.contains('/') {
+        return None;
+    }
+    let (host, port) = api_address(&format!("https://{authority}{GATEWAY}"))?;
+    let host = if host.contains(':') { format!("[{host}]") } else { host };
+    Some(if port == 443 { format!("https://{host}") } else { format!("https://{host}:{port}") })
+}
+
+/// Hosts that only work inside a browser session of Synology's relay.
+pub fn relay_host(host: &str) -> bool {
+    ["quickconnect.to", "quickconnect.cn"].iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
 /// One DER element: tag, the whole element and its content.
 fn element(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
     let tag = *input.first()?;
@@ -108,6 +126,22 @@ mod tests {
     fn der() -> Vec<u8> {
         use base64::Engine;
         base64::engine::general_purpose::STANDARD.decode(CERT).unwrap()
+    }
+
+    #[test]
+    fn typed_addresses_get_one_form() {
+        for (typed, base) in [
+            ("nas.example.test", "https://nas.example.test"),
+            (" https://nas.example.test:443/ ", "https://nas.example.test"),
+            ("nas.example.test:5001", "https://nas.example.test:5001"),
+            ("[2001:db8::1]:5001", "https://[2001:db8::1]:5001"),
+        ] {
+            assert_eq!(base_address(typed).as_deref(), Some(base), "{typed}");
+        }
+        for bad in ["", "http://nas.example.test", "nas.example.test/x", "a b", "user@nas.example.test", "nas.example.test:0"] {
+            assert_eq!(base_address(bad), None, "{bad}");
+        }
+        assert!(relay_host("x.quickconnect.to") && !relay_host("quickconnect.to.example.test"));
     }
 
     #[test]

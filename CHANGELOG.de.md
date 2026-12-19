@@ -4,6 +4,34 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.12
+
+- Neu: **„Einarbeiten“ für ein Redis oder eine Datenbank, die Sie selbst
+  betreiben.** Wo der Manager bisher nur Zeilen zum Kopieren zeigte, kann er
+  genau diese Werte jetzt in die Einstellungen Ihres Containers eintragen: in
+  den Startbefehl in Ihrer Compose-Datei oder in die Einstellungsdatei, die
+  der Container liest. Sie sehen die Änderung vorher, sie braucht Ihr
+  Passwort, lässt sich rückgängig machen, und alles andere in der Datei bleibt,
+  wie es ist. Danach startet der Dienst neu; kommt er mit den neuen Werten
+  nicht hoch, geht die Datei zurück und er läuft wie vorher.
+- Kann der Manager das nicht sicher tun, nennt er den Grund, zum Beispiel weil
+  die Compose-Datei Änderungen enthält, die der Container noch nicht hat, oder
+  weil ein neueres Image mit gestartet würde. Die Zeilen zum Kopieren gibt es
+  weiterhin.
+- Auf der Einstellungsseite lassen sich Werte für Ihre eigene Datenbank
+  genauso umsetzen. „Soll-Zustand umsetzen“ auf der Expertenseite lässt Ihre
+  eigenen Dienste in Ruhe.
+- Neu: **Der Kopplungscode enthält die Adresse aus dem Internet.** Apps
+  versuchen zuerst das lokale Netz und nehmen diese Adresse, wenn das NAS dort
+  nicht zu finden ist, beim Koppeln und bei jeder späteren Verbindung. Die
+  Adresse stammt aus DSM (externer Zugriff oder DDNS) und lässt sich auf der
+  Geräteseite ändern. Schon gekoppelte Apps erfahren sie beim nächsten Start
+  im lokalen Netz.
+- Apps erfahren auch, wenn das Zertifikat von DSM erneuert wurde, und müssen
+  deshalb nicht neu gekoppelt werden.
+- Behoben: Ein Update des Pakets konnte den Root-Helfer mitten in einer
+  Änderung beenden. Er arbeitet sie jetzt erst fertig.
+
 ## 0.6.11
 
 - Neu: **Die Anmeldung mit einem DSM-Konto koppelt die App jetzt.** Sie bleibt

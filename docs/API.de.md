@@ -59,6 +59,11 @@ x-ncm-signature: <ECDSA P-256 signature, r‖s (64 bytes), base64url>
    unkomprimiert, base64url).
 3. Von da an signiert es seine Anfragen.
 
+Der Kopplungscode nennt alle Adressen des NAS in der Reihenfolge, in der sie
+versucht werden (`addresses`: lokales Netz, dann Internet), und weitere
+Zertifikate (`pins`). `GET /api/v1/connection` gibt einer angemeldeten App
+dasselbe, damit sie es aktuell halten kann.
+
 ### Änderungen
 
 Änderungen brauchen eine Passwortbestätigung (Step-up):

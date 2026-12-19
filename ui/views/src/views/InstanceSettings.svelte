@@ -159,7 +159,10 @@
         const areas = [
           ...new Set(
             r.settings
-              .filter((x) => !x.applied && (r.database_managed || x.area !== 'database'))
+              .filter(
+                (x) =>
+                  !x.applied && (r.database_managed || r.database_own || x.area !== 'database'),
+              )
               .map((x) => x.area),
           ),
         ];
@@ -755,7 +758,11 @@
       </p>
       {#if report?.settings.some((x) => x.area === 'database')}
         {#if !report.database_managed}
-          <p class="notice small">{t('settings-db-own')}</p>
+          <p class="notice small">
+            {report.database_own
+              ? t('settings-db-own-ask', { name: report.database_own })
+              : t('settings-db-own')}
+          </p>
         {/if}
         <div class="grid-2">
           <label class="field"

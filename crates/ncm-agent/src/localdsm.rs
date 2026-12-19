@@ -92,13 +92,23 @@ pub fn check_password(user: &str, password: &str, otp: Option<&str>) -> Check {
 
 /// SHA-256 (hex) of the certificate DSM serves on its HTTPS port.
 pub fn certificate_pin(host: &str, port: u16) -> Option<String> {
-    let s_client = Command::new("openssl")
-        .args(["s_client", "-connect", &format!("{host}:{port}"), "-servername", host])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+    pin_at(&format!("{host}:{port}"), host)
+}
+
+/// The certificate DSM on this NAS shows to whoever asks for `name`; asked
+/// locally, so a router that does not send the NAS back to itself is no
+/// problem.
+pub fn own_certificate_pin(name: &str, port: u16) -> Option<String> {
+    pin_at(&format!("127.0.0.1:{port}"), name)
+}
+
+fn pin_at(address: &str, name: &str) -> Option<String> {
+    let mut args = vec!["s_client", "-connect", address];
+    // An IP address is no server name.
+    if name.parse::<std::net::IpAddr>().is_err() {
+        args.extend(["-servername", name]);
+    }
+    let s_client = Command::new("openssl").args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).output().ok()?;
     let text = String::from_utf8_lossy(&s_client.stdout);
     let start = text.find("-----BEGIN CERTIFICATE-----")?;
     let end = text.find("-----END CERTIFICATE-----")? + "-----END CERTIFICATE-----".len();

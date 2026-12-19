@@ -66,6 +66,8 @@ fn schemas() -> Map<String, Value> {
     collect::<Device>(&mut list);
     collect::<PairingOffer>(&mut list);
     collect::<PairingPayload>(&mut list);
+    collect::<ConnectionInfo>(&mut list);
+    collect::<OwnServiceInfo>(&mut list);
     collect::<PairRequest>(&mut list);
     collect::<PairAnswer>(&mut list);
     collect::<StepUpRequest>(&mut list);
@@ -274,6 +276,7 @@ const ROUTES: &[Route] = &[
     ("post", "/api/v1/jobs/{id}/cancel", "Cancel after the current step", None, "Job", false),
     ("get", "/api/v1/audit", "Audit log, newest first", None, "AuditEntry[]", false),
     ("get", "/api/v1/devices", "Paired devices", None, "Device[]", false),
+    ("get", "/api/v1/connection", "Addresses of this NAS for apps: local network first, then internet", None, "ConnectionInfo", false),
     ("post", "/api/v1/devices/pairing", "A one-time pairing code (DSM session only)", None, "PairingOffer", true),
     ("delete", "/api/v1/devices/{id}", "Revoke a device", None, "object", false),
     ("post", "/api/v1/pair", "Pair a device with a code (no sign-in)", Some("PairRequest"), "PairAnswer", false),

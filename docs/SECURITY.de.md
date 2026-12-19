@@ -327,6 +327,31 @@ Socket, den `config.php` nennt.
   wird der Schlüssel lokal gelöscht, und die Kopplung auf dem NAS endet mit
   ihrer Laufzeit.
 
+## Änderungen in 0.6.12
+
+- Einen eigenen Redis- oder Datenbank-Container des Nutzers ändert der Manager
+  nur auf Wunsch, für benannte Werte, nach Vorschau und Passwort. Der Helfer
+  nimmt eine feste Liste von Einstellungen an (Speichergrenze und Richtlinie
+  von Redis; Speicher, Verbindungen, Isolation, Protokolle und Zeichensatz von
+  MariaDB), nie Pfade, Module oder Passwörter.
+- Den Container findet er selbst anhand der Adresse in `config.php`; der Agent
+  kann keinen nennen. In einer Compose-Datei darf sich nach der Änderung nur
+  der Befehl dieses Dienstes unterscheiden; das wird durch erneutes Einlesen
+  belegt.
+- Compose läuft als root und würde ausführen, was in einer Compose-Datei
+  steht. Deshalb startet der Helfer den Dienst nur, wenn der Hash von Compose
+  selbst zeigt, dass die Datei den laufenden Container beschreibt, und wenn das
+  Image das benutzte ist. Er startet nur diesen einen Dienst ohne seine
+  Abhängigkeiten, lädt nichts herunter und baut nichts.
+- Die Datei wird an Ort und Stelle geschrieben, Besitzer, Rechte und die
+  Zugriffsliste von DSM bleiben. Dateien, die jeder ändern darf, werden
+  abgelehnt. Passwörter in geänderten Zeilen sind in der Vorschau verborgen.
+- Der Kopplungscode und `GET /api/v1/connection` (nur für Angemeldete) nennen
+  die Adressen von DSM und die SHA-256 seiner Zertifikate. Eine App sendet
+  nichts an eine Adresse, deren Zertifikat weder das System kennt noch zu
+  diesen gehört. Eine Anfrage geht nur dann an die nächste Adresse, wenn keine
+  Verbindung zustande kam.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

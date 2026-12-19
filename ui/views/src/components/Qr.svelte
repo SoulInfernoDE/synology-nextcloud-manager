@@ -2,7 +2,9 @@
   import qrcode from 'qrcode-generator';
   let { text, label }: { text: string; label: string } = $props();
   const svg = $derived.by(() => {
-    const qr = qrcode(0, 'M');
+    // A long text (several addresses) needs larger squares more than it
+    // needs error correction.
+    const qr = qrcode(0, text.length > 300 ? 'L' : 'M');
     qr.addData(text);
     qr.make();
     return qr.createSvgTag({ cellSize: 5, margin: 4, scalable: true });
@@ -13,7 +15,7 @@
 
 <style>
   .qr {
-    width: 240px;
+    width: 280px;
     max-width: 100%;
     background: #fff;
     border-radius: var(--ncm-radius-s);

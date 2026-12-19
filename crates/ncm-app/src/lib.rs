@@ -72,6 +72,23 @@ async fn saved_connection(app: AppHandle, conn: State<'_, Connection>) -> Result
     let signer = signer(&app).await.map_err(|e| e.to_string())?;
     let client = Client::device(&saved, signer).map_err(|e| e.key())?;
     *conn.0.write().await = Some(client);
+    // Addresses and certificates change: ask once per start, next to the page.
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let conn = handle.state::<Connection>();
+        let learned = match conn.0.read().await.as_ref() {
+            Some(c) => c.learn().await,
+            None => return,
+        };
+        if let Ok(Some(better)) = learned {
+            let mut slot = conn.0.write().await;
+            // Still the same pairing, not a new sign-in meanwhile.
+            if slot.as_ref().is_some_and(|c| c.saved().device == better.saved().device) {
+                let _ = saved::store(&handle, &better.saved());
+                *slot = Some(better);
+            }
+        }
+    });
     Ok(Some(info(&saved)))
 }
 
@@ -125,6 +142,9 @@ async fn signer(app: &AppHandle) -> Result<Arc<dyn Signer>, String> {
 
 /// Remembers the connection and uses it from now on.
 async fn keep(app: &AppHandle, conn: &Connection, client: Client) -> Result<ConnectionInfo, String> {
+    // Which other ways lead to this NAS; without an answer the one in use.
+    let learned = tokio::time::timeout(std::time::Duration::from_secs(20), client.learn()).await;
+    let client = if let Ok(Ok(Some(better))) = learned { better } else { client };
     let saved = client.saved();
     saved::store(app, &saved).map_err(|e| e.to_string())?;
     *conn.0.write().await = Some(client);
@@ -149,7 +169,11 @@ async fn trust_certificate(app: AppHandle, url: String, fingerprint: String) -> 
     if fingerprint.len() != 64 || !fingerprint.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("error-invalid".into());
     }
-    saved::store(&app, &Saved { base: url, pin: Some(fingerprint.to_ascii_lowercase()), device: None }).map_err(|e| e.to_string())
+    saved::store(
+        &app,
+        &Saved { base: url, pin: Some(fingerprint.to_ascii_lowercase()), device: None, addresses: Vec::new(), pins: Vec::new() },
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

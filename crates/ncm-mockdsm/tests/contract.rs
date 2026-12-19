@@ -2139,9 +2139,19 @@ async fn devices_sign_their_requests() {
     let mut payload: Value = serde_json::from_str(qr).unwrap();
     payload["url"] = json!(format!("{}{}", mock.base(), ncm_client::GATEWAY));
     payload["pin"] = json!("");
+    // The code names the local network first, then the internet.
+    let ways: Vec<String> = serde_json::from_value(payload["addresses"].clone()).unwrap();
+    assert_eq!(ways.last().map(String::as_str), Some("https://nas.example.com:5001"), "{ways:?}");
+    // Nobody answers at the first address: the next one is used.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    payload["addresses"] = json!([format!("http://{closed}"), mock.base()]);
     let key: Arc<dyn ncm_client::Signer> = Arc::new(SoftwareKey::generate());
     let (device, answer) = Client::pair(&payload.to_string(), "Phone", key.clone()).await.unwrap();
     assert_eq!(answer.user, ADMIN);
+    // Both addresses are kept, and a later start finds the NAS again.
+    assert_eq!(device.saved().addresses.len(), 2);
+    let later = Client::device(&device.saved(), key.clone()).unwrap();
+    assert_eq!(later.info().await.unwrap().session.user, ADMIN);
     let info = device.info().await.unwrap();
     assert_eq!(info.session.mode, ncm_api::AuthMode::Device);
     // The query is part of the signed text.
@@ -2187,6 +2197,155 @@ async fn devices_sign_their_requests() {
     assert_eq!((own.status, own.body["removed"].as_bool()), (200, Some(true)), "{own:?}");
     let after = device.call("GET", "/api/v1/info", None).await.unwrap();
     assert_eq!((after.status, after.body["code"].as_str()), (401, Some("auth-unknown-device")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apps_learn_every_way_to_the_nas() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let ways = c.call("GET", "/api/v1/connection", None).await.unwrap().body;
+    conforms("ConnectionInfo", &ways);
+    assert_eq!(ways["internet"], "https://nas.example.com:5001", "DSM's own external address");
+    assert!(!ways["local"].as_array().unwrap().contains(&ways["internet"]), "{ways}");
+    // The user's own address wins, in one form; nonsense is refused.
+    c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+    let mut settings = c.call("GET", "/api/v1/settings", None).await.unwrap().body;
+    for bad in ["http://nas.example.org", "nas.example.org/path", "user@nas.example.org"] {
+        settings["internet_address"] = json!(bad);
+        let r = c.call("PUT", "/api/v1/settings", Some(settings.clone())).await.unwrap();
+        assert_eq!((r.status, r.body["message"].as_str()), (400, Some("error-internet-address")), "{bad}");
+    }
+    settings["internet_address"] = json!(" nas.example.org:8443/ ");
+    let saved = c.call("PUT", "/api/v1/settings", Some(settings.clone())).await.unwrap();
+    assert_eq!(saved.body["internet_address"], "https://nas.example.org:8443");
+    let better = c.learn().await.unwrap().expect("new addresses");
+    let all = better.saved().addresses;
+    assert_eq!(all.last().map(String::as_str), Some("https://nas.example.org:8443"), "{all:?}");
+    // The address in use stays one of them, before the internet.
+    assert!(all.iter().position(|a| *a == mock.base()).is_some_and(|i| i + 1 < all.len()), "{all:?}");
+    // Nothing new: nothing to store again.
+    assert!(better.learn().await.unwrap().is_none());
+    // Empty: no address from the internet, whatever DSM has.
+    settings["internet_address"] = json!("");
+    c.call("PUT", "/api/v1/settings", Some(settings)).await.unwrap();
+    assert_eq!(c.call("GET", "/api/v1/connection", None).await.unwrap().body["internet"], Value::Null);
+}
+
+/// A Redis and a database of the user's own: left alone until asked, then
+/// only the values asked for, with a preview, a password and undo.
+#[tokio::test(flavor = "multi_thread")]
+async fn own_services_take_values_on_request() {
+    const COMPOSE: &str = "services:\n  cache:\n    image: redis:latest\n    command: redis-server --port 0 --requirepass geheim123\n  db:\n    image: mariadb:11.8\n";
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let own = |name: &str, problem: Option<&str>| {
+        Some(ncm_api::OwnServiceInfo {
+            container: name.into(),
+            project: "stack".into(),
+            file: "/volume1/docker/stack/compose.yaml".into(),
+            problem: problem.map(str::to_string),
+        })
+    };
+    {
+        let mut nas = mock.nas.lock().unwrap();
+        nas.own_compose = COMPOSE.into();
+        let o = &mut nas.observed;
+        o.system_config.insert("dbhost".into(), json!("localhost:/volume1/docker/stack/sockets/mysqld.sock"));
+        o.system_config.insert("redis".into(), json!({ "host": "/volume1/docker/stack/sockets/redis.sock", "port": 0 }));
+        o.system_config.insert("memcache.locking".into(), json!("\\OC\\Memcache\\Redis"));
+        o.redis = Some(ncm_api::RedisInfo { maxmemory: Some(0), used_memory: Some(3 << 20), ..Default::default() });
+        o.database = Some(ncm_api::DatabaseInfo {
+            kind: "mysql".into(),
+            version: Some("11.8.9-MariaDB".into()),
+            variables: [("transaction_isolation", "REPEATABLE-READ"), ("innodb_buffer_pool_size", "134217728")]
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .into(),
+            ..Default::default()
+        });
+        o.own_redis = own("my-cache", None);
+        o.own_database = own("my-db", Some("own-problem-differs"));
+    }
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    let check = async || {
+        let job = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+        assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+        c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body
+    };
+    let find = |d: &Value, name: &str| d["findings"].as_array().unwrap().iter().find(|f| f["id"] == name && f["severity"] != "ok").cloned();
+    let detail = check().await;
+    conforms("InstanceDetail", &detail);
+    // Redis: the button next to the guide. The database: why it cannot.
+    let f = find(&detail, "perf.redis_unlimited").expect("no limit");
+    assert_eq!((f["fixable"].as_bool(), f["own_service"].as_str()), (Some(true), Some("my-cache")), "{f}");
+    assert_eq!(f["guide"]["text"], "guide-redis-own");
+    let f = find(&detail, "db.transaction_isolation").expect("isolation");
+    assert_eq!((f["fixable"].as_bool(), f["guide"]["note"].as_str()), (Some(false), Some("own-problem-differs")), "{f}");
+
+    // The preview: one change, no password, nothing done yet.
+    let plan =
+        c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({ "findings": ["perf.redis_unlimited"] }))).await.unwrap().body;
+    let changes = plan["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1, "{plan}");
+    assert_eq!((changes[0]["title"].as_str(), changes[0]["args"]["container"].as_str()), (Some("change-own-redis"), Some("my-cache")));
+    let diff = changes[0]["diff"].as_str().unwrap();
+    assert!(diff.contains("--maxmemory ") && diff.contains("noeviction") && !diff.contains("geheim123"), "{diff}");
+    assert_eq!(mock.nas.lock().unwrap().own_compose, COMPOSE);
+    let apply =
+        async |plan: &Value| c.call("POST", &format!("/api/v1/instances/{id}/apply"), Some(json!({ "plan": plan["id"] }))).await.unwrap();
+    assert_eq!(apply(&plan).await.status, 403, "needs the password");
+    c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+
+    // The file changed after the preview: nothing is written.
+    mock.nas.lock().unwrap().own_compose.push_str("# mine\n");
+    let job = apply(&plan).await.body;
+    let done = wait_job(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!((done["state"].as_str(), done["error"]["message"].as_str()), (Some("failed"), Some("error-own-changed")), "{done}");
+    mock.nas.lock().unwrap().own_compose = COMPOSE.into();
+
+    let plan =
+        c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({ "findings": ["perf.redis_unlimited"] }))).await.unwrap().body;
+    let job = apply(&plan).await.body;
+    assert_eq!(wait_job(&c, job["id"].as_str().unwrap()).await["state"], "done");
+    let now = mock.nas.lock().unwrap().own_compose.clone();
+    assert!(now.contains("--requirepass geheim123 --maxmemory ") && now.ends_with("  db:\n    image: mariadb:11.8\n"), "{now}");
+    let detail = check().await;
+    assert!(find(&detail, "perf.redis_unlimited").is_none());
+    // Undo brings the file back.
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/restore"), Some(json!({ "backup": plan["id"] }))).await.unwrap();
+    assert_eq!(job.status, 200, "{job:?}");
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    assert_eq!(mock.nas.lock().unwrap().own_compose, COMPOSE);
+
+    // The database, once the way is free: from the settings page, only the
+    // value that is asked for.
+    mock.nas.lock().unwrap().observed.own_database = own("my-db", None);
+    let detail = check().await;
+    let report = c.call("GET", &format!("/api/v1/instances/{id}/settings"), None).await.unwrap().body;
+    conforms("SettingsReport", &report);
+    assert_eq!((report["database_managed"].as_bool(), report["database_own"].as_str()), (Some(false), Some("my-db")));
+    let mut profile = detail["profile"].clone();
+    profile["database"]["buffer_pool_size"] = json!("1G");
+    let body = json!({ "profile": profile, "areas": ["database"], "only": ["database.buffer_pool_size"] });
+    let plan = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(body)).await.unwrap().body;
+    let changes = plan["changes"].as_array().unwrap();
+    assert_eq!((changes.len(), changes[0]["title"].as_str()), (1, Some("change-own-database")), "{plan}");
+    assert_eq!(plan["maintenance"], true);
+    let diff = changes[0]["diff"].as_str().unwrap();
+    assert!(diff.contains("+    command: mariadbd --innodb-buffer-pool-size=1G") && !diff.contains("isolation"), "{diff}");
+    // It does not start with them: told, and maintenance mode is over.
+    mock.nas.lock().unwrap().own_start_fails = true;
+    let job = apply(&plan).await.body;
+    let done = wait_job(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(done["error"]["message"], "error-own-reverted", "{done}");
+    // Everything asked of the helper passes its own checks.
+    for r in &mock.nas.lock().unwrap().requests {
+        ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

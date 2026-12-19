@@ -119,6 +119,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/audit", get(audit_list))
         .route("/api/v1/devices", get(devices))
         .route("/api/v1/devices/pairing", post(pairing))
+        .route("/api/v1/connection", get(connection))
         .route("/api/v1/devices/{id}", axum::routing::delete(revoke))
         .route("/api/v1/auth/step-up", post(step_up))
         .route("/api/v1/settings", get(settings).put(put_settings))
@@ -1216,6 +1217,58 @@ async fn devices(State(app): State<Arc<App>>) -> R<Vec<Device>> {
     Ok(Json(app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner).devices.iter().map(|d| d.device.clone()).collect()))
 }
 
+/// Address of this NAS in the local network. Nothing is sent: connecting a
+/// UDP socket only makes the system choose the interface.
+fn lan_address() -> Option<std::net::IpAddr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    s.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+}
+
+/// How apps reach this NAS. `window` is the address DSM is open at now.
+fn connection_info(app: &App, window: &str) -> ncm_api::ConnectionInfo {
+    use ncm_core::pairing::{api_address, base_address, relay_host};
+    let (mut facts, set) = app.store.read(|s| (s.system.clone(), s.settings.internet_address.clone()));
+    if facts.dsm_https_port == 0 {
+        // Not asked since the update to the version that knows addresses.
+        facts = crate::engine::facts(app);
+    }
+    let internet = match set {
+        Some(a) => Some(a).filter(|a| !a.is_empty()),
+        None => Some(facts.external_address.clone()).filter(|a| !a.is_empty()),
+    };
+    let window = api_address(window).filter(|(h, _)| !relay_host(h) && h != "localhost" && !h.starts_with("127."));
+    let port = if facts.dsm_https_port > 0 { facts.dsm_https_port } else { window.as_ref().map_or(5001, |(_, p)| *p) };
+    let mut local: Vec<String> = Vec::new();
+    for (host, port) in lan_address().map(|ip| (ip.to_string(), port)).into_iter().chain(window) {
+        let host = if host.contains(':') { format!("[{host}]") } else { host };
+        if let Some(a) = base_address(&format!("{host}:{port}"))
+            && !local.contains(&a)
+            && internet.as_ref() != Some(&a)
+        {
+            local.push(a);
+        }
+    }
+    let mut pins: Vec<String> = Vec::new();
+    for a in local.iter().chain(&internet) {
+        let name = a.trim_start_matches("https://").rsplit_once(':').map_or(a.trim_start_matches("https://"), |(h, _)| h);
+        if let Some(pin) = crate::localdsm::own_certificate_pin(name.trim_matches(['[', ']']), port)
+            && !pins.contains(&pin)
+        {
+            pins.push(pin);
+        }
+    }
+    ncm_api::ConnectionInfo { local, internet, pins }
+}
+
+async fn connection(State(app): State<Arc<App>>) -> R<ncm_api::ConnectionInfo> {
+    let window = app.public_url.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    tokio::task::spawn_blocking(move || connection_info(&app, &window))
+        .await
+        .map(Json)
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))
+}
+
 async fn pairing(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<ncm_api::PairingOffer> {
     if caller.mode != AuthMode::DsmSession {
         return Err(fail(StatusCode::FORBIDDEN, "pairing-from-dsm-only"));
@@ -1227,8 +1280,13 @@ async fn pairing(State(app): State<Arc<App>>, Extension(caller): Extension<Calle
     let url = app.public_url.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     let host = url.trim_start_matches("https://").split('/').next().unwrap_or("127.0.0.1:5001").to_string();
     let (h, port) = host.rsplit_once(':').map_or((host.clone(), 443), |(h, p)| (h.to_string(), p.parse().unwrap_or(443)));
-    let pin = tokio::task::spawn_blocking(move || crate::localdsm::certificate_pin(&h, port)).await.ok().flatten().unwrap_or_default();
-    let offer = app.pairings.offer(&caller.user, &url, &pin, ncm_core::now());
+    let (app2, window) = (Arc::clone(&app), url.clone());
+    let (pin, ways) = tokio::task::spawn_blocking(move || {
+        (crate::localdsm::certificate_pin(&h, port).unwrap_or_default(), connection_info(&app2, &window))
+    })
+    .await
+    .unwrap_or_default();
+    let offer = app.pairings.offer(&caller.user, &url, &pin, ways, ncm_core::now());
     record(&app, &caller, "pairing-offer", "", "ok");
     Ok(Json(offer))
 }
@@ -1355,6 +1413,10 @@ async fn put_settings(State(app): State<Arc<App>>, Extension(caller): Extension<
     }
     if new.drift_check_hours > 24 * 7 || !(1..=365).contains(&new.device_lifetime_days) {
         return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let mut new = new;
+    if let Some(a) = new.internet_address.as_mut().filter(|a| !a.trim().is_empty()) {
+        *a = ncm_core::pairing::base_address(a).ok_or_else(|| fail(StatusCode::BAD_REQUEST, "internet-address"))?;
     }
     app.store.write(|s| s.settings = new.clone());
     record(&app, &caller, "settings", "", &format!("remote_access={}", new.remote_access));

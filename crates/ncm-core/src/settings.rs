@@ -938,6 +938,7 @@ mod tests {
             own_choice: false,
             settings: Vec::new(),
             guide: None,
+            own_service: None,
         }];
         soften(&mut findings, &s, &[]);
         assert_eq!((findings[0].severity, findings[0].own_choice), (Severity::Info, true));

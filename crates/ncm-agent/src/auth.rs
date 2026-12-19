@@ -235,12 +235,19 @@ pub struct Pairings {
 
 impl Pairings {
     /// A new one-time code for `user`.
-    pub fn offer(&self, user: &str, url: &str, pin: &str, now: u64) -> PairingOffer {
+    pub fn offer(&self, user: &str, url: &str, pin: &str, ways: ncm_api::ConnectionInfo, now: u64) -> PairingOffer {
         let code = random_token(20);
         let expires_at = now + PAIRING_SECONDS;
         let hash = hex::encode(Sha256::digest(code.as_bytes()));
         self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(hash, (user.to_string(), expires_at));
-        let payload = ncm_api::PairingPayload { v: 1, url: url.into(), pin: pin.into(), code: code.clone() };
+        let payload = ncm_api::PairingPayload {
+            v: 1,
+            url: url.into(),
+            pin: pin.into(),
+            code: code.clone(),
+            addresses: ways.local.into_iter().chain(ways.internet).collect(),
+            pins: ways.pins.into_iter().filter(|p| p != pin).collect(),
+        };
         PairingOffer { qr: serde_json::to_string(&payload).unwrap_or_default(), code, expires_at }
     }
 
@@ -367,10 +374,10 @@ mod tests {
     #[test]
     fn pairing_codes_are_single_use() {
         let p = Pairings::default();
-        let offer = p.offer("admin", "https://nas.example.com:5001/x", "ab", 100);
+        let offer = p.offer("admin", "https://nas.example.com:5001/x", "ab", ncm_api::ConnectionInfo::default(), 100);
         assert_eq!(p.redeem(&offer.code, 200).as_deref(), Some("admin"));
         assert_eq!(p.redeem(&offer.code, 200), None);
-        let late = p.offer("admin", "u", "ab", 100);
+        let late = p.offer("admin", "u", "ab", ncm_api::ConnectionInfo::default(), 100);
         assert_eq!(p.redeem(&late.code, 100 + PAIRING_SECONDS + 1), None);
     }
 

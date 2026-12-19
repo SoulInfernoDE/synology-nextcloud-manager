@@ -464,6 +464,7 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
     } else {
         o.docker = docker_info(&i.container);
     }
+    (o.own_redis, o.own_database) = super::own::look(&o, if i.kind == InstanceKind::Docker { &i.container } else { "" });
     o.sysctl = sysctl_values();
     let own = std::fs::read_to_string(ncm_core::config::sysctl::FILE).unwrap_or_default();
     o.sysctl_managed = own.contains(blocks::BEGIN);

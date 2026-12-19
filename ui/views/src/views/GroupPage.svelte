@@ -18,7 +18,9 @@
   // A check about a setting is fixed by that setting's recommendation, so
   // the preview shows exactly that change.
   function fix(f: Finding) {
-    if (f.settings?.length) improving = f.settings;
+    // A service of the user's own takes the values of the check's guide.
+    if (f.own_service) fixing = [f.id];
+    else if (f.settings?.length) improving = f.settings;
     else fixing = [f.id];
   }
   const adopted = $derived(!!s.current?.adopted);

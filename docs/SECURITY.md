@@ -310,6 +310,29 @@ its empty database through the socket that `config.php` names.
 - "Disconnect" revokes the device's own pairing. Without a network the key is
   deleted locally and the pairing on the NAS ends by its lifetime.
 
+## Changes in 0.6.12
+
+- The manager changes a Redis or database container of the user's own only on
+  request, for named values, after a preview and the password. The helper
+  accepts a fixed list of settings (memory limit and policy of Redis; memory,
+  connections, isolation, logs and character set of MariaDB), never paths,
+  modules or passwords.
+- It finds the container itself, by the address in `config.php`; the agent
+  cannot name one. In a Compose file only the command of that service may
+  differ after the edit; the file is parsed again to prove it.
+- Compose runs as root and would carry out whatever a Compose file says. So
+  the helper starts the service only if Compose's own hash says that the file
+  describes the running container, and if the image is the one in use. It
+  starts this one service without its dependencies, downloads nothing and
+  builds nothing.
+- The file is written in place, so owner, mode and DSM's access list stay.
+  Files everyone may write to are refused. Passwords in changed lines are
+  hidden in the preview.
+- The pairing code and `GET /api/v1/connection` (signed-in callers only) name
+  DSM's addresses and the SHA-256 of its certificates. An app sends nothing to
+  an address whose certificate is neither trusted by the system nor one of
+  these. A request moves to the next address only if no connection came about.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

@@ -22,6 +22,8 @@ export interface Settings {
   remote_access: boolean;
   drift_check_hours: number;
   device_lifetime_days: number;
+  /** Address from the internet; `null`: DSM's own, empty: none. */
+  internet_address?: string | null;
 }
 
 export interface SystemFacts {
@@ -47,6 +49,8 @@ export interface SystemFacts {
     total_bytes: number;
     ssd: boolean;
   }[];
+  dsm_https_port?: number;
+  external_address?: string;
 }
 
 export interface Info {
@@ -101,6 +105,8 @@ export interface Finding {
   settings?: string[];
   /** What to do where the manager changes nothing itself. */
   guide?: Guide;
+  /** Container of the user's own the manager can put the guide's values in. */
+  own_service?: string;
 }
 
 export interface Guide {
@@ -108,6 +114,8 @@ export interface Guide {
   args?: Args;
   snippets?: { title: string; text: string }[];
   page?: string;
+  /** Why the manager cannot put the lines in itself. */
+  note?: string;
 }
 
 export interface LogGroup {
@@ -201,6 +209,8 @@ export interface SettingsReport {
   recommended: Profile;
   /** The manager may write the database's settings. */
   database_managed: boolean;
+  /** The user's own database container, if the manager may be asked to set it. */
+  database_own?: string | null;
   /** The target as `[mysqld]` lines for a database the user runs. */
   database_snippet: string;
 }

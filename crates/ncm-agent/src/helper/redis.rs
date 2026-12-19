@@ -132,16 +132,24 @@ fn version_of(bin: &str) -> Option<String> {
 
 /// What `docker inspect` says about a container, as far as it matters here.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct ContainerInfo {
-    name: String,
-    image: String,
-    managed: bool,
-    running: bool,
+pub(super) struct ContainerInfo {
+    pub(super) name: String,
+    pub(super) image: String,
+    /// Id of the image the container was made from.
+    pub(super) image_id: String,
+    pub(super) managed: bool,
+    pub(super) running: bool,
+    /// Compose's hash of the settings the container was made with.
+    pub(super) hash: String,
+    /// Folder of the Compose project, and its file of variables if named.
+    pub(super) folder: String,
+    pub(super) env_file: Option<String>,
+    pub(super) own: ncm_core::own_service::OwnContainer,
     project: String,
     service: String,
     /// Folders and files of the NAS the container sees, links resolved.
     mounts: Vec<String>,
-    /// Ports published on the NAS for Redis' port 6379.
+    /// Ports published on the NAS for Redis' port 6379 or MariaDB's 3306.
     ports: Vec<u16>,
     addresses: Vec<String>,
 }
@@ -154,13 +162,33 @@ impl ContainerInfo {
         Self {
             name: text("/Name").trim_start_matches('/').to_string(),
             image: text("/Config/Image"),
-            managed: label(LABEL) == "cache",
+            image_id: text("/Image"),
+            managed: matches!(label(LABEL).as_str(), "cache" | "database"),
+            hash: label("com.docker.compose.config-hash"),
+            folder: label("com.docker.compose.project.working_dir"),
+            env_file: Some(label("com.docker.compose.project.environment_file")).filter(|f| !f.is_empty()),
+            own: ncm_core::own_service::OwnContainer {
+                command: list("/Config/Cmd").iter().filter_map(Value::as_str).map(str::to_string).collect(),
+                binds: list("/Mounts")
+                    .iter()
+                    .filter(|m| m.get("Type").and_then(Value::as_str) == Some("bind"))
+                    .filter_map(|m| Some((m.get("Source")?.as_str()?.to_string(), m.get("Destination")?.as_str()?.to_string())))
+                    .collect(),
+                project: label("com.docker.compose.project"),
+                service: label("com.docker.compose.service"),
+                config_files: label("com.docker.compose.project.config_files")
+                    .split(',')
+                    .filter(|f| !f.is_empty())
+                    .map(str::to_string)
+                    .collect(),
+            },
             running: text("/State/Status") == "running",
             project: label("com.docker.compose.project"),
             service: label("com.docker.compose.service"),
             mounts: list("/Mounts").iter().filter_map(|m| m.get("Source").and_then(Value::as_str)).map(real_path).collect(),
-            ports: list("/NetworkSettings/Ports/6379~1tcp")
+            ports: ["6379", "3306"]
                 .iter()
+                .flat_map(|port| list(&format!("/NetworkSettings/Ports/{port}~1tcp")))
                 .filter_map(|p| p.get("HostPort").and_then(Value::as_str).and_then(|p| p.parse().ok()))
                 .collect(),
             addresses: c
@@ -175,12 +203,16 @@ impl ContainerInfo {
         }
     }
 
-    fn is_redis(&self) -> bool {
+    pub(super) fn is_redis(&self) -> bool {
         self.image.split(['/', ':', '@']).any(|part| part == "redis" || part.starts_with("redis-"))
+    }
+
+    pub(super) fn is_database(&self) -> bool {
+        self.image.split(['/', ':', '@']).any(|part| part == "mariadb" || part == "mysql")
     }
 }
 
-fn containers() -> Vec<ContainerInfo> {
+pub(super) fn containers() -> Vec<ContainerInfo> {
     let docker = "/usr/local/bin/docker";
     let ps = Run::new(docker, ["ps", "-a", "--format", "{{.Names}}"]).timeout(30).run();
     ps.stdout
@@ -199,7 +231,7 @@ fn real_path(path: &str) -> String {
     std::fs::canonicalize(path).map_or_else(|_| path.to_string(), |p| p.to_string_lossy().into_owned())
 }
 
-fn resolved(u: &RedisUse) -> RedisUse {
+pub(super) fn resolved(u: &RedisUse) -> RedisUse {
     RedisUse { host: if u.host.starts_with('/') { real_path(&u.host) } else { u.host.clone() }, ..u.clone() }
 }
 
@@ -207,12 +239,13 @@ fn is_loopback(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "::1")
 }
 
-/// Which Redis container an installation reaches at its configured address:
+/// Which Redis (or database) container an installation reaches at its
+/// configured address; `port` is the service's own:
 /// - a socket lies in a folder the container mounts (the closest wins),
 /// - a port of the NAS is published by the container,
 /// - for an installation in a container, the name is the container's or its
 ///   service's in the same Compose project.
-fn container_of(u: &RedisUse, app: Option<&ContainerInfo>, redis: &[&ContainerInfo]) -> Option<usize> {
+pub(super) fn container_of(u: &RedisUse, app: Option<&ContainerInfo>, redis: &[&ContainerInfo], port: u16) -> Option<usize> {
     if u.host.starts_with('/') {
         let below = |mount: &str| u.host == mount || u.host.strip_prefix(mount).is_some_and(|rest| rest.starts_with('/'));
         return redis
@@ -224,7 +257,7 @@ fn container_of(u: &RedisUse, app: Option<&ContainerInfo>, redis: &[&ContainerIn
     }
     if u.container.is_empty() {
         return redis.iter().position(|c| {
-            (is_loopback(&u.host) && c.running && c.ports.contains(&u.port)) || (u.port == 6379 && c.addresses.contains(&u.host))
+            (is_loopback(&u.host) && c.running && c.ports.contains(&u.port)) || (u.port == port && c.addresses.contains(&u.host))
         });
     }
     redis
@@ -321,7 +354,7 @@ pub fn sources(uses: &[RedisUse]) -> Result<Value, String> {
     let mut used: Vec<Vec<&RedisUse>> = vec![Vec::new(); redis.len()];
     for u in uses {
         let app = all.iter().find(|c| !u.container.is_empty() && c.name == u.container);
-        if let Some(i) = container_of(&resolved(u), app, &redis) {
+        if let Some(i) = container_of(&resolved(u), app, &redis, 6379) {
             used[i].push(u);
         } else if let Some(c) = list.iter_mut().find(|c| c.kind == RedisCandidateKind::Package)
             && u.container.is_empty()
@@ -433,18 +466,18 @@ mod tests {
         let all = [&forge, &cloud, &tcp];
         let at = |host: &str, port: u16| RedisUse { name: "cloud".into(), host: host.into(), port, container: String::new() };
         let sock = "/volume9/docker/cloud-stack/sockets/redis/redis.sock";
-        assert_eq!(container_of(&at(sock, 0), None, &all), Some(1));
+        assert_eq!(container_of(&at(sock, 0), None, &all, 6379), Some(1));
         // The closest folder wins when another container sees the parent.
         let parent = inspect("backup_redis", "x", "redis", "/volume9/docker", "");
-        assert_eq!(container_of(&at(sock, 0), None, &[&parent, &cloud]), Some(1));
+        assert_eq!(container_of(&at(sock, 0), None, &[&parent, &cloud], 6379), Some(1));
         // Names only resemble each other.
-        assert_eq!(container_of(&at("/volume9/docker/forge/redis-2/redis.sock", 0), None, &all), None);
-        assert_eq!(container_of(&at("127.0.0.1", 6390), None, &all), Some(2));
-        assert_eq!(container_of(&at("127.0.0.1", 6379), None, &all), None);
+        assert_eq!(container_of(&at("/volume9/docker/forge/redis-2/redis.sock", 0), None, &all, 6379), None);
+        assert_eq!(container_of(&at("127.0.0.1", 6390), None, &all, 6379), Some(2));
+        assert_eq!(container_of(&at("127.0.0.1", 6379), None, &all, 6379), None);
         // In containers the service name counts within the same project.
         let app = ContainerInfo { name: "other-app-1".into(), project: "other".into(), ..ContainerInfo::default() };
         let inside = RedisUse { container: "other-app-1".into(), ..at("redis", 6379) };
-        assert_eq!(container_of(&inside, Some(&app), &all), Some(2));
+        assert_eq!(container_of(&inside, Some(&app), &all, 6379), Some(2));
     }
 
     #[test]

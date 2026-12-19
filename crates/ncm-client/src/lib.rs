@@ -111,6 +111,7 @@ impl Signer for SoftwareKey {
 }
 
 /// How requests are authenticated.
+#[derive(Clone)]
 pub enum Auth {
     Session { sid: String, token: String },
     Device { id: String, signer: Arc<dyn Signer> },
@@ -126,12 +127,25 @@ pub struct Saved {
     pub pin: Option<String>,
     /// Paired device id; `None` for DSM account sign-ins.
     pub device: Option<String>,
+    /// All addresses in the order they are tried: local network, internet.
+    /// Empty: only `base`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<String>,
+    /// More certificates of this NAS.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<String>,
 }
 
 /// A connection to the agent on one NAS.
 pub struct Client {
+    /// With more than one address the others get little time to answer.
+    quick: reqwest::Client,
     http: reqwest::Client,
     base: url::Url,
+    /// The addresses to try, in order, and the one that worked last.
+    addresses: Vec<url::Url>,
+    at: std::sync::atomic::AtomicUsize,
+    pins: Vec<String>,
     auth: Auth,
     /// DSM's session next to a pairing made while signed in: DSM's own Web
     /// API (the helper's task) needs one. Never saved.
@@ -167,24 +181,99 @@ fn is_local_test_host(host: &str) -> bool {
 impl Client {
     /// A client for `base` (DSM's address) with an optional pinned certificate.
     pub fn new(base: &str, pin: Option<String>, auth: Auth) -> Result<Self, Error> {
+        Self::with_ways(base, pin, &[], &[], auth)
+    }
+
+    /// A client that knows more than one way to the NAS.
+    fn with_ways(base: &str, pin: Option<String>, addresses: &[String], pins: &[String], auth: Auth) -> Result<Self, Error> {
         let base = normalize_base(base)?;
-        let (http, verdict) = pin::http_client(pin.clone()).map_err(|e| Error::Network(e.to_string()))?;
-        Ok(Self { http, base, auth, session: None, pin, verdict })
+        // An address that cannot be used is no reason to give up the others.
+        let mut list: Vec<url::Url> = Vec::new();
+        for a in addresses.iter().filter_map(|a| normalize_base(a).ok()) {
+            if !list.contains(&a) {
+                list.push(a);
+            }
+        }
+        if list.is_empty() {
+            list.push(base.clone());
+        }
+        let known: Vec<String> = pin.iter().chain(pins).cloned().collect();
+        let (http, quick, verdict) = pin::http_clients(known).map_err(|e| Error::Network(e.to_string()))?;
+        Ok(Self { quick, http, base, addresses: list, at: 0.into(), pins: pins.to_vec(), auth, session: None, pin, verdict })
     }
 
     pub fn saved(&self) -> Saved {
+        let text = |u: &url::Url| u.as_str().trim_end_matches('/').to_string();
         Saved {
-            base: self.base.as_str().trim_end_matches('/').to_string(),
+            base: text(&self.base),
             pin: self.pin.clone(),
             device: match &self.auth {
                 Auth::Device { id, .. } => Some(id.clone()),
                 _ => None,
             },
+            addresses: if self.addresses.len() == 1 && self.addresses[0] == self.base {
+                Vec::new()
+            } else {
+                self.addresses.iter().map(text).collect()
+            },
+            pins: self.pins.clone(),
         }
     }
 
-    fn url(&self, path: &str) -> String {
-        format!("{}{}{}", self.base.as_str().trim_end_matches('/'), GATEWAY, path)
+    /// Asks the NAS how it is reached now and answers with a client that
+    /// knows: the local network first, then the internet. `None` if nothing
+    /// is new (or the manager there is older than 0.6.12).
+    pub async fn learn(&self) -> Result<Option<Self>, Error> {
+        let ways: ncm_api::ConnectionInfo = match self.json("GET", ncm_api::paths::CONNECTION, None).await {
+            Err(Error::Api { status: 404, .. }) => return Ok(None),
+            other => other?,
+        };
+        let mut addresses = ways.local;
+        let base = self.base.as_str().trim_end_matches('/').to_string();
+        // The address someone typed stays a way, before the internet one.
+        if !addresses.contains(&base) && ways.internet.as_ref() != Some(&base) {
+            addresses.push(base.clone());
+        }
+        addresses.extend(ways.internet);
+        let pins: Vec<String> = ways.pins.into_iter().filter(|p| self.pin.as_ref() != Some(p)).collect();
+        // Without an answer about certificates the known ones stay.
+        let pins = if pins.is_empty() { self.pins.clone() } else { pins };
+        let mut new = Self::with_ways(&base, self.pin.clone(), &addresses, &pins, self.auth.clone())?;
+        new.session.clone_from(&self.session);
+        Ok((new.saved() != self.saved()).then_some(new))
+    }
+
+    /// Sends what `build` makes for an address: first where it worked last,
+    /// then the others in order. Only a connection that never came about
+    /// moves on, so nothing is ever sent twice.
+    async fn send(
+        &self,
+        build: impl Fn(&reqwest::Client, &str) -> Result<reqwest::RequestBuilder, Error>,
+    ) -> Result<reqwest::Response, Error> {
+        use std::sync::atomic::Ordering;
+        let last = self.at.load(Ordering::Relaxed).min(self.addresses.len() - 1);
+        let order: Vec<usize> = std::iter::once(last).chain((0..self.addresses.len()).filter(|i| *i != last)).collect();
+        let mut failed = Error::Address;
+        for (n, i) in order.iter().enumerate() {
+            let http = if n + 1 < order.len() { &self.quick } else { &self.http };
+            if let Ok(mut v) = self.verdict.lock() {
+                *v = None;
+            }
+            match build(http, self.addresses[*i].as_str().trim_end_matches('/'))?.send().await {
+                Ok(r) => {
+                    self.at.store(*i, Ordering::Relaxed);
+                    return Ok(r);
+                }
+                Err(e) => {
+                    let never = e.is_connect();
+                    failed = self.network_error(&e);
+                    if !never {
+                        break;
+                    }
+                }
+            }
+        }
+        Err(failed)
     }
 
     fn network_error(&self, e: &reqwest::Error) -> Error {
@@ -211,8 +300,7 @@ impl Client {
         if let Some(code) = otp.filter(|c| !c.is_empty()) {
             form.push(("otp_code", code));
         }
-        let url = format!("{}/webapi/entry.cgi", client.base.as_str().trim_end_matches('/'));
-        let res = client.http.post(url).form(&form).send().await.map_err(|e| client.network_error(&e))?;
+        let res = client.send(|http, base| Ok(http.post(format!("{base}/webapi/entry.cgi")).form(&form))).await?;
         let json: serde_json::Value = res.json().await.map_err(|e| Error::Protocol(e.to_string()))?;
         if json.get("success").and_then(serde_json::Value::as_bool) != Some(true) {
             let code = json.pointer("/error/code").and_then(serde_json::Value::as_u64).unwrap_or(0);
@@ -231,7 +319,7 @@ impl Client {
         let base = format!("{}://{}", api.scheme(), api.host_str().ok_or(Error::Address)?)
             + &api.port().map(|port| format!(":{port}")).unwrap_or_default();
         let pin = (!p.pin.is_empty()).then(|| p.pin.clone());
-        Self::new(&base, pin, Auth::None)?.redeem(&p.code, name, signer).await
+        Self::with_ways(&base, pin, &p.addresses, &p.pins, Auth::None)?.redeem(&p.code, name, signer).await
     }
 
     /// Trades a pairing code for a pairing of `signer`'s key.
@@ -246,7 +334,8 @@ impl Client {
     /// Pairs this device with a code it asked for while signed in, over the
     /// address and certificate in use. The sign-in stays for DSM's Web API.
     pub async fn pair_here(&self, code: &str, name: &str, signer: Arc<dyn Signer>) -> Result<(Self, PairAnswer), Error> {
-        let mut client = Self::new(self.base.as_str(), self.pin.clone(), Auth::None)?;
+        let s = self.saved();
+        let mut client = Self::with_ways(&s.base, s.pin, &s.addresses, &s.pins, Auth::None)?;
         client.session = self.dsm_session().map(|(sid, token)| (sid.to_string(), token.to_string()));
         client.redeem(code, name, signer).await
     }
@@ -283,7 +372,7 @@ impl Client {
     /// A paired device connecting again.
     pub fn device(saved: &Saved, signer: Arc<dyn Signer>) -> Result<Self, Error> {
         let id = saved.device.clone().ok_or(Error::Address)?;
-        Self::new(&saved.base, saved.pin.clone(), Auth::Device { id, signer })
+        Self::with_ways(&saved.base, saved.pin.clone(), &saved.addresses, &saved.pins, Auth::Device { id, signer })
     }
 
     /// Calls the API; the gateway's status header wins over the HTTP status.
@@ -293,29 +382,32 @@ impl Client {
         }
         let bytes = body.as_ref().map(|b| serde_json::to_vec(b).unwrap_or_default()).unwrap_or_default();
         let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| Error::Address)?;
-        let mut req = self.http.request(m, self.url(path)).header(headers::CLIENT, "app");
-        if body.is_some() {
-            req = req.header("Content-Type", "application/json").body(bytes.clone());
-        }
-        match &self.auth {
-            Auth::Session { sid, token } => {
-                req = req.header("Cookie", format!("id={sid}")).header("X-SYNO-TOKEN", token);
+        let build = |http: &reqwest::Client, base: &str| {
+            let mut req = http.request(m.clone(), format!("{base}{GATEWAY}{path}")).header(headers::CLIENT, "app");
+            if body.is_some() {
+                req = req.header("Content-Type", "application/json").body(bytes.clone());
             }
-            Auth::Device { id, signer } => {
-                let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-                let nonce = random_nonce();
-                // Path with query, exactly as sent.
-                let text = ncm_api::canonical_request(method, path, time, &nonce, &hex::encode(Sha256::digest(&bytes)));
-                let signature = URL_SAFE_NO_PAD.encode(signer.sign(text.as_bytes())?);
-                req = req
-                    .header(headers::DEVICE, id)
-                    .header(headers::TIME, time.to_string())
-                    .header(headers::NONCE, nonce)
-                    .header(headers::SIGNATURE, signature);
+            match &self.auth {
+                Auth::Session { sid, token } => {
+                    req = req.header("Cookie", format!("id={sid}")).header("X-SYNO-TOKEN", token);
+                }
+                Auth::Device { id, signer } => {
+                    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                    let nonce = random_nonce();
+                    // Path with query, exactly as sent.
+                    let text = ncm_api::canonical_request(method, path, time, &nonce, &hex::encode(Sha256::digest(&bytes)));
+                    let signature = URL_SAFE_NO_PAD.encode(signer.sign(text.as_bytes())?);
+                    req = req
+                        .header(headers::DEVICE, id)
+                        .header(headers::TIME, time.to_string())
+                        .header(headers::NONCE, nonce)
+                        .header(headers::SIGNATURE, signature);
+                }
+                Auth::None => {}
             }
-            Auth::None => {}
-        }
-        let res = req.send().await.map_err(|e| self.network_error(&e))?;
+            Ok(req)
+        };
+        let res = self.send(build).await?;
         let status = res
             .headers()
             .get("x-ncm-status")
@@ -367,16 +459,15 @@ impl Client {
     /// Calls DSM's own Web API with the signed-in session (DSM accounts only).
     async fn webapi(&self, params: &[(&str, String)]) -> Result<serde_json::Value, Error> {
         let Some((sid, token)) = self.dsm_session() else { return Err(Error::SignIn(0)) };
-        let url = format!("{}/webapi/entry.cgi", self.base.as_str().trim_end_matches('/'));
         let res = self
-            .http
-            .post(url)
-            .header("Cookie", format!("id={sid}"))
-            .header("X-SYNO-TOKEN", token)
-            .form(params)
-            .send()
-            .await
-            .map_err(|e| self.network_error(&e))?;
+            .send(|http, base| {
+                Ok(http
+                    .post(format!("{base}/webapi/entry.cgi"))
+                    .header("Cookie", format!("id={sid}"))
+                    .header("X-SYNO-TOKEN", token)
+                    .form(params))
+            })
+            .await?;
         res.json().await.map_err(|e| Error::Protocol(e.to_string()))
     }
 

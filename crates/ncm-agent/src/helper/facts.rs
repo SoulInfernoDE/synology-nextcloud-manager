@@ -79,6 +79,7 @@ pub fn facts() -> SystemFacts {
         })
         .collect();
     let (timezone_label, timezone_group) = dsm_zone_group(&timezone);
+    let (dsm_https_port, external_address) = dsm_addresses();
     let model = std::fs::read_to_string("/proc/sys/kernel/syno_hw_version").unwrap_or_default().trim().to_string();
     SystemFacts {
         dsm_version,
@@ -100,7 +101,40 @@ pub fn facts() -> SystemFacts {
         timezone_label,
         timezone_group,
         timezone_rules: Default::default(),
+        dsm_https_port,
+        external_address,
     }
+}
+
+/// DSM's HTTPS port and the host name it is reached at from the internet:
+/// the one set for external access, the one of DSM's own domain, or DDNS.
+fn dsm_addresses() -> (u16, String) {
+    let ask = |api: &str, method: &str, version: u32| super::sys::webapi(api, method, version, &[]).unwrap_or_default();
+    let text = |v: &serde_json::Value, p: &str| v.pointer(p).and_then(|x| x.as_str()).unwrap_or_default().trim().to_string();
+    let web = ask("SYNO.Core.Web.DSM", "get", 2);
+    let port = web.get("https_port").and_then(serde_json::Value::as_u64).and_then(|p| u16::try_from(p).ok()).unwrap_or(5001);
+    let set = text(&ask("SYNO.Core.Web.DSM.External", "get", 1), "/hostname");
+    let domain = if web.get("enable_custom_domain").and_then(serde_json::Value::as_bool) == Some(true) {
+        text(&web, "/fqdn")
+    } else {
+        String::new()
+    };
+    let mut host = [set, domain].into_iter().find(|h| !h.is_empty()).unwrap_or_default();
+    if host.is_empty() {
+        let records = ask("SYNO.Core.DDNS.Record", "list", 1);
+        host = records
+            .get("records")
+            .and_then(|r| r.as_array())
+            .into_iter()
+            .flatten()
+            .filter(|r| r.get("enable").and_then(serde_json::Value::as_bool) != Some(false))
+            .find_map(|r| r.get("hostname").and_then(|h| h.as_str()).filter(|h| !h.is_empty()).map(str::to_string))
+            .unwrap_or_default();
+    }
+    // The port of the router, if DSM knows one (external access).
+    let outside = kv_file("/etc/synoinfo.conf").get("external_port_dsm_https").and_then(|p| p.parse::<u16>().ok()).filter(|p| *p > 0);
+    let address = if host.is_empty() || host.contains([':', '/']) { host } else { format!("{host}:{}", outside.unwrap_or(port)) };
+    (port, ncm_core::pairing::base_address(&address).unwrap_or_default())
 }
 
 /// DSM's time zone group: its label and the IANA zones of its cities.

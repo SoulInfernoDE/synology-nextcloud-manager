@@ -1,0 +1,332 @@
+//! Puts values into the settings of a Redis or database the user runs in a
+//! container of their own, when they ask for it (see
+//! `ncm_core::own_service` for what is edited and how).
+//!
+//! Before a Compose file is touched, Compose itself confirms that the file
+//! describes exactly the container that runs now (its configuration hash),
+//! and that the image is the one in use. So starting the service again
+//! changes the values asked for and nothing that waits in the file. If the
+//! service does not come back, the file goes back and it is started as before.
+
+use std::io::Write;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use ncm_api::OwnServiceInfo;
+use ncm_core::own_service::{self, OwnKind, Place, Values};
+use ncm_core::protocol::{OwnChange, RedisUse};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::exec::Run;
+use super::files;
+use super::redis::{ContainerInfo, container_of, containers, resolved};
+
+const DOCKER: &str = "/usr/local/bin/docker";
+/// Seconds a service may take to write its data before it is stopped hard.
+const STOP_SECONDS: &str = "180";
+
+/// How the container starts again with its new settings.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "how", rename_all = "snake_case")]
+pub enum Start {
+    Restart { container: String },
+    Recreate { container: String, project: String, folder: String, file: String, env_file: Option<String>, service: String },
+}
+
+impl Start {
+    fn container(&self) -> &str {
+        match self {
+            Self::Restart { container } | Self::Recreate { container, .. } => container,
+        }
+    }
+
+    fn compose(&self, args: &[&str]) -> Option<Vec<String>> {
+        let Self::Recreate { project, folder, file, env_file, .. } = self else { return None };
+        let mut out: Vec<String> = ["compose", "-p", project, "--project-directory", folder, "-f", file].map(String::from).to_vec();
+        if let Some(e) = env_file {
+            out.extend(["--env-file".to_string(), e.clone()]);
+        }
+        out.extend(args.iter().map(|a| (*a).to_string()));
+        Some(out)
+    }
+
+    /// Starts the service with what its files say now and waits for it.
+    pub fn run(&self) -> Result<(), String> {
+        let args = match self {
+            Self::Restart { container } => ["restart", "-t", STOP_SECONDS, container].map(String::from).to_vec(),
+            Self::Recreate { service, .. } => self
+                .compose(&["up", "-d", "--no-deps", "--no-build", "--pull", "never", "-t", STOP_SECONDS, service])
+                .ok_or("own-failed")?,
+        };
+        let out = Run::new(DOCKER, args).timeout(600).run();
+        if !out.ok() {
+            return Err(format!("own-failed: {}", ncm_core::secrets::mask_and_tail(&out.text(), 800)));
+        }
+        wait_running(self.container())
+    }
+}
+
+/// Waits until the container runs (and is healthy, if it has a check) and
+/// stays so; a service that does not like its settings ends at once.
+fn wait_running(container: &str) -> Result<(), String> {
+    let until = Instant::now() + Duration::from_secs(240);
+    let mut steady: Option<(String, Instant)> = None;
+    // Docker starts a service that ends again and again: that is a no, too.
+    let mut restarts: Option<u64> = None;
+    while Instant::now() < until {
+        let out = Run::new(
+            DOCKER,
+            [
+                "inspect",
+                "--type",
+                "container",
+                "--format",
+                "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}} {{.State.StartedAt}} {{.RestartCount}}",
+                container,
+            ],
+        )
+        .timeout(30)
+        .run();
+        let state: Vec<&str> = out.stdout.split_whitespace().collect();
+        if let Some(count) = state.get(3).and_then(|c| c.parse::<u64>().ok())
+            && count >= *restarts.get_or_insert(count) + 2
+        {
+            return Err(format!("own-failed: {}", last_words(container)));
+        }
+        match state.as_slice() {
+            ["running", "-" | "healthy", started, ..] => match &steady {
+                Some((s, since)) if s == started => {
+                    if since.elapsed() > Duration::from_secs(4) {
+                        return Ok(());
+                    }
+                }
+                _ => steady = Some(((*started).to_string(), Instant::now())),
+            },
+            ["exited" | "dead", ..] => return Err(format!("own-failed: {}", last_words(container))),
+            _ => steady = None,
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    Err(format!("own-failed: {}", last_words(container)))
+}
+
+fn last_words(container: &str) -> String {
+    let out = Run::new(DOCKER, ["logs", "--tail", "15", container]).timeout(30).run();
+    ncm_core::secrets::mask_and_tail(&out.text(), 600)
+}
+
+/// What an undo needs.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Undo {
+    pub path: String,
+    /// The content before (base64); none if the file is the manager's.
+    pub before: Option<String>,
+    /// SHA-256 of what the manager wrote.
+    pub after: String,
+    pub start: Start,
+}
+
+struct Prepared {
+    info: OwnServiceInfo,
+    path: PathBuf,
+    before: Option<String>,
+    after: String,
+    start: Start,
+}
+
+impl Prepared {
+    fn digest(&self) -> String {
+        let mut h = Sha256::new();
+        for part in [self.path.to_string_lossy().as_bytes(), self.before.as_deref().unwrap_or("\0").as_bytes(), self.after.as_bytes()] {
+            h.update((part.len() as u64).to_le_bytes());
+            h.update(part);
+        }
+        hex::encode(h.finalize())
+    }
+}
+
+/// The user's own container an installation reaches at `used`.
+fn find<'a>(kind: OwnKind, used: &RedisUse, all: &'a [ContainerInfo]) -> Option<&'a ContainerInfo> {
+    let list: Vec<&ContainerInfo> = all.iter().filter(|c| if kind == OwnKind::Redis { c.is_redis() } else { c.is_database() }).collect();
+    let app = all.iter().find(|c| !used.container.is_empty() && c.name == used.container);
+    let port = if kind == OwnKind::Redis { 6379 } else { 3306 };
+    container_of(&resolved(used), app, &list, port).map(|i| list[i]).filter(|c| !c.managed)
+}
+
+fn sha(text: &str) -> String {
+    hex::encode(Sha256::digest(text.as_bytes()))
+}
+
+/// A settings file of the NAS: on a volume, no link, and not writable for
+/// everyone (a world-writable file says nothing about who wrote it).
+fn read_settings(path: &Path) -> Result<Option<String>, String> {
+    let text = path.to_string_lossy();
+    if !ncm_core::validate::valid_volume_path(&text) {
+        return Err("own-problem-file".into());
+    }
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Ok(m) if m.file_type().is_file() && m.mode() & 0o002 == 0 && m.len() < 1 << 20 => {
+            std::fs::read_to_string(path).map(Some).map_err(|_| "own-problem-file".into())
+        }
+        _ => Err("own-problem-file".into()),
+    }
+}
+
+fn prepare(kind: OwnKind, c: &ContainerInfo, values: &Values) -> Result<Prepared, String> {
+    if !c.running {
+        return Err("own-problem-stopped".into());
+    }
+    let place = own_service::place(kind, &c.own, values)?;
+    // Links are followed once, here; the real path is used from now on.
+    let named = Path::new(place.file());
+    let path = std::fs::canonicalize(named)
+        .or_else(|_| {
+            Ok::<_, std::io::Error>(std::fs::canonicalize(named.parent().unwrap_or(named))?.join(named.file_name().unwrap_or_default()))
+        })
+        .map_err(|_| "own-problem-file")?;
+    let before = read_settings(&path)?;
+    let start = if matches!(place, Place::Command { .. }) {
+        let start = Start::Recreate {
+            container: c.name.clone(),
+            project: c.own.project.clone(),
+            folder: c.folder.clone(),
+            file: path.to_string_lossy().into_owned(),
+            env_file: c.env_file.clone(),
+            service: c.own.service.clone(),
+        };
+        let out = Run::new(DOCKER, start.compose(&["config", "--hash", &c.own.service]).unwrap_or_default()).timeout(60).run();
+        let hash = out.stdout.lines().find_map(|l| l.strip_prefix(&c.own.service)).map(str::trim).unwrap_or_default().to_string();
+        if !out.ok() || hash.is_empty() || hash != c.hash {
+            return Err("own-problem-differs".into());
+        }
+        let image = Run::new(DOCKER, ["image", "inspect", "--format", "{{.Id}}", c.image.as_str()]).timeout(30).run();
+        if image.stdout.trim() != c.image_id {
+            return Err("own-problem-image".into());
+        }
+        start
+    } else {
+        Start::Restart { container: c.name.clone() }
+    };
+    if before.is_none() && !matches!(place, Place::Own { .. }) {
+        return Err("own-problem-file".into());
+    }
+    let after = own_service::apply(kind, &c.own, &place, before.as_deref().unwrap_or_default(), values)?;
+    Ok(Prepared {
+        info: OwnServiceInfo {
+            container: c.name.clone(),
+            project: c.own.project.clone(),
+            file: path.to_string_lossy().into_owned(),
+            problem: None,
+        },
+        path,
+        before,
+        after,
+        start,
+    })
+}
+
+/// The services of an installation the user runs, and whether a value could
+/// be put in. Reads only.
+pub fn look(o: &ncm_api::Observed, container: &str) -> (Option<OwnServiceInfo>, Option<OwnServiceInfo>) {
+    let uses = [OwnKind::Redis, OwnKind::Database].map(|k| own_service::used(k, &o.system_config, "", container));
+    if uses.iter().all(Option::is_none) || !Path::new(DOCKER).exists() {
+        return (None, None);
+    }
+    let all = containers();
+    let [redis, database] = [(OwnKind::Redis, &uses[0]), (OwnKind::Database, &uses[1])].map(|(kind, used)| {
+        let c = find(kind, used.as_ref()?, &all)?;
+        // Any value shows whether the way is open.
+        let sample: Values = match kind {
+            OwnKind::Redis => vec![("maxmemory".into(), "512mb".into())],
+            OwnKind::Database => vec![("max_connections".into(), "300".into())],
+        };
+        Some(match prepare(kind, c, &sample) {
+            Ok(p) => p.info,
+            Err(e) => OwnServiceInfo {
+                container: c.name.clone(),
+                project: c.own.project.clone(),
+                file: String::new(),
+                problem: Some(if e.starts_with("own-problem-") { e } else { "own-problem-file".into() }),
+            },
+        })
+    });
+    (redis, database)
+}
+
+/// The change as a preview.
+pub fn preview(kind: OwnKind, used: &RedisUse, values: &Values) -> Result<Value, String> {
+    let all = containers();
+    let p = prepare(kind, find(kind, used, &all).ok_or("own-problem-missing")?, values)?;
+    let before = p.before.clone().unwrap_or_default();
+    serde_json::to_value(OwnChange {
+        container: p.info.container.clone(),
+        file: p.info.file.clone(),
+        diff: if before == p.after { String::new() } else { own_service::shown_diff(&before, &p.after, &p.info.file) },
+        digest: p.digest(),
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Writes a file where it stands: owner, mode and DSM's access list stay.
+fn write_in_place(path: &Path, text: &[u8]) -> Result<(), String> {
+    let nofollow = i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).unwrap_or_default();
+    let mut f = std::fs::OpenOptions::new().write(true).custom_flags(nofollow).open(path).map_err(|e| format!("write: {e}"))?;
+    f.set_len(0).and_then(|()| f.write_all(text)).and_then(|()| f.sync_all()).map_err(|e| format!("write: {e}"))
+}
+
+fn put(path: &Path, text: Option<&[u8]>) -> Result<(), String> {
+    match text {
+        None => std::fs::remove_file(path).map_err(|e| e.to_string()),
+        Some(t) if path.exists() => write_in_place(path, t),
+        Some(t) => files::write_file(path, t, 0o644, 0, 0),
+    }
+}
+
+/// Puts the values in and starts the service again. Only what the preview
+/// showed is written: `digest` names it.
+pub fn apply(kind: OwnKind, used: &RedisUse, values: &Values, digest: &str, backup: &str) -> Result<Value, String> {
+    use base64::Engine;
+    let all = containers();
+    let p = prepare(kind, find(kind, used, &all).ok_or("own-problem-missing")?, values)?;
+    if p.digest() != digest {
+        return Err("own-changed".into());
+    }
+    if p.before.as_deref() == Some(p.after.as_str()) {
+        return Ok(json!({ "changed": false }));
+    }
+    files::backup_own(
+        backup,
+        Undo {
+            path: p.info.file.clone(),
+            before: p.before.as_ref().map(|b| base64::engine::general_purpose::STANDARD.encode(b)),
+            after: sha(&p.after),
+            start: p.start.clone(),
+        },
+    )?;
+    let tried = put(&p.path, Some(p.after.as_bytes())).and_then(|()| p.start.run());
+    if let Err(e) = tried {
+        // As it was: the file first, then the service with it.
+        put(&p.path, p.before.as_deref().map(str::as_bytes))?;
+        return match p.start.run() {
+            Ok(()) => Err(format!("own-reverted: {}", e.trim_start_matches("own-failed: "))),
+            Err(_) => Err(e),
+        };
+    }
+    Ok(json!({ "changed": true, "container": p.info.container }))
+}
+
+/// Takes the values out again, if the file is as the manager left it.
+pub fn undo(u: &Undo) -> Result<(), String> {
+    use base64::Engine;
+    let path = Path::new(&u.path);
+    let now = read_settings(path)?.unwrap_or_default();
+    if sha(&now) != u.after {
+        return Err("own-changed-since".into());
+    }
+    let before = u.before.as_ref().map(|b| base64::engine::general_purpose::STANDARD.decode(b)).transpose().map_err(|e| e.to_string())?;
+    put(path, before.as_deref())?;
+    u.start.run()
+}

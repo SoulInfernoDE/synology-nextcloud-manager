@@ -58,6 +58,11 @@ over the text `NCM1\n<METHOD>\n<path with query>\n<time>\n<nonce>\n<hex sha256 o
    a name and its public key (SEC1 uncompressed, base64url).
 3. From then on it signs its requests.
 
+The pairing code names all addresses of the NAS in the order to try them
+(`addresses`: local network, then internet) and further certificates
+(`pins`). `GET /api/v1/connection` gives a signed-in app the same, so it can
+keep them current.
+
 ### Changes
 
 Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password

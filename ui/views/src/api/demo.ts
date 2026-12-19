@@ -76,7 +76,9 @@ const FINDINGS: T.Finding[] = [
   finding('perf.redis_unlimited', 'performance', 'info', {
     current: '0',
     wanted: '512mb',
-    fixable: false,
+    fixable: true,
+    needs_step_up: true,
+    own_service: 'cache',
     guide: {
       text: 'guide-redis-own',
       snippets: [
@@ -812,6 +814,7 @@ export class DemoTransport implements Transport {
           url: 'https://nas.example.com:5001/webman/3rdparty/NCManager/api.cgi',
           pin: 'ab12…',
           code,
+          addresses: ['https://192.0.2.10:5001', 'https://nas.example.com:5001'],
         }),
       });
     }

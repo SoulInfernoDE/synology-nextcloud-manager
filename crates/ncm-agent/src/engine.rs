@@ -9,6 +9,7 @@ use ncm_api::{
     SettingsArea, Severity, StepState, SystemFacts, UpdateRequest, WebServer,
 };
 use ncm_core::config::{self, apache, compose, mariadb, nginx, php, redis};
+use ncm_core::own_service::{self, OwnKind};
 use ncm_core::plan::{self, Step, Surroundings};
 use ncm_core::protocol::{BlockFile, ComposeAction, CronSpec, InstanceRef, ManagedFile, PermissionMode, Request, WebStation};
 use ncm_core::rules::{self, Fix};
@@ -23,8 +24,8 @@ pub type Outcome = Result<Option<Value>, ApiError>;
 pub fn helper_error(e: &crate::helper_client::HelperError) -> ApiError {
     let code = e.code();
     // Move package errors have texts of their own (a wrong passphrase, a
-    // damaged part); the clients fall back to the general text.
-    let message = if code.starts_with("move-") && code.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+    // damaged part), and so do the user's own services; the clients fall back to the general text.
+    let message = if (code.starts_with("move-") || code.starts_with("own-")) && code.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
         format!("error-{code}")
     } else {
         "error-helper".to_string()
@@ -62,20 +63,7 @@ pub fn recommended_profile(record: &InstanceRecord, observed: &Observed, facts: 
 
 /// The Redis an installation uses according to its `config.php`.
 pub fn redis_use(record: &InstanceRecord, o: &Observed) -> Option<ncm_core::protocol::RedisUse> {
-    let redis = o.system_config.get("redis")?;
-    // The container image writes `tcp://redis`.
-    let host = redis.get("host")?.as_str()?;
-    let host = host.strip_prefix("tcp://").or_else(|| host.strip_prefix("tls://")).unwrap_or(host).to_string();
-    if host.is_empty() {
-        return None;
-    }
-    let port = redis.get("port").and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok())).unwrap_or(6379);
-    Some(ncm_core::protocol::RedisUse {
-        name: record.name.clone(),
-        port: if host.starts_with('/') { 0 } else { u16::try_from(port).unwrap_or(6379) },
-        host,
-        container: record.container.clone(),
-    })
+    own_service::used(OwnKind::Redis, &o.system_config, &record.name, &record.container)
 }
 
 /// Makes the password of the user's own Redis available for plans, so that
@@ -113,19 +101,21 @@ pub fn settings_report(app: &App, id: &str) -> Result<ncm_api::SettingsReport, A
         ncm_api::DatabaseKind::Mariadb10Package => true,
         _ => false,
     };
-    if !database_managed {
+    let database_own = observed.own_database.as_ref().filter(|d| !database_managed && d.problem.is_none()).map(|d| d.container.clone());
+    if !database_managed && database_own.is_none() {
         for s in settings.iter_mut().filter(|s| s.area == ncm_api::SettingsArea::Database) {
             s.guide = ncm_core::guides::for_setting(&s.key, &s.recommended);
         }
     }
     // A database the user runs is set by the user: its targets are shown,
     // but the manager offers nothing to apply for it.
+    let database = database_managed || database_own.is_some();
     let not_applied =
-        u32::try_from(settings.iter().filter(|s| !s.applied && (database_managed || s.area != ncm_api::SettingsArea::Database)).count())
+        u32::try_from(settings.iter().filter(|s| !s.applied && (database || s.area != ncm_api::SettingsArea::Database)).count())
             .unwrap_or(0);
     let database_snippet =
         if settings.iter().any(|s| s.area == ncm_api::SettingsArea::Database) { mariadb::user_snippet(&target) } else { String::new() };
-    Ok(ncm_api::SettingsReport { settings, not_applied, recommended, database_managed, database_snippet })
+    Ok(ncm_api::SettingsReport { settings, not_applied, recommended, database_managed, database_snippet, database_own })
 }
 
 /// Remembers the recommendations at the time a target is saved.
@@ -312,6 +302,9 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
         }
     }
     ncm_core::guides::add(&mut findings, &observed, &profile, &record.container);
+    if record.adopted {
+        own_service::offer(&mut findings, &observed);
+    }
     app.store.write(|s| {
         if let Some(r) = s.instances.get_mut(id) {
             if r.php.is_empty()
@@ -639,7 +632,28 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
         asked_fixes(&rated, &request.findings, &mut profile, &mut surroundings)
     };
     let plan_id = jobs::new_id("plan");
-    let (steps, warnings) = if request.own_php_profile {
+    // The user's own Redis or database, only where a finding or a setting
+    // of the page was asked for.
+    let mut own = own_service::values_of(&record.findings, &request.findings);
+    let own_database = observed.own_database.as_ref().is_some_and(|d| d.problem.is_none())
+        && !surroundings.project_managed
+        && profile.database.kind != ncm_api::DatabaseKind::Mariadb10Package;
+    let mut fixes = fixes;
+    if own_database && request.areas.contains(&SettingsArea::Database) {
+        let recommended = recommended_profile(&record, &observed, &facts);
+        let states = ncm_core::settings::states(&observed, &profile, &recommended, &facts, &BTreeMap::new(), &BTreeMap::new());
+        let values: own_service::Values = states
+            .iter()
+            .filter(|s| s.area == SettingsArea::Database && !s.applied && (request.only.is_empty() || request.only.contains(&s.key)))
+            .filter_map(|s| ncm_core::guides::for_setting(&s.key, &s.target))
+            .flat_map(|g| own_service::parse_lines(&g.snippets.first().map(|x| x.text.clone()).unwrap_or_default()))
+            .collect();
+        fixes.retain(|f| *f != Fix::DbConfig);
+        if !values.is_empty() {
+            own.insert("database", (OwnKind::Database, values));
+        }
+    }
+    let (mut steps, warnings) = if request.own_php_profile {
         // A profile of its own: a copy for this installation only, no value
         // changes; later changes then leave other websites alone.
         let name = own_profile_name(&record.name);
@@ -649,6 +663,11 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     } else {
         plan::build(&fixes, &profile, &observed, &facts, &record.reference(), &surroundings, &plan_id)
     };
+    for (kind, values) in own.into_values() {
+        if let Some(step) = own_step(app, &record, &observed, kind, values, &plan_id, steps.len())? {
+            steps.push(step);
+        }
+    }
     // Every change goes through the root helper: always ask for the password.
     let needs_step_up = true;
     let maintenance = steps.iter().any(|s| {
@@ -657,6 +676,7 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
             Request::WebStation { call: ncm_core::protocol::WebStation::PhpProfile { .. }, .. } | Request::Permissions { .. }
         ) || s.change.title == "change-db-restart"
             || s.change.title == "change-redis-restart"
+            || s.change.title.starts_with("change-own-")
             || s.change.title.starts_with("change-nc-cache")
     });
     let result = Plan {
@@ -674,6 +694,37 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     }
     app.plans.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(plan_id, stored);
     Ok(result)
+}
+
+/// The step that puts values into a service the user runs. The helper says
+/// what would change, and later changes exactly that.
+fn own_step(
+    app: &App,
+    record: &InstanceRecord,
+    o: &Observed,
+    kind: OwnKind,
+    values: own_service::Values,
+    plan_id: &str,
+    index: usize,
+) -> Result<Option<Step>, ApiError> {
+    let Some(used) = own_service::used(kind, &o.system_config, &record.name, &record.container) else { return Ok(None) };
+    let answer = app.ask(&Request::OwnServicePreview { kind, used: used.clone(), values: values.clone() }).map_err(|e| helper_error(&e))?;
+    let change: ncm_core::protocol::OwnChange = serde_json::from_value(answer).map_err(|_| ApiError::new("helper", "error-helper"))?;
+    if change.diff.is_empty() {
+        return Ok(None);
+    }
+    let title = if kind == OwnKind::Redis { "change-own-redis" } else { "change-own-database" };
+    Ok(Some(Step {
+        change: ncm_api::Change {
+            id: format!("{plan_id}-{}", index + 1),
+            title: title.into(),
+            args: [("container".to_string(), change.container)].into(),
+            target: change.file,
+            diff: change.diff,
+            values: Vec::new(),
+        },
+        request: Request::OwnServiceApply { kind, used, values, digest: change.digest, backup: plan_id.to_string() },
+    }))
 }
 
 /// Name of a PHP profile of its own for an installation: `NC-` and its

@@ -4,6 +4,31 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.12
+
+- New: **"Put in" for a Redis or database you run yourself.** Where the
+  manager only showed lines to copy, it can now put exactly these values into
+  your container's settings: into the start command in your Compose file, or
+  into the settings file the container reads. You see the change first, it
+  needs your password, it can be undone, and everything else in the file stays
+  as it is. The service then starts again; if it does not come up with the new
+  values, the file goes back and it runs as before.
+- If the manager cannot do that safely, it says why, for example because the
+  Compose file has changes the container does not have yet, or a newer image
+  would be started too. The lines to copy are still there.
+- On the settings page, values for your own database can be applied the same
+  way. "Apply the wanted state" on the expert page leaves your own services
+  alone.
+- New: **the pairing code contains the address from the internet.** Apps try
+  the local network first and use that address when the NAS is not there, for
+  pairing and for every later connection. The address comes from DSM
+  (external access or DDNS) and can be changed on the devices page. Apps that
+  are paired already learn it at their next start in the local network.
+- Apps also learn when DSM's certificate was renewed, so they need not be
+  paired again for that.
+- Fixed: an update of the package could end the root helper in the middle of
+  a change. It now finishes first.
+
 ## 0.6.11
 
 - New: **signing in with a DSM account now pairs the app**, so it stays

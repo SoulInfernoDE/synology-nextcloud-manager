@@ -57,6 +57,11 @@ pub struct Nas {
     pub cron: Option<ncm_api::CronTaskInfo>,
     /// SynoCommunity is one of Package Center's sources.
     pub synocommunity: bool,
+    /// Compose file of a Redis (`cache`) and database (`db`) the user runs.
+    pub own_compose: String,
+    /// The user's service does not start with what is in its file now.
+    pub own_start_fails: bool,
+    pub own_backups: BTreeMap<String, String>,
     /// Move packages written, by folder, with their manifest.
     pub move_packages: BTreeMap<String, Value>,
     /// Files of package folders (written or fetched), by folder and name.
@@ -173,6 +178,8 @@ impl Nas {
                 timezone_label: "(GMT+01:00) Amsterdam, Berlin, Rome, Stockholm, Vienna".into(),
                 timezone_group: vec!["Europe/Berlin".into(), "Europe/Amsterdam".into()],
                 timezone_rules: Default::default(),
+                dsm_https_port: 5001,
+                external_address: "https://nas.example.com:5001".into(),
             },
             observed: o,
             ..Self::default()
@@ -364,6 +371,55 @@ impl Nas {
                 ok(json!({ "created": true }))
             }
             Request::Diagnostics => ok(json!({ "file": "diagnostic-report-1.tar.gz", "size": 10, "verified": true, "log": "" })),
+            Request::Restore { backup } if self.own_backups.contains_key(backup) => {
+                self.own_compose = self.own_backups.remove(backup).unwrap_or_default();
+                if let Some(r) = self.observed.redis.as_mut() {
+                    r.maxmemory = Some(0);
+                }
+                ok(json!({}))
+            }
+            Request::OwnServicePreview { kind, values, .. } | Request::OwnServiceApply { kind, values, .. } => {
+                use ncm_core::own_service::{OwnContainer, OwnKind, apply, place, shown_diff};
+                let file = "/volume1/docker/stack/compose.yaml".to_string();
+                let redis = *kind == OwnKind::Redis;
+                let c = OwnContainer {
+                    command: vec![if redis { "redis-server" } else { "mariadbd" }.into()],
+                    binds: Vec::new(),
+                    project: "stack".into(),
+                    service: if redis { "cache" } else { "db" }.into(),
+                    config_files: vec![file.clone()],
+                };
+                let refused = |e: &str| HelperError::Failed { code: e.into(), log: String::new() };
+                let after = place(*kind, &c, values).and_then(|p| apply(*kind, &c, &p, &self.own_compose, values)).map_err(refused)?;
+                let digest = ncm_core::pairing::certificate_pin(format!("{}{after}", self.own_compose).as_bytes());
+                if let Request::OwnServiceApply { digest: asked, backup, .. } = request {
+                    if *asked != digest {
+                        return Err(refused("own-changed"));
+                    }
+                    if self.own_start_fails {
+                        return Err(refused("own-reverted"));
+                    }
+                    self.own_backups.insert(backup.clone(), std::mem::replace(&mut self.own_compose, after));
+                    for (k, v) in values {
+                        match (k.as_str(), self.observed.redis.as_mut(), self.observed.database.as_mut()) {
+                            ("maxmemory", Some(r), _) => r.maxmemory = ncm_core::units::parse_redis_size(v),
+                            ("maxmemory-policy", Some(r), _) => r.policy = Some(v.clone()),
+                            (k, _, Some(d)) => {
+                                let bytes = ncm_core::units::parse_size(v).map_or_else(|| v.clone(), |b| b.to_string());
+                                d.variables.insert(k.into(), bytes);
+                            }
+                            _ => {}
+                        }
+                    }
+                    return ok(json!({ "changed": true }));
+                }
+                ok(json!({
+                    "container": if redis { "my-cache" } else { "my-db" },
+                    "diff": if after == self.own_compose { String::new() } else { shown_diff(&self.own_compose, &after, &file) },
+                    "file": file,
+                    "digest": digest,
+                }))
+            }
             Request::RedisSources { .. } => ok(json!({
                 "package_installed": true,
                 "package_source": self.synocommunity,
