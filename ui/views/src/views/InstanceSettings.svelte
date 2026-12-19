@@ -255,7 +255,7 @@
 <div class="stack">
   <div class="row spread">
     <h1>{t('settings-page-title')}</h1>
-    {#if report?.settings.some((x) => x.own_choice && !x.kept)}
+    {#if report?.settings.some((x) => x.own_choice && !x.in_place && !x.kept)}
       <button class="btn" onclick={() => (s.page = 'overview')}>{t('improve-open')}</button>
     {/if}
   </div>

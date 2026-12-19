@@ -31,6 +31,14 @@ export function clearUnset(p: Profile, unsetKey: string | null | undefined) {
 /** Takes the recommendation of one setting into the target `p`. */
 export function useRecommendation(p: Profile, rec: Profile, key: string, state?: SettingState) {
   clearUnset(p, state?.unset_key);
+  if (key === 'kept.nextcloud_unset' && state?.differences?.length) {
+    // Only what the card names; a value that is the default stays unset.
+    const named = state.differences.map((d) => d.name);
+    p.kept.nextcloud_unset = (p.kept.nextcloud_unset ?? []).filter(
+      (k: string) => !named.includes(k),
+    );
+    return;
+  }
   if (key === 'cache.kind') {
     for (const k of ['cache.kind', 'cache.project', 'cache.external']) put(p, k, at(rec, k));
     if (p.cache.kind !== 'apcu_only' && !p.php.extensions.includes('redis'))
@@ -38,6 +46,12 @@ export function useRecommendation(p: Profile, rec: Profile, key: string, state?:
   } else {
     put(p, key, at(rec, key));
   }
+  // A part comes with the values the card names, not with those found.
+  if (key === 'kept.leave_sysctl') {
+    const kernel = (p.kernel ??= { values: {} });
+    for (const d of state?.differences ?? []) kernel.values[d.name] = d.wanted;
+  }
+  if (key === 'kept.leave_cron') put(p, 'cron.mail_on_error', at(rec, 'cron.mail_on_error'));
 }
 
 /** Settings whose value is a list, and how the list is written. */
@@ -129,7 +143,6 @@ const LABELS: Record<string, string> = {
   'kept.leave_web_conf': 'label-leave-web-conf',
   'kept.leave_sysctl': 'label-leave-sysctl',
   'kept.leave_cron': 'label-leave-cron',
-  'kept.leave_containers': 'label-leave-containers',
   'web.hsts': 'label-hsts',
 };
 

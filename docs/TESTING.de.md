@@ -299,4 +299,11 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Einstellung mit einem Ordner des alten NAS werden gelistet, eine
     Einstellung mit ähnlich benanntem Ordner nicht.
 
+34. **Nichts wird doppelt empfohlen:** Eine übernommene Installation mit
+    eigenen Zeilen in `/etc/sysctl.conf` (mit und ohne Leerzeichen) und der
+    richtigen DSM-Aufgabe bekommt dafür weder Karte noch Befund, und wer den
+    Baustein trotzdem übergibt, bekommt einen leeren Plan. Fehlt ein Wert,
+    nennen Karte und Befund genau diesen, der Block enthält nur ihn, und die
+    eigenen Zeilen bleiben unverändert.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

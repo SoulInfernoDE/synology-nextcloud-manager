@@ -418,7 +418,13 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
         o.docker = docker_info(&i.container);
     }
     o.sysctl = sysctl_values();
-    o.sysctl_managed = std::fs::read_to_string(ncm_core::config::sysctl::FILE).is_ok_and(|t| t.contains(blocks::BEGIN));
+    let own = std::fs::read_to_string(ncm_core::config::sysctl::FILE).unwrap_or_default();
+    o.sysctl_managed = own.contains(blocks::BEGIN);
+    o.sysctl_file = ncm_core::config::sysctl::parse(&own)
+        .into_iter()
+        .filter(|(k, _)| ncm_core::config::sysctl::ALLOWED.contains(&k.as_str()))
+        .map(|(k, v)| (k, v.split_whitespace().collect::<Vec<_>>().join(" ")))
+        .collect();
     o.cron_task = tasks::find_cron(i);
 
     if deep {
@@ -520,10 +526,17 @@ fn native_surroundings(i: &InstanceRef, o: &mut Observed) {
             o.redis_in_extension_list = redis_in_extension_list(v);
         }
     }
-    o.apache_user_conf_managed = std::fs::read_to_string(ncm_core::config::apache::USER_CONF).is_ok_and(|t| t.contains(blocks::BEGIN));
+    let apache = std::fs::read_to_string(ncm_core::config::apache::USER_CONF).unwrap_or_default();
+    o.apache_user_conf_managed = apache.contains(blocks::BEGIN);
+    let mut web_conf = apache;
     if let Some(path) = ncm_core::config::nginx::user_conf_path(&found.id) {
-        o.nginx_user_conf_managed = std::fs::read_to_string(path).is_ok_and(|t| t.contains("Written by Manager for Nextcloud"));
+        let nginx = std::fs::read_to_string(path).unwrap_or_default();
+        o.nginx_user_conf_managed = nginx.contains("Written by Manager for Nextcloud");
+        if found.backend_name == "nginx" {
+            web_conf = nginx;
+        }
     }
+    o.web_conf = ncm_core::parts::read_web_conf(&web_conf);
 }
 
 /// Runs the probe in the pool: a temporary file outside the webroot.

@@ -169,6 +169,17 @@ export interface SettingState {
   kept: boolean;
   /** A single request may take more memory than the NAS has. */
   over_ram?: boolean;
+  /** The installation has what is recommended already. */
+  in_place?: boolean;
+  /** For a part outside Nextcloud: the single values that differ. */
+  differences?: Difference[];
+}
+
+/** One value of a part outside Nextcloud that differs. */
+export interface Difference {
+  name: string;
+  current: string | null;
+  wanted: string;
 }
 
 export interface SettingsReport {

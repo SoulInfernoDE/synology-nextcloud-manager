@@ -338,6 +338,13 @@ pub struct Observed {
     pub sysctl: BTreeMap<String, String>,
     /// Lines the manager owns in `/etc/sysctl.conf`.
     pub sysctl_managed: bool,
+    /// Kernel values `/etc/sysctl.conf` sets, whoever wrote the lines.
+    #[serde(default)]
+    pub sysctl_file: BTreeMap<String, String>,
+    /// Limits and timeouts the web server's own settings file sets,
+    /// whoever wrote them.
+    #[serde(default)]
+    pub web_conf: BTreeMap<String, String>,
     pub apache_user_conf_managed: bool,
     pub nginx_user_conf_managed: bool,
     pub permissions: Option<PermissionReport>,
@@ -674,6 +681,25 @@ pub struct SettingState {
     /// NAS has: larger here is no reason to keep it.
     #[serde(default)]
     pub over_ram: bool,
+    /// The installation has what is recommended already, whatever its
+    /// target says: nothing to improve.
+    #[serde(default)]
+    pub in_place: bool,
+    /// For a part outside Nextcloud: the single values that are missing or
+    /// different. Without any, the part is fine as it is, whoever set it up.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub differences: Vec<Difference>,
+}
+
+/// One value of a part outside Nextcloud that differs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Difference {
+    /// The name in the file, e.g. `vm.overcommit_memory`, or a name with a
+    /// translation (`difference-<name>`).
+    pub name: String,
+    /// What is in effect; `None` when nothing is set.
+    pub current: Option<String>,
+    pub wanted: String,
 }
 
 /// How much a setting that differs from the recommendation matters.

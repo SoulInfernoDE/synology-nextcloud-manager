@@ -267,4 +267,10 @@ PHP 8.4 and Container Manager. Scenarios:
     still there. An external storage and a setting with a folder of the old
     NAS are listed, a setting with a folder of a similar name is not.
 
+34. **Nothing is recommended twice:** an adopted installation with its own
+    lines in `/etc/sysctl.conf` (with and without spaces) and the right DSM
+    task gets no card and no finding for them, and taking the part anyway
+    plans nothing. With one value removed, card and finding name that value,
+    the block holds only it, and the lines of the user's own are unchanged.
+
 Test addresses use `example.test`; no real system is involved.

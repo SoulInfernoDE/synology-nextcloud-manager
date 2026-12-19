@@ -36,7 +36,11 @@
   const order: Importance[] = ['advised', 'useful', 'optional'];
   const open = $derived(
     (report?.settings ?? []).filter(
-      (x) => x.own_choice && !x.kept && !(x.current_higher && x.importance === 'optional'),
+      (x) =>
+        x.own_choice &&
+        !x.in_place &&
+        !x.kept &&
+        !(x.current_higher && x.importance === 'optional'),
     ),
   );
   const groups = $derived(
@@ -96,6 +100,7 @@
                     key={x.key}
                     current={x.current ?? x.target}
                     recommended={x.recommended}
+                    differences={x.differences}
                   />
                   <span class="muted small">{why(x)}</span>
                 </div>

@@ -87,7 +87,12 @@
         {#each states as x (x.key)}
           <li>
             <strong>{label(x.key)}</strong>
-            <ValueChange key={x.key} current={x.current} recommended={x.recommended} />
+            <ValueChange
+              key={x.key}
+              current={x.current}
+              recommended={x.recommended}
+              differences={x.differences}
+            />
             {#if x.key in values}
               <label class="field">
                 <span>{t('improve-new-value')}</span>
@@ -101,7 +106,7 @@
                   />
                 {/if}
               </label>
-            {:else}
+            {:else if !x.differences?.length}
               <span class="small wrap">{t('improve-new-value')}: {shown(x.recommended, x.key)}</span
               >
             {/if}

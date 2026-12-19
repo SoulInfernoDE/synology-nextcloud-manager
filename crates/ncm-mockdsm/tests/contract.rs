@@ -1468,6 +1468,83 @@ async fn a_shared_php_profile_can_become_its_own() {
     assert!(p["runtime"]["php_profile"].as_str().unwrap().starts_with("NC-"), "{}", p["runtime"]);
 }
 
+/// The user's own lines in `/etc/sysctl.conf` and their own DSM task count:
+/// neither the checks nor the improvements ask for what is there already.
+/// And a value that lives in a part left as found can still be changed.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_user_set_up_is_not_recommended_again() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    {
+        let mut nas = mock.nas.lock().unwrap();
+        let own = ncm_api::KernelSettings::default().values;
+        nas.observed.sysctl = own.clone();
+        nas.observed.sysctl_file = own;
+        nas.observed.background_mode = Some("cron".into());
+        nas.observed.app_config.insert("core.backgroundjobs_mode".into(), "cron".into());
+        nas.cron = Some(ncm_api::CronTaskInfo {
+            name: "My cron".into(),
+            enabled: true,
+            command: "php84 -f /volume1/web/nextcloud/cron.php".into(),
+            interval_minutes: 5,
+            mail_on_error: true,
+        });
+    }
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let report = c.call("GET", &format!("/api/v1/instances/{id}/settings"), None).await.unwrap().body;
+    conforms("SettingsReport", &report);
+    let state = |key: &str| report["settings"].as_array().unwrap().iter().find(|x| x["key"] == key).unwrap().clone();
+    for key in ["kept.leave_sysctl", "kept.leave_cron"] {
+        assert_eq!(state(key)["own_choice"], false, "{}", state(key));
+    }
+    // The web server really lacks something, and the card says what.
+    let web = state("kept.leave_web_conf");
+    assert_eq!(web["own_choice"], true, "{web}");
+    assert!(web["differences"].as_array().unwrap().iter().any(|d| d["name"] == "ServerName" && d["current"].is_null()), "{web}");
+    let detail = c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body;
+    for check in ["upd.sysctl", "upd.cron_php", "upd.cron_task"] {
+        let f = detail["findings"].as_array().unwrap().iter().find(|f| f["id"] == check);
+        assert!(f.is_none_or(|f| f["severity"] == "ok"), "{f:?}");
+    }
+    // A new memory limit for occ: its file is written although the part was left.
+    let mut p = detail["profile"].clone();
+    assert_eq!(p["kept"]["leave_php_cli"], true);
+    p["php"]["cli_memory_limit"] = json!("1G");
+    let plan = c
+        .call(
+            "POST",
+            &format!("/api/v1/instances/{id}/plan"),
+            Some(json!({ "profile": p, "areas": ["php"], "only": ["php.cli_memory_limit"] })),
+        )
+        .await
+        .unwrap();
+    assert_eq!(plan.status, 200, "{plan:?}");
+    let titles: Vec<&str> = plan.body["changes"].as_array().unwrap().iter().filter_map(|x| x["title"].as_str()).collect();
+    assert_eq!(titles, ["change-php-cli"]);
+    // More Nextcloud values: every one the card names is in the preview, and
+    // what Nextcloud does anyway is not.
+    let more = state("kept.nextcloud_unset");
+    let named: Vec<&str> = more["differences"].as_array().unwrap().iter().filter_map(|d| d["name"].as_str()).collect();
+    assert!(named.contains(&"activity_expire_days") && !named.contains(&"trashbin_retention_obligation"), "{named:?}");
+    let mut p = detail["profile"].clone();
+    let left: Vec<_> = p["kept"]["nextcloud_unset"].as_array().unwrap().clone();
+    p["kept"]["nextcloud_unset"] = left.into_iter().filter(|k| !named.contains(&k.as_str().unwrap())).collect();
+    let body = json!({ "profile": p, "areas": ["nextcloud"], "only": ["kept.nextcloud_unset"] });
+    let plan = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(body)).await.unwrap();
+    let diffs: Vec<&str> = plan.body["changes"].as_array().unwrap().iter().filter_map(|x| x["diff"].as_str()).collect();
+    for name in &named {
+        let key = name.trim_start_matches("app:").rsplit('.').next().unwrap();
+        assert!(diffs.iter().any(|d| d.contains(key)), "{name} is not planned: {diffs:?}");
+    }
+    assert!(!diffs.iter().any(|d| d.contains("trashbin")), "{diffs:?}");
+}
+
 /// A target saved by an older version names `localhost` as database host;
 /// the next check gives it the socket `dbhost` names, so recommendations and
 /// plans use the real socket.

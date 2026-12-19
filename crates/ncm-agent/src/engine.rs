@@ -420,6 +420,21 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
     if surroundings.redis_foreign {
         ncm_core::adopt::own_redis(&mut profile, &observed);
     }
+    // A value that lives in a part left as found (the database's settings,
+    // the DSM task, PHP's command line): changing it hands the part over.
+    let mut saved = request.profile.clone();
+    if let Some(saved) = saved.as_mut().filter(|_| !request.areas.is_empty()) {
+        let recommended = recommended_profile(&record, &observed, &facts);
+        let zf = zone_facts(&facts, &profile, &observed);
+        let states = ncm_core::settings::states(&observed, &profile, &recommended, &zf, &BTreeMap::new(), &BTreeMap::new());
+        let pending: Vec<&str> = states
+            .iter()
+            .filter(|s| !s.applied && request.areas.contains(&s.area) && (request.only.is_empty() || request.only.contains(&s.key)))
+            .map(|s| s.key.as_str())
+            .collect();
+        ncm_core::parts::unlock(&mut profile, &pending);
+        ncm_core::parts::unlock(saved, &pending);
+    }
     let mut rated = rules::check(&observed, &profile, &facts);
     limit_fixes(&mut rated, &profile, &surroundings);
     let native = profile.runtime.kind == ncm_api::RuntimeKind::Native;
@@ -534,7 +549,7 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
         needs_step_up,
         maintenance,
     };
-    let stored = StoredPlan { plan: result.clone(), steps, user: user.into(), profile: request.profile.clone() };
+    let stored = StoredPlan { plan: result.clone(), steps, user: user.into(), profile: saved };
     if let Ok(bytes) = serde_json::to_vec(&stored) {
         let _ = crate::state::write_atomic(&app.paths.plans().join(format!("{plan_id}.json")), &bytes, 0o600);
     }

@@ -123,6 +123,15 @@ Nutzers ist und ob sich die Empfehlung seit dem Speichern geändert hat.
   (`kept_choices`), die Einstellung wird erst wieder angeboten, wenn sich
   die Empfehlung ändert. Ein Befund zu einer Einstellung
   (`Finding::settings`) wird genauso behoben.
+- Die Bausteine und die gesammelten PHP- und Nextcloud-Werte werden mit dem
+  verglichen, was wirklich gilt, egal wer es eingetragen hat (`parts.rs`):
+  die geltenden Kernelwerte und die ganze `/etc/sysctl.conf`, der Befehl der
+  DSM-Aufgabe, die geladenen PHP-Erweiterungen, die Grenzen in der eigenen
+  Datei des Webservers, die Standardwerte von Nextcloud. Jeder abweichende
+  Wert wird genannt (`SettingState::differences`); ohne Abweichung gibt es
+  keine Verbesserung (`in_place`), und ein Plan schreibt nur diese Werte.
+  Ändert jemand einen Wert in einem belassenen Baustein, geht dieser damit an
+  den Manager über.
 - Sollwerte aus der Zeit vor 0.4.0 bekommen `kept` einmalig bei der
   nächsten Prüfung: Werte, die ein Plan anders schreiben würde, bleiben wie
   vorgefunden, ebenso die Bausteine, die der Manager nicht selbst

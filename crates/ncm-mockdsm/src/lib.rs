@@ -216,6 +216,7 @@ impl Nas {
                 if *file == ncm_core::protocol::BlockFile::Sysctl {
                     self.observed.sysctl_managed = true;
                     self.observed.sysctl.extend(ncm_core::config::sysctl::parse(body));
+                    self.observed.sysctl_file.extend(ncm_core::config::sysctl::parse(body));
                 }
                 self.files.insert(ncm_core::plan::block_key(*file), body.clone());
                 ok(json!({ "changed": true }))

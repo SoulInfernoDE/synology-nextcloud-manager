@@ -517,19 +517,6 @@ const DEFS: &[Def] = &[
         current: |_, p, _| Some(p.kept.leave_cron.to_string()),
     },
     Def {
-        key: "kept.leave_containers",
-        area: SettingsArea::System,
-        native_only: false,
-        unset: None,
-        cmp: Cmp::Text,
-        target: |p, _| {
-            (matches!(p.database.kind, DatabaseKind::MariadbContainer | DatabaseKind::Mariadb10Package)
-                || matches!(p.cache.kind, ncm_api::CacheKind::RedisContainer | ncm_api::CacheKind::RedisPackage))
-            .then(|| p.kept.leave_containers.to_string())
-        },
-        current: |_, p, _| Some(p.kept.leave_containers.to_string()),
-    },
-    Def {
         key: "web.hsts",
         area: SettingsArea::System,
         native_only: false,
@@ -551,8 +538,16 @@ pub struct Limit {
     pub open_basedir: bool,
     /// Nextcloud system values (first part of the key).
     pub nextcloud: Vec<String>,
+    /// Nextcloud app values, as `app.key`.
+    #[serde(default)]
+    pub apps: Vec<String>,
     /// Nextcloud's background job mode.
     pub background: bool,
+}
+
+/// Whether a Nextcloud value has a setting of its own.
+pub fn is_own_setting(unset_key: &str) -> bool {
+    unset_key == "app:core.backgroundjobs_mode" || DEFS.iter().any(|d| d.unset == Some(unset_key))
 }
 
 /// The [`Limit`] of the settings `keys`; `stored` is the target before.
@@ -573,9 +568,14 @@ pub fn limit(keys: &[String], stored: &Profile) -> Limit {
             "nextcloud.background_mode" | "cron.interval_minutes" => l.background = true,
             "kept.open_basedir" => l.open_basedir = true,
             // The manager's values for everything kept as found.
-            "kept.php_ini" => l.ini.extend(crate::config::php::managed_ini(stored)),
+            "kept.php_ini" => l.ini.extend(stored.kept.php_ini.keys().cloned()),
             "kept.nextcloud_unset" => {
-                l.nextcloud.extend(stored.kept.nextcloud_unset.iter().filter(|k| !k.starts_with("app:")).cloned());
+                for k in stored.kept.nextcloud_unset.iter().filter(|k| !is_own_setting(k)) {
+                    match k.strip_prefix("app:") {
+                        Some(app) => l.apps.push(app.to_string()),
+                        None => l.nextcloud.push(k.clone()),
+                    }
+                }
             }
             k if k.starts_with("cache.") || k == "php.sessions_in_redis" => l.ini.extend(
                 [
@@ -660,8 +660,7 @@ pub fn importance(key: &str) -> Importance {
         | "database.slow_log"
         | "kept.nextcloud_unset"
         | "kept.leave_web_conf"
-        | "kept.leave_sysctl"
-        | "kept.leave_containers" => Importance::Optional,
+        | "kept.leave_sysctl" => Importance::Optional,
         _ => Importance::Useful,
     }
 }
@@ -699,6 +698,7 @@ fn equal(cmp: Cmp, a: &str, b: &str, facts: &SystemFacts) -> bool {
             fn set(s: &str) -> Vec<&str> {
                 let mut v: Vec<&str> = s.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
                 v.sort_unstable();
+                v.dedup();
                 v
             }
             set(a) == set(b)
@@ -728,7 +728,10 @@ pub fn states(
         if unset_key.is_some() {
             want = String::new();
         }
-        let rec = (d.target)(recommended, facts).unwrap_or_default();
+        let rec = (d.target)(recommended, facts);
+        // Nothing to recommend, as for a Redis only the target describes.
+        let no_advice = rec.is_none();
+        let rec = rec.unwrap_or_default();
         let current = (d.current)(o, target, facts);
         // A PHP value kept unset is applied when the profile does not set
         // it, whatever PHP's default is.
@@ -755,20 +758,34 @@ pub fn states(
                 crate::config::php::open_basedir_missing(c, recommended, facts).is_empty()
                     && crate::config::php::suspicious_open_basedir(c).is_empty()
             });
+        // A part left as found is a subject only where it lacks something.
+        let part = (want != rec).then(|| crate::parts::differences(d.key, o, target, recommended, facts)).flatten();
+        // A value not set whose default is the recommendation already.
+        let by_default = unset_key.as_deref().is_some_and(|k| {
+            crate::parts::nextcloud_default(k).is_some_and(|v| equal(d.cmp, v, &rec, facts))
+                || current.as_deref().is_some_and(|c| !c.is_empty() && equal(d.cmp, c, &rec, facts))
+        });
+        let in_place = by_default || part.as_ref().is_some_and(Vec::is_empty);
+        let differences = part.unwrap_or_default();
+        // Only a detail is different: the part does its work.
+        let detail = !differences.is_empty()
+            && differences.iter().all(|x| matches!(x.name.as_str(), "cron-mail" | "opcache.enable_cli" | "date.timezone"));
         out.push(SettingState {
             key: d.key.into(),
             area: d.area,
-            own_choice: !equal(d.cmp, &want, &rec, facts),
+            own_choice: !in_place && !no_advice && !equal(d.cmp, &want, &rec, facts),
             recommendation_changed: seen.get(d.key).is_some_and(|s| !equal(d.cmp, s, &rec, facts)),
             // More than recommended is no reason to change a working system.
             importance: if over_ram {
                 Importance::Advised
-            } else if current_higher || complete_paths {
+            } else if current_higher || complete_paths || detail {
                 Importance::Optional
             } else {
                 importance(d.key)
             },
             over_ram,
+            in_place: in_place || current.as_deref().is_some_and(|c| equal(d.cmp, c, &rec, facts)),
+            differences,
             current_higher,
             kept: kept_choices.get(d.key).is_some_and(|r| equal(d.cmp, r, &rec, facts)),
             unset_key,
@@ -930,6 +947,36 @@ mod tests {
         let s = states(&observed(), &target, &Profile::default(), &facts(), &BTreeMap::new(), &BTreeMap::new());
         let tz = state(&s, "php.timezone");
         assert!(tz.applied && !tz.own_choice, "{tz:?}");
+    }
+
+    #[test]
+    fn what_the_installation_has_is_no_improvement() {
+        // The stored target is behind; the installation has the recommendation.
+        let mut target = Profile::default();
+        target.php.memory_limit = "512M".into();
+        let mut o = observed();
+        o.php_fpm.insert("memory_limit".into(), "1024M".into());
+        let s = states(&o, &target, &Profile::default(), &facts(), &BTreeMap::new(), &BTreeMap::new());
+        let mem = state(&s, "php.memory_limit");
+        assert!(mem.in_place && mem.own_choice && !mem.applied, "{mem:?}");
+        // A value not set whose default is the recommendation.
+        target.kept.nextcloud_unset = vec!["loglevel".into(), "maintenance_window_start".into()];
+        let s = states(&o, &target, &Profile::default(), &facts(), &BTreeMap::new(), &BTreeMap::new());
+        assert!(!state(&s, "nextcloud.loglevel").own_choice);
+        assert!(state(&s, "nextcloud.maintenance_window_start").own_choice);
+        // The recommendation knows no value for it.
+        target.cache.kind = CacheKind::RedisContainer;
+        let mut rec = Profile::default();
+        rec.cache.kind = CacheKind::RedisExternal;
+        let s = states(&o, &target, &rec, &facts(), &BTreeMap::new(), &BTreeMap::new());
+        assert!(!state(&s, "cache.maxmemory").own_choice);
+    }
+
+    #[test]
+    fn taking_more_php_values_changes_only_those() {
+        let mut stored = Profile::default();
+        stored.kept.php_ini.insert("opcache.save_comments".into(), "0".into());
+        assert_eq!(limit(&["kept.php_ini".into()], &stored).ini, ["opcache.save_comments"]);
     }
 
     #[test]

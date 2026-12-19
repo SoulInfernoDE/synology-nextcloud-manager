@@ -10,6 +10,7 @@ use ncm_api::{CacheKind, Change, DatabaseKind, Observed, Profile, RuntimeKind, S
 use serde::{Deserialize, Serialize};
 
 use crate::config::{self, apache, compose, mariadb, nextcloud, nginx, php, redis, sysctl};
+use crate::parts;
 use crate::protocol::{BlockFile, ComposeAction, CronSpec, InstanceRef, ManagedFile, PermissionMode, Request, WebStation};
 use crate::rules::Fix;
 
@@ -209,8 +210,11 @@ pub fn build(
             Fix::NginxConf if native && !p.kept.leave_web_conf => nginx_conf(&mut b),
             Fix::Sysctl if !p.kept.leave_sysctl => {
                 let before = b.steps.len();
-                b.write_block("change-sysctl", BlockFile::Sysctl, sysctl::FILE, sysctl::block(&p.kernel.values));
-                if b.steps.len() > before || o.sysctl.iter().any(|(k, v)| p.kernel.values.get(k).is_some_and(|w| w != v)) {
+                // Only what is not in effect: lines of the user's own stay
+                // as they are and are not repeated.
+                let held = s.files.get(&block_key(BlockFile::Sysctl)).cloned().unwrap_or_default();
+                b.write_block("change-sysctl", BlockFile::Sysctl, sysctl::FILE, parts::kernel_block(o, &p.kernel.values, &held));
+                if b.steps.len() > before || !parts::kernel(o, &p.kernel.values).is_empty() {
                     b.push("change-sysctl-apply", "sysctl", String::new(), Request::SysctlApply);
                 }
             }
@@ -679,9 +683,13 @@ fn settings_config(b: &mut Builder<'_>) {
     ];
     // A single improvement plans only its own keys.
     let allowed = |key: &str| b.s.limit.as_ref().is_none_or(|l| l.nextcloud.iter().any(|k| k == key));
+    // It may name a value the settings page has no field for; caches have
+    // steps of their own.
+    let named = |key: &str| b.s.limit.is_some() && key != "redis" && !key.starts_with("memcache.");
     let wanted: Vec<_> = nextcloud::wanted_system(b.p)
         .into_iter()
-        .filter(|(k, _, _)| (KEYS.contains(&k[0].as_str()) || k[0] == "trusted_domains") && allowed(&k[0]))
+        .chain(nextcloud::retention_system(b.p).into_iter().filter(|_| b.s.limit.is_some()))
+        .filter(|(k, _, _)| (KEYS.contains(&k[0].as_str()) || k[0] == "trusted_domains" || named(&k[0])) && allowed(&k[0]))
         .collect();
     let differences = nextcloud::system_differences(&wanted, &b.o.system_config);
     for (key, value, kind) in &wanted {
@@ -692,6 +700,13 @@ fn settings_config(b: &mut Builder<'_>) {
             args.push(format!("--value={value}"));
             args.push(format!("--type={kind}"));
             b.occ("change-nc-system", args);
+        }
+    }
+    let apps = b.s.limit.as_ref().map(|l| l.apps.clone()).unwrap_or_default();
+    for (app, key, value) in nextcloud::wanted_app(b.p) {
+        let name = format!("{app}.{key}");
+        if apps.contains(&name) && b.o.app_config.get(&name) != Some(&value) {
+            b.occ("change-nc-app", vec!["config:app:set".into(), app.into(), key.into(), format!("--value={value}")]);
         }
     }
     // Emptied folders and removed domains go away.

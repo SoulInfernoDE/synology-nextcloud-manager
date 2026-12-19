@@ -4,6 +4,27 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.5
+
+- Behoben: **Verbesserungen empfehlen nicht mehr, was schon da ist.**
+  Kernelwerte, DSM-Aufgabe, PHP für occ und der Webserver wurden nur mit dem
+  eigenen Block des Managers verglichen, eigene Zeilen zählten nicht. Jetzt
+  sieht der Manager nach, was wirklich gilt, egal wer es eingetragen hat.
+  Eine Karte erscheint nur, wenn etwas fehlt, und nennt jeden Wert: jetzt
+  und empfohlen.
+- Eine Änderung der Kernelwerte schreibt nur, was fehlt. Eigene Zeilen in
+  `/etc/sysctl.conf` bleiben und werden nicht wiederholt.
+- „Weitere PHP-Werte“ und „Weitere Nextcloud-Werte“ nennen ebenfalls jeden
+  Wert und lassen weg, was ohnehin Nextclouds Standard ist. Die Vorschau
+  enthält genau das, was die Karte nennt; vorher fehlten dort einige
+  Nextcloud-Werte stillschweigend.
+- Behoben: Wie lange Aktivitäten aufbewahrt werden, stand an einer Stelle,
+  die Nextcloud nie liest. Es wird jetzt als Systemwert gesetzt.
+- Die Karte „Einstellungen von Datenbank und Redis“ entfällt. Ein einzelner
+  Wert der Datenbank, von Redis, der Hintergrundjobs oder der Speicher für
+  occ lässt sich jetzt direkt ändern, auch in Bausteinen, die der Manager wie
+  vorgefunden gelassen hatte.
+
 ## 0.6.4
 
 - Behoben: **Eine laufende Installation ließ sich überschreiben.** War der

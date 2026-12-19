@@ -364,7 +364,7 @@ fn a_recommendation_taken_changes_only_that() {
     assert!(changed.iter().all(|l| l.contains("open_basedir")), "{changed:?}");
     // What an adoption keeps is listed, so it can be offered one by one.
     assert!(p.kept.leave_cron && p.kept.leave_php_cli && p.kept.leave_web_conf && p.kept.leave_sysctl);
-    assert!(p.kept.nextcloud_unset.iter().any(|k| k == "app:activity.activity_expire_days"), "{:?}", p.kept.nextcloud_unset);
+    assert!(p.kept.nextcloud_unset.iter().any(|k| k == "activity_expire_days"), "{:?}", p.kept.nextcloud_unset);
 }
 
 /// The profile as Web Station stores it, as 0.4.3 observes it: the user's
@@ -532,4 +532,46 @@ fn a_single_improvement_changes_only_its_value() {
     for st in &steps {
         assert!(ncm_core::protocol::precheck(&st.request).is_ok(), "{:?}", st.request);
     }
+}
+
+/// Kernel values, the DSM task and PHP's command line set up by the user as
+/// the manager would: nothing to recommend and nothing to plan, even when
+/// the user hands the parts over. What is missing is named, one by one.
+#[test]
+fn what_is_there_already_is_not_recommended() {
+    use std::collections::BTreeMap;
+    let mut o = prod();
+    let own = "net.core.somaxconn = 65535\nnet.core.netdev_max_backlog=2000\nnet.ipv4.tcp_max_syn_backlog=2048\n\
+               vm.overcommit_memory = 1\nnet.core.rmem_max = 25165824\n";
+    o.sysctl = ncm_core::config::sysctl::parse(own);
+    o.sysctl_file = o.sysctl.clone();
+    for (k, v) in [("apc.enable_cli", "1"), ("opcache.enable_cli", "1"), ("date.timezone", "Europe/Amsterdam")] {
+        o.php_cli.insert(k.into(), v.into());
+    }
+    o.cron_task.as_mut().unwrap().mail_on_error = true;
+    let mut p = adopt::profile_from(&o, InstanceKind::Native, &facts());
+    adopt::own_redis(&mut p, &o);
+    let offered = |o: &Observed, p: &Profile| -> Vec<(String, Vec<String>)> {
+        let rec = adopt::with_template(o, InstanceKind::Native, &facts(), ncm_core::templates::suggested(&facts()));
+        ncm_core::settings::states(o, p, &rec, &facts(), &BTreeMap::new(), &BTreeMap::new())
+            .into_iter()
+            .filter(|s| s.own_choice && s.key.starts_with("kept.leave_"))
+            .map(|s| (s.key, s.differences.into_iter().map(|d| d.name).collect()))
+            .collect()
+    };
+    let left = offered(&o, &p);
+    assert!(left.iter().all(|(k, _)| k == "kept.leave_web_conf"), "{left:?}");
+    p.kept.leave_sysctl = false;
+    let steps = plan_all(&o, &p);
+    assert!(steps.is_empty(), "{}", steps.join("\n"));
+    // Only one value is missing: only that one is named and written.
+    o.sysctl.insert("net.core.netdev_max_backlog".into(), "1000".into());
+    o.sysctl_file.remove("net.core.netdev_max_backlog");
+    p.kept.leave_sysctl = true;
+    assert!(offered(&o, &p).contains(&("kept.leave_sysctl".into(), vec!["net.core.netdev_max_backlog".into()])));
+    p.kept.leave_sysctl = false;
+    p.kernel = ncm_api::KernelSettings::default();
+    let steps = plan_all(&o, &p);
+    assert_eq!(steps.len(), 2, "{}", steps.join("\n"));
+    assert!(steps[0].contains("netdev_max_backlog = 2000") && !steps[0].contains("somaxconn"), "{}", steps[0]);
 }

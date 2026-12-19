@@ -9,6 +9,7 @@ pub mod config;
 pub mod logs;
 pub mod movepkg;
 pub mod pairing;
+pub mod parts;
 pub mod plan;
 pub mod protocol;
 pub mod rules;

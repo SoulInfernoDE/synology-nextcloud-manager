@@ -256,7 +256,7 @@ pub fn profile_from(o: &Observed, kind: InstanceKind, facts: &SystemFacts) -> Pr
         0
     };
     p.nextcloud.sharing.default_quota = app("files.default_quota").unwrap_or_default();
-    if let Some(v) = app("activity.activity_expire_days").and_then(|v| v.parse().ok()) {
+    if let Some(v) = sys("activity_expire_days").and_then(|v| v.parse().ok()) {
         p.nextcloud.retention.activity_expire_days = v;
     }
     if let Some(v) = sys("versions_retention_obligation") {

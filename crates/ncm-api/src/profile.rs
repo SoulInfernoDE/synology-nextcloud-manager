@@ -58,7 +58,8 @@ pub struct Kept {
     /// `open_basedir` as found; empty: the manager composes it.
     pub open_basedir: String,
     /// Nextcloud values the installation does not set: system keys
-    /// (`maintenance_window_start`) and app keys (`app:activity.activity_expire_days`).
+    /// (`maintenance_window_start`) and app keys (`app:files.default_quota`).
+    #[serde(deserialize_with = "unset_keys")]
     pub nextcloud_unset: Vec<String>,
     /// Leave PHP's command line settings (occ, cron.php) as they are.
     pub leave_php_cli: bool,
@@ -369,6 +370,13 @@ pub struct ExpertSettings {
     pub system_config: BTreeMap<String, serde_json::Value>,
 }
 
+}
+
+/// Up to 0.6.4 how long activities are kept counted as an app value, which
+/// Nextcloud never reads; it is a system value.
+fn unset_keys<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let keys = Vec::<String>::deserialize(d)?;
+    Ok(keys.into_iter().map(|k| if k == "app:activity.activity_expire_days" { "activity_expire_days".into() } else { k }).collect())
 }
 
 impl Kept {

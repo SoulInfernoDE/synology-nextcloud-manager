@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use ncm_api::{CacheKind, DatabaseKind, Finding, Group, Observed, Profile, RuntimeKind, Severity, SystemFacts, WebServer};
 
 use crate::config::{nextcloud, php};
+use crate::parts;
 use crate::units::parse_size;
 use crate::validate::is_inside;
 
@@ -272,14 +273,15 @@ fn performance(c: &mut Ctx<'_>) {
         }
     }
     if c.p.runtime.web_server == WebServer::Apache {
-        if c.o.apache_user_conf_managed {
+        let lacking = parts::web_conf(c.o, c.p).into_iter().find(|d| d.name == "MaxRequestWorkers");
+        if c.o.apache_user_conf_managed || lacking.is_none() {
             c.ok("perf.apache_workers", g);
         } else {
             c.add(
                 "perf.apache_workers",
                 g,
                 Severity::Info,
-                Some("150 → 128".into()),
+                Some(lacking.and_then(|d| d.current).unwrap_or_else(|| "150 → 128".into())),
                 Some(c.p.web.max_request_workers.to_string()),
                 Some(Fix::ApacheConf),
                 &[],
@@ -769,6 +771,12 @@ fn logs(c: &mut Ctx<'_>) {
     }
 }
 
+/// Apache has the limits and timeouts: from the manager's block or from
+/// lines of the user's own.
+fn web_conf_in_place(c: &Ctx<'_>) -> bool {
+    c.o.apache_user_conf_managed || parts::web_conf(c.o, c.p).is_empty()
+}
+
 fn after_update(c: &mut Ctx<'_>) {
     let g = Group::AfterUpdate;
     if c.o.maintenance {
@@ -789,11 +797,10 @@ fn after_update(c: &mut Ctx<'_>) {
             None => {}
         }
         if !c.p.kernel.values.is_empty() {
-            let missing: Vec<String> =
-                c.p.kernel.values.iter().filter(|(k, v)| c.o.sysctl.get(*k) != Some(v)).map(|(k, _)| k.clone()).collect();
-            if missing.is_empty() && c.o.sysctl_managed {
+            let missing: Vec<String> = parts::kernel(c.o, &c.p.kernel.values).into_iter().map(|d| d.name).collect();
+            if missing.is_empty() {
                 c.ok("upd.sysctl", g);
-            } else if !missing.is_empty() {
+            } else {
                 c.add(
                     "upd.sysctl",
                     g,
@@ -805,7 +812,7 @@ fn after_update(c: &mut Ctx<'_>) {
                 );
             }
         }
-        if c.p.runtime.web_server == WebServer::Apache && !c.o.apache_user_conf_managed {
+        if c.p.runtime.web_server == WebServer::Apache && !web_conf_in_place(c) {
             c.add("upd.apache_conf", g, Severity::Warning, None, None, Some(Fix::ApacheConf), &[]);
         }
     }
@@ -815,7 +822,7 @@ fn after_update(c: &mut Ctx<'_>) {
         Some(task) if !task.enabled => {
             c.add("upd.cron_task", g, Severity::Critical, Some("disabled".into()), None, Some(Fix::CronTask), &[])
         }
-        Some(task) if c.native() && !task.command.contains(&php::php_binary(&c.p.runtime.php_version)) => {
+        Some(task) if c.native() && !parts::runs_php(&task.command, &c.p.runtime.php_version) => {
             c.add("upd.cron_php", g, Severity::Warning, Some(task.command.clone()), Some(expected_command), Some(Fix::CronTask), &[]);
         }
         Some(task) if !task.mail_on_error && c.p.cron.mail_on_error => {

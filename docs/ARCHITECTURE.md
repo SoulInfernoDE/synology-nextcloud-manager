@@ -114,6 +114,13 @@ whether the recommendation changed since the target was saved.
   stores the recommendation of that moment (`kept_choices`), so the setting
   is offered again only when the recommendation changes. A check about a
   setting (`Finding::settings`) is fixed the same way.
+- The parts and the collected PHP and Nextcloud values are compared with what
+  is in effect, whoever wrote it (`parts.rs`): the live kernel values and all
+  of `/etc/sysctl.conf`, the DSM task's command, PHP's loaded extensions, the
+  limits in the web server's own file, Nextcloud's defaults. Each value that
+  differs is named (`SettingState::differences`); without any there is no
+  improvement (`in_place`), and a plan writes only those. A value that lives
+  in a part left as found hands that part over when it is changed.
 - Targets saved before 0.4.0 get `kept` once at the next check: the values a
   plan would write differently stay as found, and so do the parts the
   manager did not set up itself.

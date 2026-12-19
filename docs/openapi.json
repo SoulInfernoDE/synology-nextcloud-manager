@@ -615,6 +615,30 @@
         ],
         "type": "object"
       },
+      "Difference": {
+        "description": "One value of a part outside Nextcloud that differs.",
+        "properties": {
+          "current": {
+            "description": "What is in effect; `None` when nothing is set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name in the file, e.g. `vm.overcommit_memory`, or a name with a\ntranslation (`difference-<name>`).",
+            "type": "string"
+          },
+          "wanted": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "wanted"
+        ],
+        "type": "object"
+      },
       "DiscoverRequest": {
         "description": "Optional body of `POST /api/v1/instances/discover`.",
         "properties": {
@@ -1288,7 +1312,7 @@
           },
           "nextcloud_unset": {
             "default": [],
-            "description": "Nextcloud values the installation does not set: system keys\n(`maintenance_window_start`) and app keys (`app:activity.activity_expire_days`).",
+            "description": "Nextcloud values the installation does not set: system keys\n(`maintenance_window_start`) and app keys (`app:files.default_quota`).",
             "items": {
               "type": "string"
             },
@@ -2349,6 +2373,16 @@
             },
             "type": "object"
           },
+          "sysctl_file": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Kernel values `/etc/sysctl.conf` sets, whoever wrote the lines.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "sysctl_managed": {
             "description": "Lines the manager owns in `/etc/sysctl.conf`.",
             "type": "boolean"
@@ -2356,6 +2390,16 @@
           "system_config": {
             "additionalProperties": {},
             "description": "System config values from `occ config:list system` (sensitive ones removed).",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "web_conf": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Limits and timeouts the web server's own settings file sets,\nwhoever wrote them.",
             "propertyNames": {
               "type": "string"
             },
@@ -3454,9 +3498,20 @@
             "description": "The current value is larger than the recommendation (more memory,\nmore connections): nothing to do while the NAS has the room.",
             "type": "boolean"
           },
+          "differences": {
+            "description": "For a part outside Nextcloud: the single values that are missing or\ndifferent. Without any, the part is fine as it is, whoever set it up.",
+            "items": {
+              "$ref": "#/components/schemas/Difference"
+            },
+            "type": "array"
+          },
           "importance": {
             "$ref": "#/components/schemas/Importance",
             "description": "How much a difference from the recommendation matters."
+          },
+          "in_place": {
+            "description": "The installation has what is recommended already, whatever its\ntarget says: nothing to improve.",
+            "type": "boolean"
           },
           "kept": {
             "description": "The user decided to keep the current value; not offered again until\nthe recommendation changes.",

@@ -75,6 +75,7 @@ fn schemas() -> Map<String, Value> {
     collect::<Profile>(&mut list);
     collect::<SettingsArea>(&mut list);
     collect::<SettingState>(&mut list);
+    collect::<Difference>(&mut list);
     collect::<SettingsReport>(&mut list);
     collect::<RedisSources>(&mut list);
     collect::<RedisCandidate>(&mut list);

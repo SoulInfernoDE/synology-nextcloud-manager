@@ -269,7 +269,6 @@ pub fn all_app(p: &Profile) -> Vec<(&'static str, &'static str, String)> {
         ("core", "backgroundjobs_mode", background_mode(p).to_string()),
         ("core", "shareapi_allow_share_dialog_user_enumeration", yes_no(s.user_enumeration)),
         ("settings", "profile_enabled_by_default", if s.profile_enabled_by_default { "1" } else { "0" }.to_string()),
-        ("activity", "activity_expire_days", p.nextcloud.retention.activity_expire_days.to_string()),
     ];
     if s.default_expire_days > 0 {
         out.push(("core", "shareapi_default_expire_date", "yes".into()));
@@ -294,6 +293,7 @@ pub fn all_retention_system(p: &Profile) -> Vec<(Vec<String>, String, &'static s
     vec![
         (vec!["versions_retention_obligation".into()], p.nextcloud.retention.versions.clone(), "string"),
         (vec!["trashbin_retention_obligation".into()], p.nextcloud.retention.trashbin.clone(), "string"),
+        (vec!["activity_expire_days".into()], p.nextcloud.retention.activity_expire_days.to_string(), "integer"),
     ]
 }
 

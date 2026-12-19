@@ -557,6 +557,24 @@ export class DemoTransport implements Transport {
           ),
           st('database.buffer_pool_size', 'database', '128M', '1G', 'useful'),
           st('database.slow_log', 'database', 'true', 'false', 'optional'),
+          {
+            ...st('kept.leave_cron', 'background_jobs', 'true', 'false', 'useful'),
+            differences: [
+              {
+                name: 'cron-command',
+                current: '/usr/local/bin/php83 -f /volume1/web/nextcloud/cron.php',
+                wanted: '/usr/local/bin/php84',
+              },
+              { name: 'cron-mail', current: 'false', wanted: 'true' },
+            ],
+          },
+          {
+            ...st('kept.leave_sysctl', 'system', 'true', 'false', 'optional'),
+            differences: [
+              { name: 'net.core.somaxconn', current: '128', wanted: '65535' },
+              { name: 'vm.overcommit_memory', current: null, wanted: '1' },
+            ],
+          },
         ];
         return ok({
           settings,
