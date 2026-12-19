@@ -1662,6 +1662,42 @@ async fn every_finding_has_a_working_fix_or_a_guide() {
     assert!(pool["guide"]["snippets"][0]["text"].as_str().unwrap().starts_with("innodb_buffer_pool_size = "), "{pool}");
 }
 
+/// After an update of the PHP package Web Station no longer offers `redis`:
+/// the fix adds the entry, alone and without maintenance mode.
+#[tokio::test(flavor = "multi_thread")]
+async fn web_station_offers_redis_again() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    {
+        let o = &mut mock.nas.lock().unwrap().observed;
+        o.redis_in_extension_list = Some(false);
+        o.php_extensions_fpm.push("redis".into());
+    }
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let finding = async || {
+        let detail = c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body;
+        detail["findings"].as_array().unwrap().iter().find(|f| f["id"] == "upd.redis_extension_list").unwrap().clone()
+    };
+    let f = finding().await;
+    assert_eq!((f["severity"].as_str(), f["fixable"].as_bool()), (Some("warning"), Some(true)), "{f}");
+    let body = json!({ "findings": ["upd.redis_extension_list"] });
+    let plan = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(body)).await.unwrap().body;
+    conforms("Plan", &plan);
+    let changes = plan["changes"].as_array().unwrap();
+    assert_eq!((changes.len(), changes[0]["title"].as_str()), (1, Some("change-extension-list")), "{plan}");
+    assert!(changes[0]["target"].as_str().unwrap().starts_with("PHP8.4/") && plan["maintenance"] == false, "{plan}");
+    c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/apply"), Some(json!({ "plan": plan["id"] }))).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    assert_eq!(finding().await["severity"], "ok");
+}
+
 /// The user's own `user_settings.ini` for the command line: the preview says
 /// which value it replaces and where that came from, repeats nothing, and a
 /// part whose values got lost with that file can be asked for again.

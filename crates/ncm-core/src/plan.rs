@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use ncm_api::{CacheKind, Change, DatabaseKind, Observed, Profile, RuntimeKind, SystemFacts, WebServer};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{self, apache, cli_ini, compose, mariadb, nextcloud, nginx, php, redis, sysctl};
+use crate::config::{self, apache, cli_ini, compose, extension_list, mariadb, nextcloud, nginx, php, redis, sysctl};
 use crate::parts;
 use crate::protocol::{BlockFile, ComposeAction, CronSpec, InstanceRef, ManagedFile, PermissionMode, Request, WebStation};
 use crate::rules::Fix;
@@ -292,6 +292,16 @@ pub fn build(
                     );
                 }
             }
+            Fix::ExtensionList if native && o.redis_in_extension_list == Some(false) => {
+                let php = p.runtime.php_version.clone();
+                b.push(
+                    "change-extension-list",
+                    &format!("{}/{}", extension_list::package(&php), extension_list::FILE),
+                    "+ redis\n".into(),
+                    Request::ListRedisExtension { php, backup: plan_id.into() },
+                );
+            }
+            Fix::ExtensionList => {}
             Fix::MaintenanceOff => b.occ("change-maintenance-off", vec!["maintenance:mode".into(), "--off".into()]),
             Fix::RedisSwitch => {}
             Fix::SettingsPhp if native => php_values(&mut b),

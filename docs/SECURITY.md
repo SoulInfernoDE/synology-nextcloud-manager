@@ -279,6 +279,15 @@ its empty database through the socket that `config.php` names.
 - Settings that still name old folders are listed by app and key with a
   count; their values stay in the database.
 
+## Changes in 0.6.7
+
+- The helper may add one entry, `redis`, to the list of extensions of an
+  installed PHP package (`misc/extension_list.json`). The folder is resolved
+  and must be the package's own below `@appstore`; links are not followed; a
+  list in an unknown format, or a package without the module, is refused.
+  The entry is fixed, nothing in it comes from the request. Undo takes out
+  this entry only and never brings back an older file.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

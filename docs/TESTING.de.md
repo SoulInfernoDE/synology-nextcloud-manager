@@ -320,4 +320,10 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Änderung, und das Kontingent wird als `200.3 MB` gesetzt. Vorher hatte es
     jede andere Vorschau gesperrt.
 
+37. **Die Erweiterung `redis` in Web Station:** Mit Synologys Originalliste
+    hat der Befund einen Knopf; danach führt die API von Web Station `redis`
+    auf, alle anderen Einträge sind unverändert, und ein zweiter Lauf ändert
+    nichts. Rückgängig bringt das Original Byte für Byte zurück und lässt eine
+    Liste in Ruhe, die ein Update inzwischen ersetzt hat.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

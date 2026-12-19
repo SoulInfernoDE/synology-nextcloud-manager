@@ -4,6 +4,16 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.7
+
+- Neu: **Die Erweiterung `redis` in Web Station wieder anbieten.** Nach einem
+  Update des PHP-Pakets führt Web Station `redis` nicht mehr auf, und wer das
+  PHP-Profil dort speichert, verliert es. Der Befund hat jetzt einen Knopf:
+  Er trägt den einen Eintrag in die Liste des Pakets ein, mit Vorschau,
+  Sicherung und Rückgängig. Web Station zeigt `redis` sofort an, behält es
+  beim Speichern, und nichts startet neu. Das nächste PHP-Update kann es
+  wieder entfernen; eine Prüfung sagt es Ihnen.
+
 ## 0.6.6
 
 - Neu: **Niemand bleibt mit einem Befund allein.** Jeder hat einen Knopf, der

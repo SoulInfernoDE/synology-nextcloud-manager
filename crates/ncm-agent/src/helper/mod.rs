@@ -318,6 +318,9 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::EnsureFolder { path, uid, gid, mode } => result(ensure_folder(&path, uid, gid, mode)),
         Request::Compose { project, action } => result(ops::compose(&project, action).map(|log| json!({ "log": log }))),
         Request::SysctlApply => result(ops::sysctl_apply().map(|log| json!({ "log": log }))),
+        Request::ListRedisExtension { php, backup } => {
+            result(files::list_redis_extension(&php, &backup).map(|changed| json!({ "changed": changed })))
+        }
         Request::CronTask { spec } => result(tasks::ensure_cron(&spec).map(|id| json!({ "id": id }))),
         Request::EnsureSecret { name } => {
             result(files::ensure_secret(&name).map(|new| json!({ "created": new })).map_err(|e| e.to_string()))

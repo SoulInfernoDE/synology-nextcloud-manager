@@ -4,6 +4,15 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.7
+
+- New: **offer the extension `redis` in Web Station again.** After an update
+  of the PHP package Web Station no longer lists `redis`, and saving the PHP
+  profile there would drop it. The finding has a button now: it adds the one
+  entry to the package's list, with preview, backup and undo. Web Station
+  shows `redis` at once, keeps it when saving, and nothing restarts. The next
+  PHP update may remove it again; a check tells you.
+
 ## 0.6.6
 
 - New: **nobody is left alone with a finding.** Each one has a button that

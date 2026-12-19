@@ -335,6 +335,10 @@ impl Nas {
                 });
                 ok(json!({ "changed": 3 }))
             }
+            Request::ListRedisExtension { .. } => {
+                self.observed.redis_in_extension_list = Some(true);
+                ok(json!({ "changed": true }))
+            }
             Request::RemoveEaDir { .. } => {
                 self.observed.eadir_in_webroot = 0;
                 ok(json!({ "removed": 2 }))

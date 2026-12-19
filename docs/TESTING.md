@@ -285,4 +285,10 @@ PHP 8.4 and Container Manager. Scenarios:
     each button leads to a preview with that change, and the quota is applied
     as `200.3 MB`. Before, the quota had blocked every other preview.
 
+37. **The extension `redis` in Web Station:** with Synology's original list
+    the finding has a button; afterwards Web Station's own API lists `redis`,
+    all other entries are unchanged, and a second run changes nothing. Undo
+    brings back the original byte for byte, and leaves a list alone that an
+    update replaced in the meantime.
+
 Test addresses use `example.test`; no real system is involved.

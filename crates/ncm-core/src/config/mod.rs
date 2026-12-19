@@ -10,6 +10,7 @@ pub mod blocks;
 pub mod cli_ini;
 pub mod compose;
 pub mod cron;
+pub mod extension_list;
 pub mod guard;
 pub mod mariadb;
 pub mod nextcloud;

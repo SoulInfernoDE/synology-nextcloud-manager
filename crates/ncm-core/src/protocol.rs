@@ -238,6 +238,12 @@ pub enum Request {
         action: ComposeAction,
     },
     SysctlApply,
+    /// Add `redis` to the extensions Web Station offers for a PHP version
+    /// (one entry in the PHP package's `extension_list.json`).
+    ListRedisExtension {
+        php: String,
+        backup: String,
+    },
     CronTask {
         spec: CronSpec,
     },
@@ -665,6 +671,13 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
                 Ok(())
             } else {
                 Err(Refused::Path(dir.clone()))
+            }
+        }
+        Request::ListRedisExtension { php, .. } => {
+            if valid_php_version(php) {
+                Ok(())
+            } else {
+                Err(Refused::Name(php.clone()))
             }
         }
         Request::ReadBlock { .. }

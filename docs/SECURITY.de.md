@@ -291,6 +291,16 @@ Socket, den `config.php` nennt.
 - Einstellungen, die noch alte Ordner nennen, werden nach App und Schlüssel
   mit Anzahl aufgelistet; ihre Werte bleiben in der Datenbank.
 
+## Änderungen in 0.6.7
+
+- Der Helfer darf einen Eintrag, `redis`, in die Erweiterungsliste eines
+  installierten PHP-Pakets einfügen (`misc/extension_list.json`). Der Ordner
+  wird aufgelöst und muss der des Pakets unter `@appstore` sein; Links folgt
+  er nicht; eine Liste in unbekanntem Format oder ein Paket ohne das Modul
+  lehnt er ab. Der Eintrag steht fest, nichts darin stammt aus der Anfrage.
+  Rückgängig nimmt nur diesen Eintrag heraus und bringt nie eine ältere Datei
+  zurück.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

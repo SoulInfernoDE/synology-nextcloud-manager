@@ -216,6 +216,9 @@ pub struct Manifest {
 pub enum Item {
     /// A file and its content before (base64), or none if it did not exist.
     File { path: String, before: Option<String>, mode: u32, uid: u32, gid: u32 },
+    /// The PHP package's list of extensions, which got one entry. Undo
+    /// takes out that entry only: an update may have brought a newer list.
+    ExtensionList { path: String },
     /// A Web Station PHP profile before (masked by nothing: root only).
     PhpProfile { profile: serde_json::Value },
 }
@@ -244,6 +247,7 @@ fn add_item(id: &str, item: Item) -> Result<(), String> {
     // The first state before a plan counts; later writes of the same file keep it.
     let duplicate = match &item {
         Item::File { path, .. } => m.items.iter().any(|i| matches!(i, Item::File { path: p, .. } if p == path)),
+        Item::ExtensionList { path } => m.items.iter().any(|i| matches!(i, Item::ExtensionList { path: p } if p == path)),
         Item::PhpProfile { profile } => {
             m.items.iter().any(|i| matches!(i, Item::PhpProfile { profile: p } if p.get("uuid") == profile.get("uuid")))
         }
@@ -292,6 +296,40 @@ pub fn write_file(path: &Path, content: &[u8], mode: u32, uid: u32, gid: u32) ->
     crate::safe_fs::write_atomic(path, content, mode, Some((uid, gid))).map_err(|e| format!("write {}: {e}", path.display()))
 }
 
+/// Writes a file that is there already, with the owner and mode it has.
+fn write_keeping_owner(path: &Path, content: &[u8]) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    write_file(path, content, m.mode() & 0o7777, m.uid(), m.gid())
+}
+
+/// The folder of an installed PHP package, resolved.
+pub fn php_package(php_version: &str) -> Option<PathBuf> {
+    let name = config::extension_list::package(php_version);
+    let real = std::fs::canonicalize(format!("/var/packages/{name}/target")).ok()?;
+    let expected = regex::Regex::new(r"^/volume[0-9]+/@appstore/PHP[0-9]+\.[0-9]+$").expect("static regex");
+    (expected.is_match(&real.to_string_lossy()) && real.file_name()? == name.as_str()).then_some(real)
+}
+
+/// Adds `redis` to the extensions Web Station offers. Answers whether the
+/// list changed.
+pub fn list_redis_extension(php_version: &str, backup: &str) -> Result<bool, String> {
+    let dir = php_package(php_version).ok_or("php-missing")?;
+    // Without the module the entry would offer something that cannot work.
+    if !dir.join(config::extension_list::module(php_version)).is_file() {
+        return Err("php-redis-missing".into());
+    }
+    let path = dir.join(config::extension_list::FILE);
+    let text = read_nofollow(&path);
+    let new = config::extension_list::with_redis(&text).ok_or("extension-list-unknown")?;
+    if new == text {
+        return Ok(false);
+    }
+    add_item(backup, Item::ExtensionList { path: path.to_string_lossy().into_owned() })?;
+    write_keeping_owner(&path, new.as_bytes())?;
+    Ok(true)
+}
+
 /// Restores the files of a manifest; profiles are returned for the caller.
 pub fn restore_files(m: &Manifest) -> Result<Vec<serde_json::Value>, String> {
     let mut profiles = Vec::new();
@@ -303,6 +341,14 @@ pub fn restore_files(m: &Manifest) -> Result<Vec<serde_json::Value>, String> {
             }
             Item::File { path, before: None, .. } => {
                 let _ = std::fs::remove_file(path);
+            }
+            Item::ExtensionList { path } => {
+                let path = Path::new(path);
+                let text = read_nofollow(path);
+                let before = ncm_core::config::extension_list::without_entry(&text);
+                if before != text {
+                    write_keeping_owner(path, before.as_bytes())?;
+                }
             }
             Item::PhpProfile { profile } => profiles.push(profile.clone()),
         }

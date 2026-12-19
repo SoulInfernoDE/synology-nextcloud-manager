@@ -626,13 +626,8 @@ fn fpm_probe(uuid: &str) -> Option<Value> {
 /// Whether the PHP package's `extension_list.json` names `redis`.
 pub fn redis_in_extension_list(php_version: &str) -> Option<bool> {
     let (major, minor) = ncm_core::versions::major_minor(php_version)?;
-    for volume in volumes() {
-        let path = format!("{volume}/@appstore/PHP{major}.{minor}/misc/extension_list.json");
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            return Some(text.contains("\"redis\""));
-        }
-    }
-    None
+    let dir = super::files::php_package(&format!("{major}.{minor}"))?;
+    ncm_core::config::extension_list::has_redis(&super::files::read_nofollow(&dir.join(ncm_core::config::extension_list::FILE)))
 }
 
 pub fn volumes() -> Vec<String> {

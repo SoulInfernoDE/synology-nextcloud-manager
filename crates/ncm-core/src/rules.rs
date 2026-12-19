@@ -37,6 +37,8 @@ pub enum Fix {
     SettingsNextcloud,
     WebService,
     MaintenanceOff,
+    /// `redis` in the list of extensions Web Station offers.
+    ExtensionList,
 }
 
 impl Fix {
@@ -59,6 +61,7 @@ impl Fix {
             Self::SettingsNextcloud => "settings-nextcloud",
             Self::WebService => "web-service",
             Self::MaintenanceOff => "maintenance-off",
+            Self::ExtensionList => "extension-list",
         }
     }
 
@@ -797,9 +800,7 @@ fn after_update(c: &mut Ctx<'_>) {
         let uses_redis_ext = c.o.php_extensions_fpm.iter().any(|e| e == "redis") || c.p.cache.kind != CacheKind::ApcuOnly;
         match c.o.redis_in_extension_list {
             Some(false) if uses_redis_ext => {
-                // Saving the profile again does not change the package's list:
-                // the user is told, and the manager re-saves with every change.
-                c.add("upd.redis_extension_list", g, Severity::Warning, None, None, None, &[])
+                c.add("upd.redis_extension_list", g, Severity::Warning, None, None, Some(Fix::ExtensionList), &[])
             }
             Some(_) => c.ok("upd.redis_extension_list", g),
             None => {}
