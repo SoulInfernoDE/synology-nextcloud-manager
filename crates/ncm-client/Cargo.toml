@@ -21,9 +21,12 @@ p256.workspace = true
 rand_core.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
-rustls-platform-verifier = "0.7"
 url = "2"
 tokio = { version = "1", features = ["time"] }
+
+# On Android it would have to be set up from Java first; see `pin.rs`.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rustls-platform-verifier = "0.7"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

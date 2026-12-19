@@ -13,6 +13,7 @@ pub mod helper_client;
 pub mod jobs;
 pub mod localdsm;
 pub mod openapi;
+pub mod push;
 pub mod remote;
 pub mod safe_fs;
 pub mod server;

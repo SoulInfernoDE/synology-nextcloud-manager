@@ -39,6 +39,21 @@ pub struct Options {
     pub require_otp: bool,
     /// The agent may pair with another mock over local HTTP (move tests).
     pub http_sources: bool,
+    /// Nudges really go to Google (tests with a real Android device).
+    pub real_push: bool,
+}
+
+/// Google's push service: what was sent, and what it answers.
+#[derive(Debug, Clone, Default)]
+pub struct Nudges(pub Arc<Mutex<(Vec<String>, Option<ncm_agent::push::Sent>)>>);
+
+impl ncm_agent::push::Nudge for Nudges {
+    fn send(&self, token: &str, authorization: &str) -> ncm_agent::push::Sent {
+        assert!(authorization.starts_with("vapid t="), "{authorization}");
+        let mut state = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.0.push(token.to_string());
+        state.1.unwrap_or(ncm_agent::push::Sent::Ok)
+    }
 }
 
 /// The fake system the helper acts on.
@@ -629,6 +644,7 @@ pub struct Mock {
     pub addr: SocketAddr,
     pub nas: Arc<Mutex<Nas>>,
     pub app: Arc<App>,
+    pub nudges: Nudges,
     _dir: tempfile::TempDir,
 }
 
@@ -652,6 +668,10 @@ pub async fn start(options: Options) -> Mock {
     let nas = Arc::new(Mutex::new(Nas::fresh()));
     let mut app = App::new(paths, Box::new(MockHelper(nas.clone())), Box::new(MockPasswords { require_otp: options.require_otp }));
     app.allow_http_sources = options.http_sources;
+    let nudges = Nudges::default();
+    if !options.real_push {
+        app.nudge = Box::new(nudges.clone());
+    }
     let app = Arc::new(app);
     let gateway = Gateway { agent: ncm_agent::server::router(app.clone()), sessions: Arc::new(Mutex::new(BTreeMap::new())), options };
     let router = Router::new()
@@ -663,7 +683,7 @@ pub async fn start(options: Options) -> Mock {
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    Mock { addr, nas, app, _dir: dir }
+    Mock { addr, nas, app, nudges, _dir: dir }
 }
 
 /// DSM's Web API: sign-in and the calls the helper setup makes.

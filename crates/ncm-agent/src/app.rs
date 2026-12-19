@@ -69,6 +69,9 @@ pub struct App {
     /// Tests only: an old NAS of a move may be a local HTTP mock without a
     /// pinned certificate. Always off in the package.
     pub allow_http_sources: bool,
+    /// Sends nudges to devices; tests count them.
+    pub nudge: Box<dyn crate::push::Nudge>,
+    pub push_lock: Mutex<()>,
 }
 
 impl App {
@@ -91,6 +94,8 @@ impl App {
             passwords,
             public_url: Mutex::new(String::new()),
             allow_http_sources: false,
+            nudge: Box::new(crate::push::CurlNudge),
+            push_lock: Mutex::new(()),
             paths,
         }
     }

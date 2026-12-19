@@ -2305,7 +2305,8 @@ fn config_backup(run: &Run, instance: &str) -> Outcome {
                         .map(|r| r.profile.as_ref().map(|p| p.hostname.clone()).filter(|h| !h.is_empty()).unwrap_or_else(|| r.name.clone()))
                 });
                 if let Some(name) = name.filter(|n| !n.is_empty()) {
-                    let _ = app.ask(&Request::NotifyBackupFailed { name });
+                    let _ = app.ask(&Request::NotifyBackupFailed { name: name.clone() });
+                    crate::push::tell(app, ncm_api::MessageKind::BackupFailed, vec![name], 0);
                 }
             }
         }

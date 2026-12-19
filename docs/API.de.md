@@ -64,6 +64,12 @@ versucht werden (`addresses`: lokales Netz, dann Internet), und weitere
 Zertifikate (`pins`). `GET /api/v1/connection` gibt einer angemeldeten App
 dasselbe, damit sie es aktuell halten kann.
 
+`PUT /api/v1/push` meldet das aufrufende Gerät mit seinem Token des
+Push-Dienstes von Google für Meldungen an; `GET` nennt den Schlüssel des NAS
+dafür, `DELETE` beendet es und `POST /api/v1/push/test` probiert es aus. Das
+NAS stößt das Gerät nur an; `GET /api/v1/messages?after=<id>` liefert, was neu
+ist.
+
 ### Änderungen
 
 Änderungen brauchen eine Passwortbestätigung (Step-up):

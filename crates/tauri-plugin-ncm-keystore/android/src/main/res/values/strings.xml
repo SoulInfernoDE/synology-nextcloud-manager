@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ncm_channel">Messages from your NAS</string>
+    <string name="ncm_channel_about">New problems and failed backups the manager found</string>
+    <plurals name="ncm_problems">
+        <item quantity="one">%1$s: 1 new problem</item>
+        <item quantity="other">%1$s: %2$d new problems</item>
+    </plurals>
+    <string name="ncm_problems_text">The regular check found something. Nothing was changed.</string>
+    <string name="ncm_backup">%1$s: the backup failed</string>
+    <string name="ncm_backup_text">The regular backup of the configuration did not work. Open the app to see why.</string>
+    <string name="ncm_test">Messages work</string>
+    <string name="ncm_test_text">This test came from your NAS.</string>
+    <string name="ncm_other">News from your NAS</string>
+    <string name="ncm_other_text">Open the app to see what it is.</string>
+    <string name="ncm_unreachable_text">There is something new, but your NAS cannot be reached from here right now.</string>
+</resources>

@@ -352,6 +352,26 @@ Socket, den `config.php` nennt.
   diesen gehört. Eine Anfrage geht nur dann an die nächste Adresse, wenn keine
   Verbindung zustande kam.
 
+## Änderungen in 0.6.13
+
+- Meldungen für Android-Geräte liegen auf dem NAS. Durch den Push-Dienst von
+  Google geht nur eine Anfrage ohne jeden Inhalt, signiert mit einem eigenen
+  Schlüssel dieses NAS (VAPID, RFC 8292; `push.pem`, nur für das Paketkonto
+  lesbar). Google erfährt die Adresse des NAS, die App-Installation und den
+  Zeitpunkt.
+- Das Token des Geräts wird geprüft und Teil einer festen Adresse
+  (`fcm.googleapis.com`); niemand kann das NAS dazu bringen, anderswohin zu
+  senden. An `curl` geht es über die Standardeingabe, nicht über die
+  Befehlszeile.
+- Nur ein gekoppeltes Gerät kann sich anmelden, und nur sich selbst. Das
+  Widerrufen des Geräts oder das Ausschalten des Fernzugriffs beendet seine
+  Meldungen.
+- Auf dem Gerät dürfen nur die Google-Dienste den Empfänger wecken. Er wertet
+  nichts aus dem Anstoß aus; ein Auftrag holt die Meldungen mit einer
+  signierten Anfrage über TLS und den angehefteten Zertifikaten der Kopplung.
+  Der Sperrbildschirm zeigt keine Einzelheiten, wenn das Gerät sie verbirgt.
+- Die App enthält keine Google-Bibliothek und kein Google-Projekt.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

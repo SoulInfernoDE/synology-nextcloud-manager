@@ -371,4 +371,11 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     niemand, koppelt die App unter der nächsten. Eine gekoppelte App erfährt
     eine geänderte Adresse beim nächsten Start.
 
+46. **Meldungen auf Android:** In der App eingeschaltet, kommt eine Testmeldung
+    bei offener App, im Hintergrund und bei geschlossener App an. Ein neues
+    Problem der regelmäßigen Prüfung ergibt eine Meldung mit Name und Anzahl
+    in der Sprache des Geräts. Ist das NAS nicht erreichbar, sagt das Gerät,
+    dass es etwas Neues gibt, und zeigt es, sobald das NAS antwortet. Nach dem
+    Ausschalten oder Widerrufen kommt nichts mehr an.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

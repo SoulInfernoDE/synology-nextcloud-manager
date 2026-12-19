@@ -4,6 +4,27 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.13
+
+- New: **messages on your Android device.** A paired phone or tablet tells you
+  when the regular check finds a new problem or a regular backup fails, also
+  while the app is closed. Switch it on in the app under "Devices and remote
+  access"; a test message shows at once whether it works.
+- **Nothing to set up and no account:** your NAS wakes the device through
+  Google's push service with a key of its own and without saying why. The app
+  then asks your NAS directly over the paired connection. Google sees that and
+  when there is something new, never what it is. The app does not ask on a
+  schedule, so it costs neither battery nor data.
+- If the NAS cannot be reached from where you are, the device says that there
+  is something new and fetches it later.
+- The list of devices shows which ones get messages. Revoking a device ends
+  them too.
+- Devices without Google services cannot be woken. The messages on the DSM
+  desktop stay as they are.
+- Fixed: **the Android app never got a connection to the NAS**, in any version
+  so far. It stopped at the check of the certificate.
+- Fixed: the Android app called itself version 1.0.
+
 ## 0.6.12
 
 - New: **"Put in" for a Redis or database you run yourself.** Where the

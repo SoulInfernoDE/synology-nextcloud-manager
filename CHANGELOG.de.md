@@ -4,6 +4,29 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.13
+
+- Neu: **Meldungen auf Ihrem Android-Gerät.** Ein gekoppeltes Telefon oder
+  Tablet sagt Ihnen, wenn die regelmäßige Prüfung ein neues Problem findet
+  oder eine regelmäßige Sicherung fehlschlägt, auch bei geschlossener App. Sie
+  schalten das in der App unter „Geräte und Fernzugriff“ ein; eine
+  Testmeldung zeigt sofort, ob es klappt.
+- **Nichts einzurichten und kein Konto nötig:** Ihr NAS weckt das Gerät über
+  den Push-Dienst von Google mit einem eigenen Schlüssel und ohne zu sagen,
+  warum. Die App fragt dann über die gekoppelte Verbindung direkt bei Ihrem
+  NAS nach. Google sieht, dass und wann es etwas Neues gibt, nie, was es ist.
+  Die App fragt nicht regelmäßig nach und verbraucht deshalb weder Akku noch
+  Datenvolumen.
+- Ist das NAS von unterwegs nicht erreichbar, sagt das Gerät, dass es etwas
+  Neues gibt, und holt es später nach.
+- Die Geräteliste zeigt, welche Geräte Meldungen bekommen. Das Widerrufen
+  eines Geräts beendet auch sie.
+- Geräte ohne Google-Dienste lassen sich nicht wecken. Die Meldungen auf dem
+  DSM-Desktop bleiben, wie sie sind.
+- Behoben: **Die Android-App bekam nie eine Verbindung zum NAS**, in keiner
+  bisherigen Version. Sie blieb bei der Prüfung des Zertifikats stehen.
+- Behoben: Die Android-App nannte sich Version 1.0.
+
 ## 0.6.12
 
 - Neu: **„Einarbeiten“ für ein Redis oder eine Datenbank, die Sie selbst

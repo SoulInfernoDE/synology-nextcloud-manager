@@ -1404,3 +1404,18 @@ devices-internet = Address from the internet
 devices-internet-hint = Goes into the pairing code. Apps try the local network first and use this address when the NAS is not there. Leave it empty if { -dsm } is not reachable from the internet; a VPN is safer. { -quickconnect } addresses do not work here.
 devices-ways = The app tries these addresses in this order:
 error-internet-address = This is not an address of { -dsm }. Use a form like https://nas.example.com:5001.
+
+# Messages on paired devices (0.6.13)
+messages-title = Messages on this device
+messages-text = Tells you when the regular check finds a new problem or a regular backup fails, also while the app is closed. The { -dsm } desktop shows the same messages.
+messages-privacy = Your NAS wakes this device through Google's push service, without saying why. The app then asks your NAS directly. Google sees that and when there is something new, never what it is.
+messages-test = Send a test message
+messages-test-sent = Sent. It should arrive within a few seconds.
+messages-badge = Messages
+error-push-no-google = This device has no Google services, so your NAS cannot wake it. The messages are still on the { -dsm } desktop.
+error-push-not-allowed = Android does not let the app show messages. Allow it in the settings of your device under Apps › Manager for Nextcloud › Notifications.
+error-push-no-token = Google's services did not answer. Check the internet connection of this device and try again.
+error-push-device-only = Only a paired device can show messages.
+error-push-unreachable = Your NAS could not reach Google's push service. Check its internet connection and firewall.
+error-push-gone = This device is not signed up any more. Switch the messages off and on again.
+audit-notifications = Messages on a device

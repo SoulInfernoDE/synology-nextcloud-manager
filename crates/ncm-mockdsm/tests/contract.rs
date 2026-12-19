@@ -2232,6 +2232,106 @@ async fn apps_learn_every_way_to_the_nas() {
     assert_eq!(c.call("GET", "/api/v1/connection", None).await.unwrap().body["internet"], Value::Null);
 }
 
+/// The NAS only nudges a device; the device fetches what is new.
+#[tokio::test(flavor = "multi_thread")]
+async fn devices_are_nudged_and_fetch_the_messages() {
+    use ncm_agent::jobs::{self, Spec};
+    use ncm_agent::push::Sent;
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    {
+        let o = &mut mock.nas.lock().unwrap().observed;
+        o.database = Some(ncm_api::DatabaseInfo { kind: "mysql".into(), ..Default::default() });
+        o.eadir_in_webroot = 0;
+    }
+    let c = admin(&mock.base()).await;
+    let key = || Arc::new(SoftwareKey::generate()) as Arc<dyn ncm_client::Signer>;
+    let (phone, me) = c.enroll(ADMIN_PASSWORD, None, "Phone", key()).await.unwrap();
+    let (tablet, _) = c.enroll(ADMIN_PASSWORD, None, "Tablet", key()).await.unwrap();
+    let nudges = || mock.nudges.0.lock().unwrap().0.clone();
+    let news = async |d: &Client, after: u64| d.call("GET", &format!("/api/v1/messages?after={after}"), None).await.unwrap().body;
+
+    // Only a device has a place for messages, and only a token is one.
+    assert_eq!(c.call("GET", "/api/v1/push", None).await.unwrap().status, 403);
+    let info = phone.call("GET", "/api/v1/push", None).await.unwrap().body;
+    conforms("PushInfo", &info);
+    assert_eq!((info["active"].as_bool(), info["key"].as_str().map(str::len)), (Some(false), Some(87)));
+    // Every device subscribes to the same key, and it stays.
+    assert_eq!(tablet.call("GET", "/api/v1/push", None).await.unwrap().body["key"], info["key"]);
+    for bad in ["", "https://evil.example.org/aaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaa\nurl=x"] {
+        assert_eq!(phone.call("PUT", "/api/v1/push", Some(json!({ "token": bad }))).await.unwrap().status, 400, "{bad}");
+    }
+    let token = "dGVzdC10b2tlbg:APA91bHexampleexample";
+    let on = phone.call("PUT", "/api/v1/push", Some(json!({ "token": token }))).await.unwrap();
+    assert_eq!((on.status, on.body["active"].as_bool()), (200, Some(true)), "{on:?}");
+    let devices = c.call("GET", "/api/v1/devices", None).await.unwrap().body;
+    conforms_list("Device", &devices);
+    let shown: Vec<bool> = devices.as_array().unwrap().iter().map(|d| d["notifications"].as_bool().unwrap()).collect();
+    assert_eq!(shown, [true, false]);
+
+    // A test reaches the one that asked, and nobody else reads it.
+    assert_eq!(phone.call("POST", "/api/v1/push/test", None).await.unwrap().status, 200);
+    assert_eq!(nudges(), [token]);
+    let list = news(&phone, 0).await;
+    conforms_list("Message", &list);
+    assert_eq!((list.as_array().unwrap().len(), list[0]["kind"].as_str()), (1, Some("test")));
+    assert!(news(&tablet, 0).await.as_array().unwrap().is_empty());
+    assert_eq!(tablet.call("POST", "/api/v1/push/test", None).await.unwrap().status, 409, "not switched on");
+
+    // A new problem of the regular check nudges once; the text is fetched.
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    let regular = async || {
+        let job = jobs::start(&mock.app, Spec::Drift, "system");
+        assert_eq!(wait_job(&c, &job.id).await["state"], "done");
+    };
+    regular().await;
+    regular().await;
+    assert_eq!(nudges().len(), 1, "nothing new");
+    mock.nas.lock().unwrap().observed.eadir_in_webroot = 3;
+    regular().await;
+    for _ in 0..100 {
+        if nudges().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(nudges().len(), 2);
+    let list = news(&phone, 1).await;
+    assert_eq!(
+        (list[0]["kind"].as_str(), list[0]["count"].as_u64(), list[0]["id"].as_u64()),
+        (Some("problems_found"), Some(1), Some(2)),
+        "{list}"
+    );
+    // What was fetched is no news any more; nothing new, no second nudge.
+    assert!(news(&phone, 2).await.as_array().unwrap().is_empty());
+    regular().await;
+    assert_eq!(nudges().len(), 2);
+
+    // Without internet the NAS says so; a token that is gone is forgotten.
+    mock.nudges.0.lock().unwrap().1 = Some(Sent::Failed);
+    let r = phone.call("POST", "/api/v1/push/test", None).await.unwrap();
+    assert_eq!((r.status, r.body["message"].as_str()), (502, Some("error-push-unreachable")));
+    assert_eq!(phone.call("GET", "/api/v1/push", None).await.unwrap().body["active"], true);
+    mock.nudges.0.lock().unwrap().1 = Some(Sent::Gone);
+    assert_eq!(phone.call("POST", "/api/v1/push/test", None).await.unwrap().body["message"], "error-push-gone");
+    assert_eq!(phone.call("GET", "/api/v1/push", None).await.unwrap().body["active"], false);
+
+    // Switched off, and after the pairing ends, nobody is nudged.
+    mock.nudges.0.lock().unwrap().1 = None;
+    phone.call("PUT", "/api/v1/push", Some(json!({ "token": token }))).await.unwrap();
+    let before = nudges().len();
+    assert_eq!(phone.call("DELETE", "/api/v1/push", None).await.unwrap().body["active"], false);
+    assert_eq!(phone.call("POST", "/api/v1/push/test", None).await.unwrap().status, 409);
+    phone.call("PUT", "/api/v1/push", Some(json!({ "token": token }))).await.unwrap();
+    assert_eq!(c.call("DELETE", &format!("/api/v1/devices/{}", me.device_id), None).await.unwrap().status, 200);
+    ncm_agent::push::tell(&mock.app, ncm_api::MessageKind::BackupFailed, vec!["cloud.example.com".into()], 0);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(nudges().len(), before);
+}
+
 /// A Redis and a database of the user's own: left alone until asked, then
 /// only the values asked for, with a preview, a password and undo.
 #[tokio::test(flavor = "multi_thread")]

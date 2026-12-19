@@ -331,4 +331,11 @@ PHP 8.4 and Container Manager. Scenarios:
     address, the app pairs at the next one. A paired app learns a changed
     address at its next start.
 
+46. **Messages on Android:** switched on in the app, a test message arrives
+    with the app open, in the background and closed. A new problem of the
+    regular check gives one message with the name and the number, in the
+    language of the device. While the NAS cannot be reached, the device says
+    that there is something new, and shows it once the NAS answers. After
+    switching off or revoking, nothing arrives.
+
 Test addresses use `example.test`; no real system is involved.

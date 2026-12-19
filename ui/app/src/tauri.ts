@@ -21,6 +21,12 @@ export class TauriTransport implements Transport {
         this.id = (await invoke<Connection>('pair_this_device', { code, name })).device;
         this.problem = null;
       },
+      messages: {
+        state: () => invoke('message_state'),
+        on: () => invoke('messages_on'),
+        off: () => invoke('messages_off'),
+        test: () => invoke('messages_test'),
+      },
     };
   }
 

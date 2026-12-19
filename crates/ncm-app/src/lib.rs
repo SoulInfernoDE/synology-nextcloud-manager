@@ -7,6 +7,7 @@
 
 mod appearance;
 mod keys;
+mod messages;
 mod saved;
 
 use std::sync::Arc;
@@ -87,6 +88,11 @@ async fn saved_connection(app: AppHandle, conn: State<'_, Connection>) -> Result
                 let _ = saved::store(&handle, &better.saved());
                 *slot = Some(better);
             }
+        }
+        // With what is known now; asking Google's services takes a moment.
+        let known = conn.0.read().await.as_ref().map(Client::saved);
+        if let Some(saved) = known {
+            messages::renew(&handle, &conn, &saved).await;
         }
     });
     Ok(Some(info(&saved)))
@@ -185,6 +191,7 @@ async fn connect_pairing(app: AppHandle, conn: State<'_, Connection>, payload: S
 
 #[tauri::command]
 async fn disconnect(app: AppHandle, conn: State<'_, Connection>) -> Result<(), String> {
+    messages::forget(&app);
     // The NAS should not list a device whose key is gone. Without a network
     // the pairing ends there by itself, unused.
     if let Some(client) = conn.0.write().await.take() {
@@ -250,6 +257,10 @@ pub fn run() {
             saved_connection,
             device_name,
             pair_this_device,
+            messages::message_state,
+            messages::messages_on,
+            messages::messages_off,
+            messages::messages_test,
             connect_account,
             trust_certificate,
             connect_pairing,

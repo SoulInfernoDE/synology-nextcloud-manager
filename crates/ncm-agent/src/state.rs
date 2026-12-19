@@ -185,6 +185,12 @@ pub struct State {
     /// Regular configuration backups, by installation.
     #[serde(default)]
     pub backup_plans: BTreeMap<String, ncm_api::BackupPlanState>,
+    /// The newest messages for paired devices, oldest first.
+    #[serde(default)]
+    pub messages: Vec<crate::push::Stored>,
+    /// Id of the last message ever made.
+    #[serde(default)]
+    pub message_last: u64,
 }
 
 impl State {
@@ -255,6 +261,9 @@ pub struct StoredDevice {
     /// Latest expiry, whatever the use (another NAS paired for a move).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_latest: Option<u64>,
+    /// Where the device is nudged when there is a message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<crate::push::Target>,
 }
 
 impl DeviceStore {

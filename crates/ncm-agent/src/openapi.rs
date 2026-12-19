@@ -67,6 +67,10 @@ fn schemas() -> Map<String, Value> {
     collect::<PairingOffer>(&mut list);
     collect::<PairingPayload>(&mut list);
     collect::<ConnectionInfo>(&mut list);
+    collect::<PushInfo>(&mut list);
+    collect::<PushRequest>(&mut list);
+    collect::<Message>(&mut list);
+    collect::<MessageKind>(&mut list);
     collect::<OwnServiceInfo>(&mut list);
     collect::<PairRequest>(&mut list);
     collect::<PairAnswer>(&mut list);
@@ -277,6 +281,11 @@ const ROUTES: &[Route] = &[
     ("get", "/api/v1/audit", "Audit log, newest first", None, "AuditEntry[]", false),
     ("get", "/api/v1/devices", "Paired devices", None, "Device[]", false),
     ("get", "/api/v1/connection", "Addresses of this NAS for apps: local network first, then internet", None, "ConnectionInfo", false),
+    ("get", "/api/v1/push", "Messages on the calling device, and the key of this NAS for them", None, "PushInfo", false),
+    ("put", "/api/v1/push", "Switch messages on for the calling device", Some("PushRequest"), "PushInfo", false),
+    ("delete", "/api/v1/push", "Switch messages off for the calling device", None, "PushInfo", false),
+    ("post", "/api/v1/push/test", "Send the calling device a test message", None, "PushInfo", false),
+    ("get", "/api/v1/messages", "Messages after the id in `after`, oldest first", None, "Message[]", false),
     ("post", "/api/v1/devices/pairing", "A one-time pairing code (DSM session only)", None, "PairingOffer", true),
     ("delete", "/api/v1/devices/{id}", "Revoke a device", None, "object", false),
     ("post", "/api/v1/pair", "Pair a device with a code (no sign-in)", Some("PairRequest"), "PairAnswer", false),

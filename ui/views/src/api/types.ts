@@ -447,6 +447,7 @@ export interface Device {
   created_at: number;
   last_used: number | null;
   expires_at: number;
+  notifications?: boolean;
 }
 
 export interface PairingOffer {

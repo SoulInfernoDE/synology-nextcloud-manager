@@ -5,7 +5,7 @@
 import './styles.css';
 
 export { Api, ApiFailure } from './api/client';
-export type { RawResponse, ThisDevice, Transport } from './api/client';
+export type { RawResponse, DeviceMessages, ThisDevice, Transport } from './api/client';
 export { DsmTransport } from './api/dsm';
 export { DemoTransport } from './api/demo';
 export type * from './api/types';

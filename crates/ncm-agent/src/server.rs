@@ -17,8 +17,8 @@ use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use ncm_api::{
     ApiError, ApplyRequest, AuditEntry, AuthMode, Device, HelperState, HelperStatus, HelperTask, Info, InstallRequest, InstanceDetail,
-    PairAnswer, PairRequest, PlanRequest, Profile, SessionInfo, Settings, StepUpAnswer, StepUpRequest, UpdateRequest, Validation,
-    headers as h,
+    PairAnswer, PairRequest, PlanRequest, Profile, PushInfo, PushRequest, SessionInfo, Settings, StepUpAnswer, StepUpRequest,
+    UpdateRequest, Validation, headers as h,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -120,6 +120,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/devices", get(devices))
         .route("/api/v1/devices/pairing", post(pairing))
         .route("/api/v1/connection", get(connection))
+        .route("/api/v1/push", get(push_info).put(push_on).delete(push_off))
+        .route("/api/v1/push/test", post(push_test))
+        .route("/api/v1/messages", get(messages))
         .route("/api/v1/devices/{id}", axum::routing::delete(revoke))
         .route("/api/v1/auth/step-up", post(step_up))
         .route("/api/v1/settings", get(settings).put(put_settings))
@@ -1217,6 +1220,76 @@ async fn devices(State(app): State<Arc<App>>) -> R<Vec<Device>> {
     Ok(Json(app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner).devices.iter().map(|d| d.device.clone()).collect()))
 }
 
+/// The id of the calling device; a DSM session has no place for messages.
+fn device_id(caller: &Caller) -> Result<&str, Failure> {
+    caller
+        .key
+        .strip_prefix("device:")
+        .filter(|_| caller.mode == AuthMode::Device)
+        .ok_or_else(|| fail(StatusCode::FORBIDDEN, "push-device-only"))
+}
+
+fn push_state(app: &App, device: &str) -> R<PushInfo> {
+    let key = crate::push::public_key(app).map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    let active = {
+        let store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        store.devices.iter().any(|d| d.device.id == device && d.push.is_some())
+    };
+    Ok(Json(PushInfo { key, active, latest: app.store.read(|s| s.message_last) }))
+}
+
+async fn push_info(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<PushInfo> {
+    push_state(&app, device_id(&caller)?)
+}
+
+async fn push_on(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Json(req): Json<PushRequest>) -> R<PushInfo> {
+    let device = device_id(&caller)?;
+    if !crate::push::valid_token(&req.token) {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let before = push_state(&app, device)?.active;
+    crate::push::set_target(&app, device, None, Some(&req.token));
+    // The app says it again at every start; only a change is worth a line.
+    if !before {
+        record(&app, &caller, "notifications", device, "on");
+    }
+    push_state(&app, device)
+}
+
+async fn push_off(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<PushInfo> {
+    let device = device_id(&caller)?;
+    crate::push::set_target(&app, device, None, None);
+    record(&app, &caller, "notifications", device, "off");
+    push_state(&app, device)
+}
+
+async fn push_test(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<PushInfo> {
+    let device = device_id(&caller)?.to_string();
+    let (app2, id) = (Arc::clone(&app), device.clone());
+    let sent = tokio::task::spawn_blocking(move || crate::push::test(&app2, &id))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    match sent {
+        Some(crate::push::Sent::Ok) => push_state(&app, &device),
+        Some(crate::push::Sent::Failed) => Err(fail(StatusCode::BAD_GATEWAY, "push-unreachable")),
+        Some(crate::push::Sent::Gone) | None => Err(fail(StatusCode::CONFLICT, "push-gone")),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct MessagesQuery {
+    #[serde(default)]
+    after: u64,
+}
+
+async fn messages(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Query(q): Query<MessagesQuery>,
+) -> R<Vec<ncm_api::Message>> {
+    Ok(Json(crate::push::after(&app, q.after, device_id(&caller).ok())))
+}
+
 /// Address of this NAS in the local network. Nothing is sent: connecting a
 /// UDP socket only makes the system choose the interface.
 fn lan_address() -> Option<std::net::IpAddr> {
@@ -1322,6 +1395,7 @@ async fn pair(State(app): State<Arc<App>>, headers: HeaderMap, Json(req): Json<P
         created_at: now,
         last_used: None,
         expires_at: now + lifetime,
+        notifications: false,
     };
     {
         let mut store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1329,6 +1403,7 @@ async fn pair(State(app): State<Arc<App>>, headers: HeaderMap, Json(req): Json<P
             device: device.clone(),
             public_key: req.public_key.clone(),
             expires_latest: for_move.then_some(device.expires_at),
+            push: None,
         });
         let _ = store.save(&app.paths.devices());
     }

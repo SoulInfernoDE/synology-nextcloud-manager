@@ -63,6 +63,11 @@ The pairing code names all addresses of the NAS in the order to try them
 (`pins`). `GET /api/v1/connection` gives a signed-in app the same, so it can
 keep them current.
 
+`PUT /api/v1/push` signs the calling device up for messages with its token of
+Google's push service; `GET` answers the key of the NAS to subscribe to,
+`DELETE` ends it and `POST /api/v1/push/test` tries it. The NAS only nudges
+the device; `GET /api/v1/messages?after=<id>` has what is new.
+
 ### Changes
 
 Changes need a step-up: `POST /api/v1/auth/step-up` with the DSM password

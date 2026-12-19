@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use crate::app::App;
 use crate::engine::{Outcome, check, facts};
 use crate::jobs::{self, Run, Spec, step};
+use crate::push;
 use crate::state::InstanceRecord;
 
 /// How long after the start the first look is taken: containers are up and
@@ -190,17 +191,18 @@ pub fn run(run: &Run) -> Outcome {
 }
 
 /// One message for everything new. What could not be told stays new.
-fn tell(app: &App, news: &BTreeMap<String, BTreeSet<String>>) -> usize {
+fn tell(app: &Arc<App>, news: &BTreeMap<String, BTreeSet<String>>) -> usize {
     let count: usize = news.values().map(BTreeSet::len).sum();
     if count == 0 {
         return 0;
     }
     let names: Vec<String> = app.store.read(|s| news.keys().filter_map(|id| s.instances.get(id)).map(|r| r.name.clone()).collect());
-    let request = Request::NotifyProblems { names, count: u32::try_from(count).unwrap_or(u32::MAX) };
+    let request = Request::NotifyProblems { names: names.clone(), count: u32::try_from(count).unwrap_or(u32::MAX) };
     let sent = app.ask(&request).ok().and_then(|v| v.get("sent").and_then(Value::as_bool)).unwrap_or(false);
     if !sent {
         return 0;
     }
+    push::tell(app, ncm_api::MessageKind::ProblemsFound, names, u32::try_from(count).unwrap_or(u32::MAX));
     app.store.write(|s| {
         for (id, new) in news {
             if let Some(r) = s.instances.get_mut(id) {

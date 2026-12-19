@@ -636,6 +636,10 @@
           "name": {
             "type": "string"
           },
+          "notifications": {
+            "description": "The device shows messages of the manager.",
+            "type": "boolean"
+          },
           "user": {
             "type": "string"
           }
@@ -1588,6 +1592,55 @@
           }
         },
         "type": "object"
+      },
+      "Message": {
+        "description": "A message for the administrators' devices. The app has the texts.",
+        "properties": {
+          "count": {
+            "description": "How many problems, for `problems_found`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Rises with every message.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MessageKind"
+          },
+          "names": {
+            "description": "Names of the installations it is about.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "time": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "time",
+          "kind",
+          "names",
+          "count"
+        ],
+        "type": "object"
+      },
+      "MessageKind": {
+        "description": "What a message is about.",
+        "enum": [
+          "problems_found",
+          "backup_failed",
+          "test"
+        ],
+        "type": "string"
       },
       "MoveCheck": {
         "description": "One result of checking a move package against this NAS. `key` is a\nlocale key, `args` its arguments.",
@@ -3341,6 +3394,43 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "PushInfo": {
+        "description": "Messages on the calling device.",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "key": {
+            "description": "Key of this NAS (P-256, SEC1 uncompressed, base64url) the device\nsubscribes to.",
+            "type": "string"
+          },
+          "latest": {
+            "description": "Id of the newest message.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "active",
+          "latest"
+        ],
+        "type": "object"
+      },
+      "PushRequest": {
+        "description": "Switches messages on for the calling device.",
+        "properties": {
+          "token": {
+            "description": "Registration token of Google's push service on the device.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
         "type": "object"
       },
       "RedisCandidate": {
@@ -6032,6 +6122,36 @@
         "summary": "Resume a paused or failed job"
       }
     },
+    "/api/v1/messages": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Message"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Messages after the id in `after`, oldest first"
+      }
+    },
     "/api/v1/move/import": {
       "post": {
         "requestBody": {
@@ -6708,6 +6828,120 @@
         },
         "security": [],
         "summary": "Pair a device with a code (no sign-in)"
+      }
+    },
+    "/api/v1/push": {
+      "delete": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Switch messages off for the calling device"
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Messages on the calling device, and the key of this NAS for them"
+      },
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Switch messages on for the calling device"
+      }
+    },
+    "/api/v1/push/test": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send the calling device a test message"
       }
     },
     "/api/v1/redis": {

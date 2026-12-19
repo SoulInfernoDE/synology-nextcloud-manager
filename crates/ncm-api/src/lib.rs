@@ -1204,6 +1204,52 @@ pub struct Device {
     pub created_at: u64,
     pub last_used: Option<u64>,
     pub expires_at: u64,
+    /// The device shows messages of the manager.
+    #[serde(default)]
+    pub notifications: bool,
+}
+
+/// What a message is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageKind {
+    /// The regular check found something new.
+    ProblemsFound,
+    /// A regular backup failed.
+    BackupFailed,
+    /// Someone tried whether messages arrive.
+    Test,
+}
+
+/// A message for the administrators' devices. The app has the texts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    /// Rises with every message.
+    pub id: u64,
+    pub time: u64,
+    pub kind: MessageKind,
+    /// Names of the installations it is about.
+    pub names: Vec<String>,
+    /// How many problems, for `problems_found`.
+    pub count: u32,
+}
+
+/// Messages on the calling device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PushInfo {
+    /// Key of this NAS (P-256, SEC1 uncompressed, base64url) the device
+    /// subscribes to.
+    pub key: String,
+    pub active: bool,
+    /// Id of the newest message.
+    pub latest: u64,
+}
+
+/// Switches messages on for the calling device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PushRequest {
+    /// Registration token of Google's push service on the device.
+    pub token: String,
 }
 
 /// Answer of `POST /api/v1/devices/pairing`: shown as QR code.
@@ -1351,6 +1397,9 @@ pub mod paths {
     pub const PAIRING: &str = "/api/v1/devices/pairing";
     pub const PAIR: &str = "/api/v1/pair";
     pub const CONNECTION: &str = "/api/v1/connection";
+    pub const PUSH: &str = "/api/v1/push";
+    pub const PUSH_TEST: &str = "/api/v1/push/test";
+    pub const MESSAGES: &str = "/api/v1/messages";
     pub const STEP_UP: &str = "/api/v1/auth/step-up";
     pub const SETTINGS: &str = "/api/v1/settings";
     pub const HELPER: &str = "/api/v1/helper";

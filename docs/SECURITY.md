@@ -333,6 +333,23 @@ its empty database through the socket that `config.php` names.
   an address whose certificate is neither trusted by the system nor one of
   these. A request moves to the next address only if no connection came about.
 
+## Changes in 0.6.13
+
+- Messages for Android devices are kept on the NAS. What goes through Google's
+  push service is a request without any content, signed with a key of this NAS
+  (VAPID, RFC 8292; `push.pem`, readable for the package account only). Google
+  learns the address of the NAS, the app installation and the time.
+- The device's token is checked and becomes part of one fixed address
+  (`fcm.googleapis.com`); a caller cannot make the NAS send anywhere else. It
+  reaches `curl` through standard input, not the command line.
+- Only a paired device can sign up, for itself only. Revoking the device or
+  switching off remote access ends its messages.
+- On the device only Google's services may wake the receiver. It looks at
+  nothing in the nudge; a job fetches the messages with a signed request over
+  TLS, with the pinned certificates of the pairing. The lock screen shows no
+  details if the device hides them.
+- The app contains no Google library and no Google project.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

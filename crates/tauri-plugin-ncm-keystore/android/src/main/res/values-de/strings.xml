@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ncm_channel">Meldungen von Ihrem NAS</string>
+    <string name="ncm_channel_about">Neue Probleme und fehlgeschlagene Sicherungen, die der Manager gefunden hat</string>
+    <plurals name="ncm_problems">
+        <item quantity="one">%1$s: 1 neues Problem</item>
+        <item quantity="other">%1$s: %2$d neue Probleme</item>
+    </plurals>
+    <string name="ncm_problems_text">Die regelmäßige Prüfung hat etwas gefunden. Es wurde nichts geändert.</string>
+    <string name="ncm_backup">%1$s: Sicherung fehlgeschlagen</string>
+    <string name="ncm_backup_text">Die regelmäßige Sicherung der Konfiguration hat nicht geklappt. Den Grund zeigt die App.</string>
+    <string name="ncm_test">Meldungen funktionieren</string>
+    <string name="ncm_test_text">Dieser Test kam von Ihrem NAS.</string>
+    <string name="ncm_other">Neues von Ihrem NAS</string>
+    <string name="ncm_other_text">Öffnen Sie die App, um es zu sehen.</string>
+    <string name="ncm_unreachable_text">Es gibt etwas Neues, aber Ihr NAS ist von hier gerade nicht erreichbar.</string>
+</resources>

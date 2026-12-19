@@ -1,4 +1,5 @@
-//! The device key of Manager for Nextcloud in the Android Keystore.
+//! The device key of Manager for Nextcloud in the Android Keystore, and the
+//! messages on the device.
 //!
 //! The key (ECDSA P-256) is created inside the Keystore and cannot be
 //! exported; the app only asks for the public key and for signatures.
@@ -31,6 +32,31 @@ struct SignArgs<'a> {
     data: &'a str,
 }
 
+/// Whether messages can be shown and are switched on here.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct PushState {
+    /// Google's services are there to wake the app.
+    pub available: bool,
+    pub active: bool,
+    /// Android lets the app show messages.
+    pub allowed: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Token {
+    token: String,
+}
+
+/// What the device needs to fetch messages while the app is closed.
+#[derive(Debug, Serialize)]
+pub struct PushSetup {
+    pub device: String,
+    pub addresses: Vec<String>,
+    pub pins: Vec<String>,
+    /// Newest message that is no news; `None` keeps what the device knows.
+    pub after: Option<u64>,
+}
+
 /// Access to the key in the Keystore.
 pub struct Keystore<R: Runtime> {
     #[cfg(target_os = "android")]
@@ -40,6 +66,40 @@ pub struct Keystore<R: Runtime> {
 }
 
 impl<R: Runtime> Keystore<R> {
+    /// Runs a command of the Android side; there is none elsewhere.
+    fn run<T: serde::de::DeserializeOwned>(&self, command: &str, args: impl Serialize) -> Result<T, String> {
+        #[cfg(target_os = "android")]
+        {
+            self.handle.run_mobile_plugin(command, args).map_err(|e| match e {
+                tauri::plugin::mobile::PluginInvokeError::InvokeRejected(r) => r.message.unwrap_or_default(),
+                other => other.to_string(),
+            })
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (command, serde_json::to_value(args));
+            Err("keystore-android-only".into())
+        }
+    }
+
+    pub fn push_state(&self) -> PushState {
+        self.run("pushState", ()).unwrap_or_default()
+    }
+
+    /// Subscribes to the key of a NAS; answers the token it sends to. With
+    /// `ask` Android asks the user whether the app may show messages.
+    pub fn push_subscribe(&self, key: &str, ask: bool) -> Result<String, String> {
+        self.run::<Token>("pushSubscribe", serde_json::json!({ "key": key, "ask": ask })).map(|t| t.token)
+    }
+
+    pub fn push_configure(&self, setup: &PushSetup) -> Result<(), String> {
+        self.run::<serde_json::Value>("pushConfigure", setup).map(|_| ())
+    }
+
+    pub fn push_off(&self) -> Result<(), String> {
+        self.run::<serde_json::Value>("pushOff", ()).map(|_| ())
+    }
+
     /// Creates the key if there is none; answers the public key.
     pub fn public_key(&self) -> Result<PublicKey, String> {
         #[cfg(target_os = "android")]

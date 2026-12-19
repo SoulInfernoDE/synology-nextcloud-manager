@@ -18,6 +18,21 @@ export interface ThisDevice {
   name(): Promise<string>;
   /** Redeems a pairing code for itself. */
   pair(code: string, name: string): Promise<void>;
+  /** Messages of the manager on this device. */
+  messages: DeviceMessages;
+}
+
+/** Messages on the device an app runs on. */
+export interface DeviceMessages {
+  state(): Promise<{
+    supported: boolean;
+    available: boolean;
+    active: boolean;
+    allowed: boolean;
+  }>;
+  on(): Promise<void>;
+  off(): Promise<void>;
+  test(): Promise<void>;
 }
 
 /** How requests reach the agent. */

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Device, PairingOffer } from '../api/types';
+  import MessagesCard from '../components/MessagesCard.svelte';
   import Qr from '../components/Qr.svelte';
   import { ago, date, t } from '../i18n.svelte';
   import { useState } from '../state.svelte';
@@ -166,7 +167,11 @@
         >
       </div>
     </section>
-  {:else if remote && s.info?.session.mode === 'device'}
+  {/if}
+  {#if self && selfId && s.info?.session.mode === 'device'}
+    <MessagesCard messages={self.messages} onchange={load} />
+  {/if}
+  {#if remote && s.info?.session.mode === 'device'}
     <p class="muted">{t('devices-pair-elsewhere')}</p>
   {/if}
 
@@ -214,6 +219,7 @@
             <div>
               <strong>{d.name}</strong> <span class="muted small">({d.user})</span>
               {#if d.id === selfId}<span class="badge ok">{t('devices-this')}</span>{/if}
+              {#if d.notifications}<span class="badge info">{t('messages-badge')}</span>{/if}
               <div class="muted small">
                 {d.last_used ? t('devices-last-used', { when: ago(d.last_used) }) : ''} · {t(
                   'devices-expires',

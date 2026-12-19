@@ -93,13 +93,45 @@ impl ServerCertVerifier for PinningVerifier {
     }
 }
 
+/// The check against the certificate authorities the system trusts.
+#[cfg(not(target_os = "android"))]
+fn system_verifier(provider: Arc<CryptoProvider>) -> Result<Arc<dyn ServerCertVerifier>, Box<dyn std::error::Error>> {
+    Ok(Arc::new(rustls_platform_verifier::Verifier::new(provider)?))
+}
+
+/// Android keeps its certificate authorities as files every app may read:
+/// in a module that is updated with the system since Android 14, before that
+/// on the system partition. The platform verifier is no choice here: it stops
+/// the app at the first connection unless Java code has set it up before.
+#[cfg(target_os = "android")]
+fn system_verifier(provider: Arc<CryptoProvider>) -> Result<Arc<dyn ServerCertVerifier>, Box<dyn std::error::Error>> {
+    let roots = ["/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"]
+        .iter()
+        .map(|dir| roots_in(std::path::Path::new(dir)))
+        .find(|r| !r.is_empty())
+        .ok_or("no certificate authorities")?;
+    Ok(rustls::client::WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider).build()?)
+}
+
+/// The certificates in a folder of PEM files.
+#[cfg(any(target_os = "android", test))]
+fn roots_in(dir: &std::path::Path) -> rustls::RootCertStore {
+    use rustls::pki_types::pem::PemObject;
+    let mut roots = rustls::RootCertStore::empty();
+    for file in std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok) {
+        let certificates = CertificateDer::pem_file_iter(file.path()).into_iter().flatten().filter_map(Result::ok);
+        roots.add_parsable_certificates(certificates);
+    }
+    roots
+}
+
 /// HTTP clients with the pinning verifier: one that waits for a slow
 /// connection, and one that soon tries the next address instead.
 pub(crate) fn http_clients(pinned: Vec<String>) -> Result<(reqwest::Client, reqwest::Client, VerdictSlot), Box<dyn std::error::Error>> {
     // aws-lc-rs: rustls' own default, with post-quantum key exchange
     // (X25519MLKEM768) preferred; DSM falls back to X25519.
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let system = Arc::new(rustls_platform_verifier::Verifier::new(provider.clone())?);
+    let system = system_verifier(provider.clone())?;
     let verdict: VerdictSlot = Arc::new(Mutex::new(None));
     let verifier = PinningVerifier { system, provider: provider.clone(), pinned, verdict: verdict.clone() };
     let config = rustls::ClientConfig::builder_with_provider(provider)
@@ -132,6 +164,24 @@ mod tests {
         assert_eq!(groups.first(), Some(&rustls::NamedGroup::X25519MLKEM768), "{groups:?}");
         // DSM's nginx knows only classic groups.
         assert!(groups.contains(&rustls::NamedGroup::X25519) && groups.contains(&rustls::NamedGroup::secp256r1));
+    }
+
+    /// The way Android stores its certificate authorities: one file each,
+    /// with text around the PEM block, and nothing else may disturb it.
+    #[test]
+    fn certificate_authorities_are_read_from_files() {
+        const CERT: &str = "MIIBjDCCATGgAwIBAgIUdOtKxXdk5Sp7iY8drJH0TEiljd0wCgYIKoZIzj0EAwIwGzEZMBcGA1UEAwwQbmFzLmV4YW1wbGUudGVzdDAeFw0yNjEyMTgwMzQ0NDJaFw0zNjEyMTUwMzQ0NDJaMBsxGTAXBgNVBAMMEG5hcy5leGFtcGxlLnRlc3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQlAPl47kv8kj35CiPjbUbViLAHBxYdRzSMUsgz3qeJzRLkwjCWTe+XnbaMgA7QHp50aFgZ0XSwCSBWappbWxWOo1MwUTAdBgNVHQ4EFgQUtG6hESBdvskUvA2F1KqkVZu+I9cwHwYDVR0jBBgwFoAUtG6hESBdvskUvA2F1KqkVZu+I9cwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEA2r2pDF0A/W5V2NNvUhPC3kOOfnrQPpokYtgDmU6NonsCIQDggKbwMXhtub+JQ52RpmgbSKJgrkp+LxIE9JZmxeg/Kw==";
+        let dir = std::env::temp_dir().join(format!("ncm-roots-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("a.0"),
+            format!("-----BEGIN CERTIFICATE-----\n{CERT}\n-----END CERTIFICATE-----\nCertificate:\n    Data:\n"),
+        )
+        .unwrap();
+        std::fs::write(dir.join("b.0"), "nothing of this kind").unwrap();
+        assert_eq!(super::roots_in(&dir).len(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(super::roots_in(&dir).is_empty());
     }
 
     #[test]

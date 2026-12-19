@@ -1404,3 +1404,18 @@ devices-internet = Adresse aus dem Internet
 devices-internet-hint = Kommt in den Kopplungscode. Apps versuchen zuerst das lokale Netz und nehmen diese Adresse, wenn das NAS dort nicht zu finden ist. Leer lassen, wenn { -dsm } aus dem Internet nicht erreichbar ist; sicherer ist ein VPN. { -quickconnect }-Adressen funktionieren hier nicht.
 devices-ways = Die App versucht diese Adressen in dieser Reihenfolge:
 error-internet-address = Das ist keine Adresse von { -dsm }. Verwenden Sie eine Form wie https://nas.example.com:5001.
+
+# Messages on paired devices (0.6.13)
+messages-title = Meldungen auf diesem Gerät
+messages-text = Sagt Ihnen, wenn die regelmäßige Prüfung ein neues Problem findet oder eine regelmäßige Sicherung fehlschlägt, auch bei geschlossener App. Dieselben Meldungen erscheinen auf dem { -dsm }-Desktop.
+messages-privacy = Ihr NAS weckt dieses Gerät über den Push-Dienst von Google, ohne zu sagen, warum. Die App fragt dann direkt bei Ihrem NAS nach. Google sieht, dass und wann es etwas Neues gibt, nie, was es ist.
+messages-test = Testmeldung senden
+messages-test-sent = Gesendet. Sie sollte in wenigen Sekunden ankommen.
+messages-badge = Meldungen
+error-push-no-google = Dieses Gerät hat keine Google-Dienste, deshalb kann Ihr NAS es nicht wecken. Die Meldungen stehen weiterhin auf dem { -dsm }-Desktop.
+error-push-not-allowed = Android erlaubt der App keine Meldungen. Erlauben Sie sie in den Einstellungen Ihres Geräts unter Apps › Manager for Nextcloud › Benachrichtigungen.
+error-push-no-token = Die Google-Dienste haben nicht geantwortet. Prüfen Sie die Internetverbindung dieses Geräts und versuchen Sie es noch einmal.
+error-push-device-only = Nur ein gekoppeltes Gerät kann Meldungen anzeigen.
+error-push-unreachable = Ihr NAS konnte den Push-Dienst von Google nicht erreichen. Prüfen Sie seine Internetverbindung und Firewall.
+error-push-gone = Dieses Gerät ist nicht mehr angemeldet. Schalten Sie die Meldungen aus und wieder ein.
+audit-notifications = Meldungen auf einem Gerät

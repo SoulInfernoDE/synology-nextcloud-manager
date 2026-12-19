@@ -286,9 +286,11 @@ mod tests {
                     created_at: 0,
                     last_used: None,
                     expires_at,
+                    notifications: false,
                 },
                 public_key: public,
                 expires_latest: None,
+                push: None,
             }],
         }
     }
