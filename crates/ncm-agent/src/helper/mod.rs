@@ -516,7 +516,7 @@ pub(crate) fn write_block(file: ncm_core::protocol::BlockFile, body: &str, backu
 
 pub(crate) fn web_station(call: WebStation, backup: &str) -> Result<Value, String> {
     match call {
-        WebStation::PhpProfile { profile, managed } => {
+        WebStation::PhpProfile { profile, managed, keep } => {
             let profile = serde_json::from_str::<Value>(&files::fill(&profile.to_string()).map_err(|n| format!("secret-missing: {n}"))?)
                 .map_err(|e| e.to_string())?;
             guard::php_profile(&profile).map_err(|e| format!("content-refused: {e}"))?;
@@ -530,7 +530,7 @@ pub(crate) fn web_station(call: WebStation, backup: &str) -> Result<Value, Strin
                 // Change, never replace: Web Station drops what an update
                 // leaves out. What is not the manager's comes from Web
                 // Station as it is now, unmasked.
-                if !managed.is_empty() {
+                if keep || !managed.is_empty() {
                     profile = ncm_core::config::php::onto(Some(&old), profile, &managed);
                     if let Some(uuid) = old.get("uuid") {
                         profile["uuid"] = uuid.clone();

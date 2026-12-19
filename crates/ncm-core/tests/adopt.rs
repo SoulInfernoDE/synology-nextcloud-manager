@@ -414,11 +414,13 @@ fn a_change_keeps_the_rest_of_the_users_profile() {
         .filter(|l| (l.starts_with('+') || l.starts_with('-')) && !l.starts_with("+++") && !l.starts_with("---"))
         .collect();
     assert!(changed.iter().all(|l| l.contains("open_basedir")), "{changed:?}");
-    let ncm_core::protocol::Request::WebStation { call: ncm_core::protocol::WebStation::PhpProfile { profile, managed }, .. } =
+    let ncm_core::protocol::Request::WebStation { call: ncm_core::protocol::WebStation::PhpProfile { profile, managed, keep }, .. } =
         &step.request
     else {
         panic!("{:?}", step.request)
     };
+    // A change, whatever it names: the helper never replaces the profile.
+    assert!(*keep);
     // The user's own values do not go to the helper (its allowlist would
     // refuse what it does not know); it takes them from Web Station.
     assert!(profile["php_settings"].get("max_file_uploads").is_none(), "{profile}");

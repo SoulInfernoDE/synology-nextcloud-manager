@@ -366,7 +366,10 @@ fn import_php_profile(c: &Contents, m: &movepkg::Manifest) -> Result<Value, Stri
     // Secrets (a Redis password in the session path) become placeholders,
     // then the usual write fills them in after the allowlist.
     let masked: Value = serde_json::from_str(&files::mask(&profile.to_string())).map_err(|e| e.to_string())?;
-    let answer = super::web_station(ncm_core::protocol::WebStation::PhpProfile { profile: masked, managed: Vec::new() }, "move-import")?;
+    let answer = super::web_station(
+        ncm_core::protocol::WebStation::PhpProfile { profile: masked, managed: Vec::new(), keep: false },
+        "move-import",
+    )?;
     if !webroot.is_empty() {
         record(&webroot, |r| r.php_profile = Some(name.clone()))?;
     }

@@ -11,7 +11,10 @@ use serde_json::Value;
 
 /// The entry as it stands in the file, in its own notation. Synology's list
 /// is in English only.
-const ENTRY: &str = "\t\"redis\": {\n\t\t\"enable_default\": false,\n\t\t\"desc\": \"Connects PHP to a Redis server, for cache, file locks and sessions. Entry added by Manager for Nextcloud.\"\n\t}";
+const ENTRY: &str = "\t\"redis\": {\n\t\t\"enable_default\": true,\n\t\t\"desc\": \"Connects PHP to a Redis server, for cache, file locks and sessions. Entry added by Manager for Nextcloud.\"\n\t}";
+
+/// The entry of 0.6.7, for undo.
+const ENTRY_067: &str = "\t\"redis\": {\n\t\t\"enable_default\": false,\n\t\t\"desc\": \"Connects PHP to a Redis server, for cache, file locks and sessions. Entry added by Manager for Nextcloud.\"\n\t}";
 
 /// The file inside the package folder.
 pub const FILE: &str = "misc/extension_list.json";
@@ -53,7 +56,7 @@ pub fn with_redis(text: &str) -> Option<String> {
 /// The list without the manager's entry, for undo: the file may be a newer
 /// one by now, so it is never replaced by the old text.
 pub fn without_entry(text: &str) -> String {
-    let out = text.replacen(&format!(",\n{ENTRY}"), "", 1);
+    let out = [ENTRY, ENTRY_067].iter().fold(text.to_string(), |t, entry| t.replacen(&format!(",\n{entry}"), "", 1));
     if has_redis(&out) == Some(false) { out } else { text.to_string() }
 }
 
@@ -69,9 +72,9 @@ mod tests {
         let added = with_redis(LIST).unwrap();
         assert_eq!(has_redis(&added), Some(true));
         assert!(added.starts_with(LIST.trim_end().trim_end_matches('}').trim_end()), "{added}");
-        // Not switched on by itself for new profiles.
         let list: Value = serde_json::from_str(&added).unwrap();
-        assert_eq!(list["redis"]["enable_default"], false);
+        assert_eq!(list["redis"]["enable_default"], true);
+        assert_eq!(without_entry(&added.replace(ENTRY, ENTRY_067)), LIST);
         assert_eq!(with_redis(&added).unwrap(), added);
         assert_eq!(without_entry(&added), LIST);
         // A list of a newer package without the entry stays as it is.

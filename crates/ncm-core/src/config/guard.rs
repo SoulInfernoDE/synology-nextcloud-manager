@@ -155,7 +155,7 @@ fn ini_name(k: &str) -> bool {
 /// Checks the parts of a Web Station call that end up in configuration.
 pub fn web_station(call: &WebStation) -> Check {
     match call {
-        WebStation::PhpProfile { profile, managed } => {
+        WebStation::PhpProfile { profile, managed, .. } => {
             if managed.len() > 200 || !managed.iter().all(|k| ini_name(k)) {
                 return refuse("managed keys");
             }

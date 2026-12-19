@@ -41,6 +41,7 @@ einer Nextcloud-Installation.
 | F17 | Ein Update bricht mittendrin ab | Nextcloud bleibt im Wartungsmodus, die Datenbank halb migriert | Eine feste Stunde für Updater, `occ upgrade` und Sicherung | Lange Arbeiten dürfen 24 Stunden laufen, nur als Sicherheitsnetz; der Agent wartet länger als der Helfer | 8 | 2 | 2 | 32 |
 | F18 | Eine PHP-Änderung entfernt eigene Profilwerte des Nutzers | Uploads, Sitzungen oder Erweiterungen verhalten sich nach einer anderen Änderung anders | Web Station ersetzt ein Profil beim Aktualisieren; der Manager schickte nur seine eigenen Werte | Der Helfer liest das Profil und ändert nur die Werte des Managers; ein mit anderen Websites geteiltes Profil wird genannt, ein eigenes angeboten | 7 | 2 | 2 | 28 |
 | F8 | Empfehlungen zu groß für das NAS | Speicherknappheit, Auslagern | Vorlage berücksichtigt den Arbeitsspeicher nicht | Vorlagen richten sich nach dem eingebauten Arbeitsspeicher; die Prüfung begrenzt Worker und Caches | 6 | 3 | 3 | 54 |
+| F19 | Eine Änderung an einem Teil des PHP-Profils verwirft die übrigen | PHP fällt auf 128M zurück, Uploads und Redis-Sitzungen scheitern | Web Station verwirft, was ein Update weglässt; die Anfrage nannte keinen PHP-Wert, deshalb hielt der Helfer sie für ein ganzes Profil (0.4.5 bis 0.6.7) | Jede Änderung sagt das selbst (`keep`) und wird auf das Profil gelegt, das Web Station hat; ein Test wendet `open_basedir` allein an; eine Prüfung findet verlorene Werte | 8 | 1 | 2 | 16 |
 
 ## Updates und Abweichungen
 

@@ -13,6 +13,10 @@ use crate::validate::is_inside;
 
 const MB: u64 = 1 << 20;
 
+/// From this many PHP values missing in the profile on, it lost them; fewer
+/// may be a target that is not applied yet.
+const LOST_VALUES: usize = 5;
+
 /// What a finding's fix does; the plan maps it to changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Fix {
@@ -39,6 +43,8 @@ pub enum Fix {
     MaintenanceOff,
     /// `redis` in the list of extensions Web Station offers.
     ExtensionList,
+    /// The extension `redis` in the PHP profile of the website.
+    FpmRedis,
 }
 
 impl Fix {
@@ -62,6 +68,7 @@ impl Fix {
             Self::WebService => "web-service",
             Self::MaintenanceOff => "maintenance-off",
             Self::ExtensionList => "extension-list",
+            Self::FpmRedis => "fpm-redis",
         }
     }
 
@@ -804,6 +811,30 @@ fn after_update(c: &mut Ctx<'_>) {
             }
             Some(_) => c.ok("upd.redis_extension_list", g),
             None => {}
+        }
+        // Saving the profile in Web Station without `redis` in its list
+        // takes the extension away: every page fails.
+        let names_redis =
+            ["memcache.local", "memcache.distributed", "memcache.locking"].iter().any(|k| c.sys(k).is_some_and(|v| v.contains("Redis")))
+                || c.fpm("session.save_handler") == Some("redis");
+        if names_redis && !c.o.php_extensions_fpm.is_empty() {
+            if c.o.php_extensions_fpm.iter().any(|e| e == "redis") {
+                c.ok("upd.fpm_redis", g);
+            } else {
+                c.add("upd.fpm_redis", g, Severity::Critical, None, None, Some(Fix::FpmRedis), &[]);
+            }
+        }
+        // An adoption keeps what the profile does not set, so the target
+        // names only values that were there: many missing at once are lost.
+        let settings = c.o.web_profile.as_ref().and_then(|w| w.get("php_settings")).and_then(serde_json::Value::as_object);
+        if let Some(settings) = settings {
+            let lost: Vec<String> = php::fpm_settings(c.p).into_keys().filter(|k| !settings.contains_key(k)).collect();
+            if lost.len() >= LOST_VALUES {
+                let count = lost.len().to_string();
+                c.add("upd.php_profile_lost", g, Severity::Critical, None, None, Some(Fix::SettingsPhp), &[("count", count)]);
+            } else {
+                c.ok("upd.php_profile_lost", g);
+            }
         }
         if !c.p.kernel.values.is_empty() {
             let missing: Vec<String> = parts::kernel(c.o, &c.p.kernel.values).into_iter().map(|d| d.name).collect();

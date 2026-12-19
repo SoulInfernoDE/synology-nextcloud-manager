@@ -4,6 +4,22 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.8
+
+- Fixed: **a change of `open_basedir` alone removed all PHP values of the
+  Web Station profile** (memory limit, upload size, Redis sessions and so
+  on). This affected versions 0.4.5 to 0.6.7 when only the improvement
+  "Folders PHP may open (open_basedir)" was applied. "Undo" always brought
+  the values back. The manager now never replaces an existing profile, it
+  only changes it.
+- New: **a check finds a PHP profile that lost its values**, and the fix
+  writes the ones your target remembers.
+- New: **a check finds a PHP profile without `redis`** although Nextcloud
+  uses Redis: every page then ends in "Internal Server Error". It happens
+  when the profile is saved in Web Station while its list has no `redis`.
+  The fix switches `redis` on in the profile and adds it to the list; all
+  other values stay.
+
 ## 0.6.7
 
 - New: **offer the extension `redis` in Web Station again.** After an update

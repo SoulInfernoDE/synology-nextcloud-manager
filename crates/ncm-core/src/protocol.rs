@@ -103,13 +103,16 @@ pub struct CronSpec {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum WebStation {
     /// Add or update a PHP profile (parameters from `config::php::web_station_profile`).
-    /// When `managed` is given, an existing profile is changed, not
+    /// With `keep` or `managed`, an existing profile is changed, not
     /// replaced: PHP values outside `managed`, its description and its
-    /// switches stay as they are in Web Station.
+    /// switches stay as they are in Web Station. `keep` says so also when
+    /// no PHP value changes (only `open_basedir` or an extension).
     PhpProfile {
         profile: serde_json::Value,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         managed: Vec<String>,
+        #[serde(default)]
+        keep: bool,
     },
     /// Copy a PHP profile under a new name and give it to one service only.
     OwnPhpProfile { service: String, from: String, name: String },
@@ -1058,7 +1061,10 @@ mod tests {
         assert!(block(BlockFile::Sysctl, "vm.overcommit_memory = 1\n").is_ok());
         let mut profile = serde_json::json!({ "profile_name": "Nextcloud", "php_settings": { "memory_limit": "1G" } });
         let call = |p: &serde_json::Value| {
-            precheck(&Request::WebStation { call: WebStation::PhpProfile { profile: p.clone(), managed: Vec::new() }, backup: "b".into() })
+            precheck(&Request::WebStation {
+                call: WebStation::PhpProfile { profile: p.clone(), managed: Vec::new(), keep: false },
+                backup: "b".into(),
+            })
         };
         assert!(call(&profile).is_ok());
         profile["php_settings"]["auto_prepend_file"] = "data://text/plain;base64,PD9waHA=".into();

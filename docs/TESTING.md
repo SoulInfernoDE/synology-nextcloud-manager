@@ -291,4 +291,10 @@ PHP 8.4 and Container Manager. Scenarios:
     brings back the original byte for byte, and leaves a list alone that an
     update replaced in the meantime.
 
+38. **A PHP profile keeps its values:** `open_basedir` applied alone leaves
+    all 21 values of the profile as they were. A profile whose values are
+    gone is found, and the fix brings them back from the target. A profile
+    saved without `redis` makes the website answer 500; the fix changes the
+    extension and the list only, and the website answers again.
+
 Test addresses use `example.test`; no real system is involved.

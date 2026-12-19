@@ -40,6 +40,7 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 | F17 | An update stops halfway | Nextcloud stays in maintenance mode, the database half migrated | A fixed one-hour limit on the updater, `occ upgrade` and the dump | Long work may run 24 hours as a safety net only; the agent waits longer than the helper | 8 | 2 | 2 | 32 |
 | F18 | A PHP change removes the user's own profile values | Uploads, sessions or extensions behave differently after an unrelated change | Web Station replaces a profile on update; the manager sent only its own values | The helper reads the profile and changes only the manager's values; a profile shared with other websites is named, a profile of its own is offered | 7 | 2 | 2 | 28 |
 | F8 | Recommendations too large for the NAS | Memory pressure, swapping | Template ignores RAM | Templates are sized by installed RAM; validation caps workers and caches | 6 | 3 | 3 | 54 |
+| F19 | A change of one part of the PHP profile drops the others | PHP falls back to 128M, uploads and Redis sessions fail | Web Station drops what an update leaves out; the request named no PHP value, so the helper took it for a whole profile (0.4.5 to 0.6.7) | Every change says so itself (`keep`) and is laid onto the profile Web Station has; a test applies `open_basedir` alone; a check finds lost values | 8 | 1 | 2 | 16 |
 
 ## Updates and drift
 

@@ -272,6 +272,10 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     let mut rated = rules::check(&observed, &profile, &zf);
     limit_fixes(&mut rated, &profile, &surroundings);
     let mut findings = rules::findings(&rated);
+    // Without an adoption there is no record of what the profile had.
+    if !record.adopted {
+        findings.retain(|f| f.id != "upd.php_profile_lost");
+    }
     // A check about a setting is fixed by taking that setting's recommendation.
     for f in &mut findings {
         if let Some((_, keys)) = ncm_core::settings::FINDING_SETTINGS.iter().find(|(id, _)| *id == f.id) {
@@ -1886,7 +1890,11 @@ fn install_steps(r: &InstallRequest, facts: &SystemFacts) -> Result<(Vec<ncm_api
         add(
             "step-php-profile",
             Request::WebStation {
-                call: WebStation::PhpProfile { profile: php::web_station_profile(p, facts, None, backend), managed: Vec::new() },
+                call: WebStation::PhpProfile {
+                    profile: php::web_station_profile(p, facts, None, backend),
+                    managed: Vec::new(),
+                    keep: false,
+                },
                 backup: "install".into(),
             },
         );
@@ -2124,7 +2132,11 @@ fn web_access_native(app: &App, p: &Profile, instance: &InstanceRef) -> Result<S
             let backend_php = facts.php_backends.get(&p.runtime.php_version).copied().unwrap_or(13);
             let v = app
                 .ask(&Request::WebStation {
-                    call: WebStation::PhpProfile { profile: php::web_station_profile(p, &facts, None, backend_php), managed: Vec::new() },
+                    call: WebStation::PhpProfile {
+                        profile: php::web_station_profile(p, &facts, None, backend_php),
+                        managed: Vec::new(),
+                        keep: false,
+                    },
                     backup: "install".into(),
                 })
                 .map_err(|e| helper_error(&e))?;

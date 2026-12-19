@@ -326,4 +326,11 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     nichts. Rückgängig bringt das Original Byte für Byte zurück und lässt eine
     Liste in Ruhe, die ein Update inzwischen ersetzt hat.
 
+38. **Ein PHP-Profil behält seine Werte:** `open_basedir` allein angewendet
+    lässt alle 21 Werte des Profils, wie sie waren. Ein Profil, dessen Werte
+    weg sind, wird gefunden, und die Behebung holt sie aus dem Soll zurück.
+    Ein ohne `redis` gespeichertes Profil lässt die Website mit 500 antworten;
+    die Behebung ändert nur die Erweiterung und die Liste, und die Website
+    antwortet wieder.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

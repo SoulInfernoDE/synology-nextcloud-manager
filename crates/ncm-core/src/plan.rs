@@ -292,14 +292,15 @@ pub fn build(
                     );
                 }
             }
+            Fix::FpmRedis if native => {
+                if o.redis_in_extension_list == Some(false) {
+                    list_redis(&mut b);
+                }
+                fpm_redis(&mut b);
+            }
+            Fix::FpmRedis => {}
             Fix::ExtensionList if native && o.redis_in_extension_list == Some(false) => {
-                let php = p.runtime.php_version.clone();
-                b.push(
-                    "change-extension-list",
-                    &format!("{}/{}", extension_list::package(&php), extension_list::FILE),
-                    "+ redis\n".into(),
-                    Request::ListRedisExtension { php, backup: plan_id.into() },
-                );
+                list_redis(&mut b);
             }
             Fix::ExtensionList => {}
             Fix::MaintenanceOff => b.occ("change-maintenance-off", vec!["maintenance:mode".into(), "--off".into()]),
@@ -572,7 +573,7 @@ fn push_php_profile_with(b: &mut Builder<'_>, new: serde_json::Value, before: St
         "change-php-profile",
         &target,
         diff(&before, &after, &target),
-        Request::WebStation { call: WebStation::PhpProfile { profile, managed }, backup: b.plan_id.into() },
+        Request::WebStation { call: WebStation::PhpProfile { profile, managed, keep: true }, backup: b.plan_id.into() },
     );
 }
 
@@ -597,6 +598,38 @@ pub fn own_php_profile(s: &Surroundings, name: &str, plan_id: &str) -> Option<St
         },
         request: Request::WebStation { call: WebStation::OwnPhpProfile { service, from, name: name.to_string() }, backup: plan_id.into() },
     })
+}
+
+/// `redis` in the list of extensions Web Station offers.
+fn list_redis(b: &mut Builder<'_>) {
+    let php = b.p.runtime.php_version.clone();
+    b.push(
+        "change-extension-list",
+        &format!("{}/{}", extension_list::package(&php), extension_list::FILE),
+        "+ redis\n".into(),
+        Request::ListRedisExtension { php, backup: b.plan_id.into() },
+    );
+}
+
+/// The extension `redis` in the PHP profile; nothing else changes.
+fn fpm_redis(b: &mut Builder<'_>) {
+    let (Some(backend), Some(current)) = (b.s.php_backend, b.s.php_profile.clone()) else {
+        b.warnings.push("plan-php-profile-missing".into());
+        return;
+    };
+    let mut new = current.clone();
+    if let Some(uuid) = &b.s.php_profile_uuid {
+        new["uuid"] = serde_json::json!(uuid);
+    }
+    new["backend"] = serde_json::json!(backend);
+    let Some(list) = new.get_mut("extensions").and_then(serde_json::Value::as_array_mut) else { return };
+    if list.iter().any(|e| e == "redis") {
+        return;
+    }
+    list.push(serde_json::json!("redis"));
+    let before = without_session_secret(&pretty_profile(&comparable(&current)));
+    let after = without_session_secret(&pretty_profile(&comparable(&new)));
+    push_php_profile_with(b, new, before, after, Vec::new());
 }
 
 /// The PHP values of the profile in the current Web Station profile:

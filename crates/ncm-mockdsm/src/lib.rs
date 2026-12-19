@@ -234,13 +234,20 @@ impl Nas {
                 self.files.insert(ncm_core::plan::block_key(*file), body.clone());
                 ok(json!({ "changed": true }))
             }
-            Request::WebStation { call: ncm_core::protocol::WebStation::PhpProfile { profile, managed }, .. } => {
+            Request::WebStation { call: ncm_core::protocol::WebStation::PhpProfile { profile, managed, keep }, .. } => {
                 // As the helper does: change the stored profile, never replace it.
-                let stored = if managed.is_empty() {
+                let stored = if managed.is_empty() && !keep {
                     profile.clone()
                 } else {
                     ncm_core::config::php::onto(self.observed.web_profile.as_ref(), profile.clone(), managed)
                 };
+                if let Some(list) = stored.get("extensions").and_then(Value::as_array) {
+                    for e in list.iter().filter_map(Value::as_str).map(str::to_string) {
+                        if !self.observed.php_extensions_fpm.contains(&e) {
+                            self.observed.php_extensions_fpm.push(e);
+                        }
+                    }
+                }
                 if self.observed.web_profile.is_some() {
                     self.observed.web_profile = Some(stored);
                 }

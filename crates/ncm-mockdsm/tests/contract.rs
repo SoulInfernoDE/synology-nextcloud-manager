@@ -1698,6 +1698,100 @@ async fn web_station_offers_redis_again() {
     assert_eq!(finding().await["severity"], "ok");
 }
 
+/// Only `open_basedir` changes, or only an extension: every PHP value of the
+/// profile stays (up to 0.6.7 the first lost all of them). A profile that
+/// lost its values is found, and the target brings them back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_change_never_drops_other_values() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let values = json!({
+        "memory_limit": "1G", "upload_max_filesize": "16G", "post_max_size": "16G", "max_execution_time": "3600",
+        "max_input_time": "3600", "opcache.memory_consumption": "256", "opcache.interned_strings_buffer": "32", "max_file_uploads": "50",
+    });
+    {
+        let o = &mut mock.nas.lock().unwrap().observed;
+        for (k, v) in values.as_object().unwrap() {
+            o.php_fpm.insert(k.clone(), v.as_str().unwrap().into());
+        }
+        o.php_extensions_fpm = ["apcu", "curl", "gd", "redis"].map(String::from).to_vec();
+        o.system_config.insert("memcache.locking".into(), json!("\\OC\\Memcache\\Redis"));
+        o.system_config.insert("redis".into(), json!({ "host": "192.0.2.50", "port": 6379 }));
+        o.web_profile = Some(json!({
+            "profile_name": "Nextcloud", "open_basedir": o.open_basedir, "custom_open_basedir": true, "enable_cache": true,
+            "extensions": ["curl", "gd", "redis"], "php_settings": values,
+            "fpm_settings": { "mode": "dynamic", "max_children": 20, "start_servers": 2, "min_spare_servers": 1, "max_spare_servers": 3 },
+        }));
+    }
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+    let settings = || mock.nas.lock().unwrap().observed.web_profile.as_ref().unwrap()["php_settings"].clone();
+    let check = async || {
+        let job = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+        assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+        c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body
+    };
+    let severity = |detail: &Value, key: &str| {
+        detail["findings"].as_array().unwrap().iter().find(|f| f["id"] == key).map(|f| f["severity"].as_str().unwrap().to_string())
+    };
+    let apply = async |body: Value| {
+        let plan = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(body)).await.unwrap().body;
+        let job = c.call("POST", &format!("/api/v1/instances/{id}/apply"), Some(json!({ "plan": plan["id"] }))).await.unwrap();
+        assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+        plan
+    };
+    let detail = check().await;
+    for key in ["upd.fpm_redis", "upd.php_profile_lost"] {
+        assert_eq!(severity(&detail, key).as_deref(), Some("ok"), "{key}");
+    }
+
+    // open_basedir alone.
+    let mut p = detail["profile"].clone();
+    p["kept"]["open_basedir"] = json!("");
+    let plan = apply(json!({ "profile": p, "areas": ["php"], "only": ["kept.open_basedir"] })).await;
+    assert_eq!(plan["changes"].as_array().unwrap().len(), 1, "{plan}");
+    assert_eq!(settings(), values);
+
+    // Web Station saved the profile without redis: only that comes back.
+    {
+        let o = &mut mock.nas.lock().unwrap().observed;
+        o.php_extensions_fpm.retain(|e| e != "redis");
+        o.web_profile.as_mut().unwrap()["extensions"] = json!(["curl", "gd"]);
+        o.redis_in_extension_list = Some(false);
+    }
+    assert_eq!(severity(&check().await, "upd.fpm_redis").as_deref(), Some("critical"));
+    let plan = apply(json!({ "findings": ["upd.fpm_redis"] })).await;
+    let titles: Vec<&str> = plan["changes"].as_array().unwrap().iter().filter_map(|x| x["title"].as_str()).collect();
+    assert_eq!(titles, ["change-extension-list", "change-php-profile"]);
+    assert_eq!(settings(), values);
+    assert_eq!(severity(&check().await, "upd.fpm_redis").as_deref(), Some("ok"));
+
+    // What an older version did: the values are gone, the target knows them.
+    {
+        let o = &mut mock.nas.lock().unwrap().observed;
+        o.web_profile.as_mut().unwrap()["php_settings"] = json!({});
+        // PHP falls back to its own defaults.
+        for (k, v) in [("memory_limit", "128M"), ("upload_max_filesize", "32M"), ("post_max_size", "32M")] {
+            o.php_fpm.insert(k.into(), v.into());
+        }
+        for (k, v) in [("max_execution_time", "240"), ("max_input_time", "240"), ("opcache.memory_consumption", "128")] {
+            o.php_fpm.insert(k.into(), v.into());
+        }
+        o.php_fpm.insert("opcache.interned_strings_buffer".into(), "8".into());
+    }
+    assert_eq!(severity(&check().await, "upd.php_profile_lost").as_deref(), Some("critical"));
+    apply(json!({ "findings": ["upd.php_profile_lost"] })).await;
+    let back = settings();
+    for key in ["memory_limit", "upload_max_filesize", "max_execution_time", "opcache.memory_consumption"] {
+        assert_eq!(back[key], values[key], "{key}: {back}");
+    }
+    assert_eq!(severity(&check().await, "upd.php_profile_lost").as_deref(), Some("ok"));
+}
+
 /// The user's own `user_settings.ini` for the command line: the preview says
 /// which value it replaces and where that came from, repeats nothing, and a
 /// part whose values got lost with that file can be asked for again.
