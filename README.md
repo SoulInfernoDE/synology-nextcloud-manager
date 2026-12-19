@@ -54,8 +54,9 @@ preview of every change, a backup before it and an undo button after it.
 - **Update** Nextcloud one major version at a time with maintenance mode,
   database dump, permission handling, repair steps and a file check. A long
   upgrade is not cut off: 24 hours count only as a safety net.
-- **Drift check:** after a DSM or PHP package update it notices settings that
-  were reset and offers to put them back.
+- **Drift check:** a regular check notices settings that were reset and offers
+  to put them back. After an update of DSM, the PHP package or Nextcloud it is
+  a thorough one, and a new problem appears as a message on the DSM desktop.
 - **Regular configuration backup:** every few days everything but the data
   folder, encrypted for a public key whose secret half only you have.
 - **Move package** for a move to a new NAS: everything an installation in

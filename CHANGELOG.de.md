@@ -4,6 +4,26 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.9
+
+- Neu: **Nach einem Update von DSM, des PHP-Pakets oder von Nextcloud ist die
+  nächste regelmäßige Prüfung gründlich**, für jede Installation einzeln. Auch
+  kleine Updates zählen, ebenso ein Update von Nextcloud außerhalb des
+  Managers. Haben sich DSM oder PHP geändert, kommt die Prüfung bald nach dem
+  Neustart (ab zehn Minuten, sobald Datenbank und Redis antworten) statt erst
+  nach Stunden. Ein Neustart ohne Änderung löst nichts aus.
+- Neu: **Eine Meldung auf dem DSM-Desktop, wenn die regelmäßige Prüfung ein
+  neues Problem findet**, einmal pro Problem, mehrere zusammen in einer. Sie
+  nennt nur die Installation und die Anzahl. Was Sie selbst so festgelegt oder
+  bewusst belassen haben, wird nicht gemeldet, ebenso nicht, was schon vor
+  dieser Version da war.
+- Die Prüfung liest nur: Von selbst wird nichts geändert oder behoben, und sie
+  braucht keine zusätzlichen Rechte in DSM. Bei „Nie“ läuft nichts.
+- Behoben: Eine Prüfung, die direkt nach einem DSM-Update scheiterte, wurde
+  nicht nachgeholt.
+- Behoben: Ein einziger unterbrochener Auftrag verhinderte die regelmäßige
+  Prüfung dauerhaft.
+
 ## 0.6.8
 
 - Behoben: **Eine Änderung nur von `open_basedir` entfernte alle PHP-Werte

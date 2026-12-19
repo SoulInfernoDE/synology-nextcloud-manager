@@ -130,6 +130,9 @@ pub struct SystemFacts {
     /// Web Station backend number of each PHP version (`8.4` → 13).
     #[serde(default)]
     pub php_backends: BTreeMap<String, u32>,
+    /// Full version of each PHP package (`8.4` → `8.4.28-0052`).
+    #[serde(default)]
+    pub php_packages: BTreeMap<String, String>,
     pub web_station: bool,
     pub container_manager: bool,
     pub apache24: bool,

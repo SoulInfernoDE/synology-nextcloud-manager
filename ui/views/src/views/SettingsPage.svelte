@@ -49,6 +49,7 @@
             >{h} {t('settings-drift-hours', { count: h })}</option
           >{/each}
       </select>
+      <span class="hint">{t('settings-drift-hint')}</span>
     </label>
     <label class="field"
       >{t('settings-device-days')}<input type="number" min="1" max="365" bind:value={days} /></label

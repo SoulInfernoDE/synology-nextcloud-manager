@@ -168,6 +168,15 @@ Nutzers ist und ob sich die Empfehlung seit dem Speichern geändert hat.
 - Sollwerte liegen mit der Installation im Zustand des Managers, überstehen
   Paket- und DSM-Updates und sind das, womit die Abweichungsprüfung
   vergleicht.
+- Die regelmäßige Prüfung (`drift.rs`) ist schnell, und gründlich, wenn DSM,
+  das PHP-Paket oder Nextcloud von den Versionen bei der letzten gelungenen
+  gründlichen Prüfung abweichen (`deep_seen`, je Installation). Gemerkt werden
+  sie erst nach Erfolg und im Normalbetrieb: kein Wartungsmodus, kein halbes
+  Update, Datenbank und Redis antworten. Nach dem Start sucht der Agent etwa
+  zwei Stunden lang nach einem Wechsel von DSM oder PHP, dann übernimmt der
+  Zeitplan. Neue Probleme werden einmal gemeldet (`reported`); ein behobenes
+  gilt als neu, wenn es wiederkommt, und was DSM nicht angenommen hat, kommt
+  mit der nächsten Prüfung.
 - Zeitzonen mit gleichen aktuellen Regeln (der POSIX-TZ-Text der
   Zonendatei) gelten als gleich; ein Soll Europe/Berlin ist also angewendet,
   wenn DSM Europe/Amsterdam schreibt. Web Station lädt die DSM-Zone nach

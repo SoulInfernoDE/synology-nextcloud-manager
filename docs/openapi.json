@@ -3912,6 +3912,16 @@
             },
             "type": "object"
           },
+          "php_packages": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Full version of each PHP package (`8.4` → `8.4.28-0052`).",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "php_versions": {
             "description": "PHP versions installed as packages, e.g. `8.4`.",
             "items": {

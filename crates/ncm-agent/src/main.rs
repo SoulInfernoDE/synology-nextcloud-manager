@@ -37,7 +37,7 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
             let app = Arc::new(App::new(paths.clone(), Box::new(SocketHelper), Box::new(DsmPasswordCheck)));
-            ncm_agent::engine::drift_loop(Arc::clone(&app));
+            ncm_agent::drift::start(Arc::clone(&app));
             ncm_agent::engine::backup_loop(Arc::clone(&app));
             let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
                 Ok(r) => r,

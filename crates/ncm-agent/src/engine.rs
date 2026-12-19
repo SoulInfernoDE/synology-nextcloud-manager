@@ -18,7 +18,7 @@ use crate::app::{App, StoredPlan};
 use crate::jobs::{self, Run, Spec, step};
 use crate::state::{InstanceRecord, instance_id};
 
-type Outcome = Result<Option<Value>, ApiError>;
+pub type Outcome = Result<Option<Value>, ApiError>;
 
 pub fn helper_error(e: &crate::helper_client::HelperError) -> ApiError {
     let code = e.code();
@@ -329,6 +329,10 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
                 r.kept_known = true;
             }
             r.checked_at = Some(ncm_core::now());
+            if deep && crate::drift::calm(&observed) {
+                r.deep_seen = Some(crate::drift::Versions::now(r, &facts, &observed));
+            }
+            crate::drift::forget_solved(r);
         }
     });
     Ok(findings)
@@ -698,6 +702,7 @@ pub fn run_job(run: &Run) -> Outcome {
             run.start_step(0);
             match check(&run.app, &instance, deep) {
                 Ok(f) => {
+                    crate::drift::seen(&run.app, &instance);
                     run.end_step(0, StepState::Done, &format!("{} findings", f.len()));
                     Ok(Some(json!({ "findings": f.len() })))
                 }
@@ -737,7 +742,7 @@ pub fn run_job(run: &Run) -> Outcome {
                 }
             }
         }
-        Spec::Drift => drift(run),
+        Spec::Drift => crate::drift::run(run),
         Spec::MoveExport { instance, target_dir, passphrase, final_state } => {
             move_export(run, &instance, &target_dir, &passphrase, final_state)
         }
@@ -1249,6 +1254,8 @@ fn adopt_imported(app: &App, instance: &InstanceRef, name: &str, p: &Profile, tr
             kept_known: true,
             target_before_save: None,
             moved_at: None,
+            deep_seen: None,
+            reported: None,
         });
         record.adopted = true;
         record.container.clone_from(&instance.container);
@@ -1573,6 +1580,8 @@ fn discover(run: &Run, roots: &[String]) -> Outcome {
                 kept_known: false,
                 target_before_save: None,
                 moved_at: None,
+                deep_seen: None,
+                reported: None,
             });
             if !f.instance.php.is_empty() {
                 entry.php.clone_from(&f.instance.php);
@@ -2039,6 +2048,8 @@ fn install(run: &Run, r: &InstallRequest) -> Outcome {
                 kept_known: true,
                 target_before_save: None,
                 moved_at: None,
+                deep_seen: None,
+                reported: None,
             },
         );
     });
@@ -2171,73 +2182,6 @@ fn web_access_native(app: &App, p: &Profile, instance: &InstanceRef) -> Result<S
     })
     .map_err(|e| helper_error(&e))?;
     Ok(format!("service {service_id}"))
-}
-
-/// The drift check: a quick check of every adopted installation, plus a
-/// deep one when DSM or a PHP package changed since the last check.
-fn drift(run: &Run) -> Outcome {
-    let app = &run.app;
-    let facts = facts(app);
-    let previous = app.store.read(|s| s.drift.clone()).unwrap_or_default();
-    let changed =
-        previous.dsm_version != facts.dsm_version || previous.php_packages.keys().cloned().collect::<Vec<_>>() != facts.php_versions;
-    let ids: Vec<String> = app.store.read(|s| s.instances.values().filter(|r| r.adopted).map(|r| r.id.clone()).collect());
-    run.set_steps(
-        ids.iter()
-            .map(|id| {
-                let mut s = step("step-check");
-                s.args.insert("instance".into(), id.clone());
-                s
-            })
-            .collect(),
-    );
-    let mut report = ncm_api::DriftReport {
-        checked_at: ncm_core::now(),
-        dsm_version: facts.dsm_version.clone(),
-        php_packages: facts.php_versions.iter().map(|v| (v.clone(), String::new())).collect(),
-        instances: BTreeMap::new(),
-    };
-    for (n, id) in ids.iter().enumerate() {
-        run.start_step(n);
-        match check(app, id, changed) {
-            Ok(f) => {
-                let drift: Vec<Finding> = f
-                    .into_iter()
-                    .filter(|x| {
-                        (x.group == ncm_api::Group::AfterUpdate && x.severity > ncm_api::Severity::Info)
-                            || x.severity == ncm_api::Severity::Critical
-                    })
-                    .collect();
-                run.end_step(n, StepState::Done, &format!("{} drift findings", drift.len()));
-                report.instances.insert(id.clone(), drift);
-            }
-            Err(e) => run.end_step(n, StepState::Failed, &e.code),
-        }
-    }
-    app.store.write(|s| s.drift = Some(report));
-    Ok(Some(json!({ "deep": changed })))
-}
-
-/// Starts the drift check every `drift_check_hours` (in the background).
-pub fn drift_loop(app: Arc<App>) {
-    std::thread::spawn(move || {
-        loop {
-            let hours = app.store.read(|s| s.settings.drift_check_hours);
-            std::thread::sleep(std::time::Duration::from_secs(u64::from(hours.max(1)) * 3600));
-            if hours == 0 {
-                continue;
-            }
-            let busy = app
-                .jobs
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .values()
-                .any(|j| !j.state.finished() && j.kind != "drift");
-            if !busy {
-                jobs::start(&app, Spec::Drift, "system");
-            }
-        }
-    });
 }
 
 /// The hour of the day in DSM's time zone.
@@ -2395,6 +2339,8 @@ pub fn adopt(app: &App, id: &str, template: Option<ncm_api::TemplateId>) -> Resu
         r.adopted = true;
         r.kept_known = true;
         remember_recommendations(r, &facts);
+        // Whoever adopts it sees what there is: no news later.
+        r.reported = Some(crate::drift::problems(r));
         Ok((profile, r.clone()))
     })?;
     if let Some(observed) = &record.observed {

@@ -152,6 +152,14 @@ whether the recommendation changed since the target was saved.
   unsafe or impossible on this NAS.
 - Targets live in the manager's state with the installation, survive package
   and DSM updates and are what the drift check compares with.
+- The regular check (`drift.rs`) is quick, and thorough when DSM, the PHP
+  package or Nextcloud differ from the versions at the last thorough check
+  that worked (`deep_seen`, per installation). They are remembered only after
+  success and in normal operation: no maintenance, no update halfway, database
+  and Redis answering. After the start the agent looks for a change of DSM or
+  PHP for about two hours, then the schedule takes over. New problems are told
+  once (`reported`); a solved one counts as new when it returns, one DSM did
+  not take is told with the next check.
 - Time zones with the same current rules (the POSIX TZ string of the zone
   file) count as the same, so a target of Europe/Berlin is applied when DSM
   writes Europe/Amsterdam. Web Station loads DSM's zone after every PHP

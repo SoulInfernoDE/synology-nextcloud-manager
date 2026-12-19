@@ -4,6 +4,23 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.9
+
+- New: **after an update of DSM, the PHP package or Nextcloud the next
+  regular check is a thorough one**, for each installation on its own. Small
+  updates count too, and so does an update of Nextcloud made outside the
+  manager. If DSM or PHP changed, the check comes soon after the restart
+  (from ten minutes on, once database and Redis answer) instead of hours
+  later. A restart without a change starts nothing.
+- New: **a message on the DSM desktop when the regular check finds a new
+  problem**, once per problem, several together in one. It names the
+  installation and the number only. What you chose or decided to keep is not
+  reported, nor what was there before this version.
+- The check only reads: nothing is changed or fixed by itself, and it needs no
+  additional rights in DSM. With "Never" nothing runs.
+- Fixed: a check that failed right after a DSM update was not made up for.
+- Fixed: one interrupted job kept the regular check from ever running again.
+
 ## 0.6.8
 
 - Fixed: **a change of `open_basedir` alone removed all PHP values of the

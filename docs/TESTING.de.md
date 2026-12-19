@@ -333,4 +333,12 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     die Behebung ändert nur die Erweiterung und die Liste, und die Website
     antwortet wieder.
 
+39. **Nach einem Update:** Ist eine andere Version von DSM oder des PHP-Pakets
+    gemerkt, prüft das installierte Paket nach dem Start von selbst gründlich,
+    und nach dem nächsten Start nicht noch einmal. Im Wartungsmodus oder ohne
+    Datenbank wartet es und holt die Prüfung nach. Ein absichtlich erzeugtes
+    Problem ergibt eine Meldung auf dem Desktop, die nächste Prüfung keine,
+    und eine weitere, wenn es behoben war und wiederkommt. Auf dem NAS wird
+    nichts geändert.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

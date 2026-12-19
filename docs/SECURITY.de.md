@@ -301,6 +301,18 @@ Socket, den `config.php` nennt.
   Rückgängig nimmt nur diesen Eintrag heraus und bringt nie eine ältere Datei
   zurück.
 
+## Änderungen in 0.6.9
+
+- Ein Update von DSM, PHP oder Nextcloud erkennt der Manager an Dateien, die
+  DSM ohnehin hat (`/etc.defaults/VERSION`, die `INFO` des PHP-Pakets), und an
+  der Version von Nextcloud. Es gibt keinen Eingriff in den Update-Ablauf von
+  DSM, keine neue Boot-Aufgabe und kein zusätzliches Recht. Was folgt, ist
+  eine Prüfung, die nur liest.
+- Der Agent kann um eine weitere Meldung bitten: dass neue Probleme gefunden
+  wurden. Der Text steht fest; er nimmt Namen von Installationen und eine
+  Zahl auf, beschränkt auf einfache Zeichen, und geht höchstens einmal in zehn
+  Minuten hinaus.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

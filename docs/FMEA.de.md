@@ -49,7 +49,7 @@ einer Nextcloud-Installation.
 |---|---|---|---|---|---|---|---|---|
 | U1 | Update von Nextcloud schlägt fehl | Instanz bleibt im Wartungsmodus | Fehler im Updater, inkompatible App | Zuerst Datenbanksicherung, nur eine Hauptversion auf einmal, Befund zum Wartungsmodus mit Lösung | 8 | 3 | 2 | 48 |
 | U2 | PHP-Version zu alt für die nächste Hauptversion | Update legt die Seite lahm | Paket nicht aktualisiert | Hindernis wird vor dem Start des Updates gezeigt | 7 | 3 | 1 | 21 |
-| U3 | DSM-Update setzt PHP-Profil oder Webserver-Dateien zurück | Langsamere oder kaputte Seite | DSM schreibt seine Konfiguration neu | Abweichungsprüfung nach Zeitplan und nach dem Start; der Befund bietet an, die Werte erneut anzuwenden | 6 | 5 | 2 | 60 |
+| U3 | DSM-Update setzt PHP-Profil oder Webserver-Dateien zurück | Langsamere oder kaputte Seite | DSM schreibt seine Konfiguration neu | Abweichungsprüfung nach Zeitplan, gründlich nach einem Update von DSM, PHP oder Nextcloud und nachgeholt, wenn sie scheitert; eine Meldung nennt neue Probleme; der Befund bietet an, die Werte erneut anzuwenden | 6 | 5 | 2 | 60 |
 | U4 | `@eaDir`-Ordner im Programmordner | Integritätsprüfung schlägt fehl | Indizierung durch DSM | Befund und Entfernen im Update-Ablauf | 4 | 6 | 2 | 48 |
 | U5 | Update des Managers ersetzt die Programmdatei des Helfers | Helfer läuft mit altem Code oder startet nicht | Paket-Update | Helfer beendet sich bei einer neuen Programmdatei; das Aufgabenskript nimmt signierte Releases automatisch an, andere Builds brauchen eine neue Freigabe | 5 | 4 | 2 | 40 |
 

@@ -1257,6 +1257,160 @@ async fn a_failed_backup_is_told_once() {
     }
 }
 
+/// The regular check is a thorough one exactly when DSM, the PHP package or
+/// Nextcloud changed since the last thorough check that worked, and a new
+/// problem is told once, by name and number only.
+#[tokio::test(flavor = "multi_thread")]
+async fn updates_bring_a_thorough_check_and_new_problems_one_message() {
+    use ncm_agent::drift::{Look, look};
+    use ncm_agent::jobs::{self, Spec};
+    use ncm_core::protocol::Request;
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    {
+        let o = &mut mock.nas.lock().unwrap().observed;
+        o.database = Some(ncm_api::DatabaseInfo { kind: "mysql".into(), ..Default::default() });
+        o.eadir_in_webroot = 0;
+    }
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+
+    let regular = async || {
+        let job = jobs::start(&mock.app, Spec::Drift, "system");
+        let end = wait_job(&c, &job.id).await;
+        assert_eq!(end["state"], "done", "{end}");
+        end
+    };
+    let deep = || mock.nas.lock().unwrap().requests.iter().filter(|r| matches!(r, Request::Observe { deep: true, .. })).count();
+    let told = || {
+        let nas = mock.nas.lock().unwrap();
+        nas.requests
+            .iter()
+            .filter_map(|r| if let Request::NotifyProblems { names, count } = r { Some((names.clone(), *count)) } else { None })
+            .collect::<Vec<_>>()
+    };
+    let eadir = |n: u32| mock.nas.lock().unwrap().observed.eadir_in_webroot = n;
+
+    // Never checked thoroughly: once, and then only when something changed.
+    // What was there at the adoption is no news.
+    for _ in 0..3 {
+        regular().await;
+        assert_eq!((deep(), told().len()), (1, 0));
+    }
+    assert_eq!(look(&mock.app), Look::Done, "a restart without a change checks nothing");
+
+    // A package update, a small DSM update, a new Nextcloud: each once.
+    mock.nas.lock().unwrap().facts.php_packages.insert("8.4".into(), "8.4.29-0053".into());
+    assert_eq!(look(&mock.app), Look::Check);
+    for expected in [2, 2] {
+        regular().await;
+        assert_eq!(deep(), expected);
+    }
+    assert_eq!(look(&mock.app), Look::Done);
+    mock.nas.lock().unwrap().facts.dsm_version = "7.3.2-86009 Update 1".into();
+    regular().await;
+    mock.nas.lock().unwrap().observed.nextcloud_version = Some("35.0.4".into());
+    for _ in 0..2 {
+        regular().await;
+        assert_eq!(deep(), 4);
+    }
+
+    // After a DSM update nothing is ready: the check is not lost.
+    {
+        let mut nas = mock.nas.lock().unwrap();
+        nas.facts.dsm_version = "7.4.1-90080".into();
+        nas.observe_fails = true;
+    }
+    assert_eq!(look(&mock.app), Look::Later);
+    regular().await;
+    assert_eq!(deep(), 4);
+    // The helper is there, the database is not, with a problem of the moment.
+    {
+        let mut nas = mock.nas.lock().unwrap();
+        nas.observe_fails = false;
+        nas.observed.database = None;
+        nas.observed.eadir_in_webroot = 3;
+    }
+    assert_eq!(look(&mock.app), Look::Later);
+    regular().await;
+    assert_eq!((deep(), told().len()), (4, 0));
+    {
+        let mut nas = mock.nas.lock().unwrap();
+        nas.observed.database = Some(ncm_api::DatabaseInfo { kind: "mysql".into(), ..Default::default() });
+        nas.observed.maintenance = true;
+    }
+    assert_eq!(look(&mock.app), Look::Later, "an update is under way");
+    regular().await;
+    assert_eq!((deep(), told().len()), (4, 0));
+
+    // Back to normal, and the problem stays: one message, not again.
+    mock.nas.lock().unwrap().observed.maintenance = false;
+    assert_eq!(look(&mock.app), Look::Check);
+    for _ in 0..2 {
+        regular().await;
+        assert_eq!(deep(), 5);
+        assert_eq!(told(), [(vec!["nextcloud".to_string()], 1)]);
+    }
+    // Gone and back: told again. Held back by DSM: told with the next check.
+    eadir(0);
+    regular().await;
+    eadir(2);
+    mock.nas.lock().unwrap().notify_held = true;
+    regular().await;
+    mock.nas.lock().unwrap().notify_held = false;
+    regular().await;
+    regular().await;
+    assert_eq!(told().len(), 3, "{:?}", told());
+
+    // Found by a person: no message. Two at once: one message.
+    eadir(0);
+    regular().await;
+    eadir(1);
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    regular().await;
+    assert_eq!(told().len(), 3);
+    eadir(0);
+    regular().await;
+    {
+        let o = &mut mock.nas.lock().unwrap().observed;
+        o.eadir_in_webroot = 1;
+        o.integrity_ok = Some(false);
+    }
+    regular().await;
+    assert_eq!(told().last().unwrap().1, 2, "{:?}", told());
+
+    // An installation that moved away is left alone, and "never" is never.
+    let count = told().len();
+    mock.app.store.write(|s| s.instances.get_mut(&id).unwrap().moved_at = Some(1));
+    mock.nas.lock().unwrap().facts.dsm_version = "7.5".into();
+    assert_eq!(look(&mock.app), Look::Done);
+    mock.app.store.write(|s| s.instances.get_mut(&id).unwrap().moved_at = None);
+    assert_eq!(look(&mock.app), Look::Check);
+    mock.app.store.write(|s| s.settings.drift_check_hours = 0);
+    assert_eq!(look(&mock.app), Look::Done);
+    assert_eq!(told().len(), count);
+    // Only checks and messages, never a change.
+    for r in &mock.nas.lock().unwrap().requests {
+        ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
+        let reads = matches!(
+            r,
+            Request::Facts
+                | Request::Discover { .. }
+                | Request::Observe { .. }
+                | Request::Logs { .. }
+                | Request::ReadFile { .. }
+                | Request::ReadBlock { .. }
+                | Request::RedisSources { .. }
+                | Request::NotifyProblems { .. }
+        );
+        assert!(reads, "{r:?}");
+    }
+}
+
 /// The final state goes online once: no later package replaces it, not even
 /// while it is in maintenance mode.
 #[tokio::test(flavor = "multi_thread")]

@@ -46,6 +46,10 @@ pub struct Options {
 pub struct Nas {
     pub facts: SystemFacts,
     pub observed: Observed,
+    /// Reading an installation fails (the helper or a container is down).
+    pub observe_fails: bool,
+    /// DSM takes no message about new problems.
+    pub notify_held: bool,
     /// Every request the helper got, in order.
     pub requests: Vec<Request>,
     pub files: BTreeMap<String, String>,
@@ -141,6 +145,8 @@ impl Nas {
         o.secrets.insert("dbpassword".into(), true);
         Self {
             synocommunity: false,
+            observe_fails: false,
+            notify_held: false,
             facts: SystemFacts {
                 dsm_version: "7.3.2-86009".into(),
                 model: "DS920+".into(),
@@ -149,6 +155,7 @@ impl Nas {
                 cpu_cores: 4,
                 timezone: "Europe/Berlin".into(),
                 php_versions: vec!["8.4".into()],
+                php_packages: [("8.4".to_string(), "8.4.28-0052".to_string())].into(),
                 php_backends: [("8.4".to_string(), 13)].into_iter().collect(),
                 web_station: true,
                 container_manager: true,
@@ -186,6 +193,8 @@ impl Nas {
                 "name": "nextcloud",
                 "origin": "web-station:11111111-2222-3333-4444-555555555555",
             }])),
+            Request::NotifyProblems { .. } => ok(json!({ "sent": !self.notify_held })),
+            Request::Observe { .. } if self.observe_fails => Err(HelperError::Failed { code: "occ-status".into(), log: String::new() }),
             Request::Observe { instance, .. } => {
                 if instance.kind != InstanceKind::Native || instance.path != self.observed.webroot {
                     return Err(HelperError::Failed { code: "not-nextcloud".into(), log: String::new() });

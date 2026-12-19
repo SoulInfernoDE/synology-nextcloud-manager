@@ -374,6 +374,12 @@ pub enum Request {
         /// Name of the installation.
         name: String,
     },
+    /// Tell the administrators through DSM that the regular check found new
+    /// problems. Only names of installations and how many, nothing else.
+    NotifyProblems {
+        names: Vec<String>,
+        count: u32,
+    },
     /// Remove a trial import: exactly what the helper's own record says the
     /// import made, never the data folder, and only while the installation
     /// is in maintenance mode.
@@ -663,11 +669,12 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             Ok(())
         }
         Request::MoveBack { instance } | Request::MoveDiscard { instance } => check_instance(instance),
-        Request::NotifyBackupFailed { name } => {
-            if name.is_empty() || name.len() > 253 || name.chars().any(char::is_control) {
-                return Err(Refused::Name(name.clone()));
+        Request::NotifyBackupFailed { name } => check_shown_name(name),
+        Request::NotifyProblems { names, count } => {
+            if names.is_empty() || names.len() > 64 || *count == 0 {
+                return Err(Refused::Content("count".into()));
             }
-            Ok(())
+            names.iter().try_for_each(|n| check_shown_name(n))
         }
         Request::MovePackageInfo { dir } | Request::MovePackageDelete { dir } => {
             if crate::movepkg::valid_package_dir(dir) {
@@ -692,6 +699,14 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
         | Request::Diagnostics
         | Request::Retire => Ok(()),
     }
+}
+
+/// A name that only appears in a message.
+fn check_shown_name(name: &str) -> Result<(), Refused> {
+    if name.is_empty() || name.len() > 253 || name.chars().any(char::is_control) {
+        return Err(Refused::Name(name.into()));
+    }
+    Ok(())
 }
 
 fn check_instance(i: &InstanceRef) -> Result<(), Refused> {

@@ -660,6 +660,7 @@ settings-drift-hours = { $count ->
    *[other] hours
 }
 settings-drift-off = Never
+settings-drift-hint = The check only reads. After an update of { -dsm }, the PHP package or { -nc } it is a thorough one, soon after a restart. New problems appear once as a message on the { -dsm } desktop of every administrator; nothing is changed by itself.
 settings-device-days = Paired devices expire after unused days
 settings-theme = Appearance
 settings-theme-auto = Like the system

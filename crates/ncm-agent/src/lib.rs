@@ -6,6 +6,7 @@
 pub mod app;
 pub mod auth;
 pub mod cgi;
+pub mod drift;
 pub mod engine;
 pub mod helper;
 pub mod helper_client;

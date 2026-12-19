@@ -102,6 +102,13 @@ pub struct InstanceRecord {
     /// When the final state of a move was made here.
     #[serde(default)]
     pub moved_at: Option<u64>,
+    /// The versions at the last thorough check that worked.
+    #[serde(default)]
+    pub deep_seen: Option<crate::drift::Versions>,
+    /// Problems the administrators know of; `None` until the regular check
+    /// of 0.6.9 or later looked once.
+    #[serde(default)]
+    pub reported: Option<std::collections::BTreeSet<String>>,
 }
 
 impl InstanceRecord {

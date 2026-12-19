@@ -43,6 +43,8 @@ pub fn facts() -> SystemFacts {
         .unwrap_or_default();
     php_versions.sort_by(|a, b| ncm_core::templates::version_cmp(a, b));
     let php_backends = php_versions.iter().filter_map(|v| Some((v.clone(), super::webstation::php_backend(v)?))).collect();
+    let php_packages =
+        php_versions.iter().filter_map(|v| Some((v.clone(), kv_file(&format!("/var/packages/PHP{v}/INFO")).remove("version")?))).collect();
     let installed = |pkg: &str| Path::new(&format!("/var/packages/{pkg}/enabled")).exists();
     let interfaces: Vec<String> = std::fs::read_dir("/sys/class/net")
         .map(|d| {
@@ -87,6 +89,7 @@ pub fn facts() -> SystemFacts {
         timezone,
         php_versions,
         php_backends,
+        php_packages,
         web_station: installed("WebStation"),
         container_manager: installed("ContainerManager") || installed("Docker"),
         apache24: installed("Apache2.4"),

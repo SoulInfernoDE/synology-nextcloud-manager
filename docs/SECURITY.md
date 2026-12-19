@@ -288,6 +288,16 @@ its empty database through the socket that `config.php` names.
   The entry is fixed, nothing in it comes from the request. Undo takes out
   this entry only and never brings back an older file.
 
+## Changes in 0.6.9
+
+- An update of DSM, PHP or Nextcloud is noticed from files DSM has anyway
+  (`/etc.defaults/VERSION`, the PHP package's `INFO`) and from Nextcloud's own
+  version. There is no hook into DSM's update, no new boot task and no
+  additional right. What follows is a check that only reads.
+- The agent can ask for one more message, that new problems were found. The
+  text is fixed; it takes names of installations and a number, limited to
+  plain characters, and goes out at most once in ten minutes.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

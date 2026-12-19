@@ -48,7 +48,7 @@ a typical DSM 7.2 NAS with one Nextcloud installation.
 |---|---|---|---|---|---|---|---|---|
 | U1 | Nextcloud update fails | Instance stays in maintenance mode | Updater error, app incompatibility | Database dump first, one major version at a time, maintenance mode finding with a fix | 8 | 3 | 2 | 48 |
 | U2 | PHP version too old for the next major | Update breaks the site | Package not updated | Blocker shown before the update starts | 7 | 3 | 1 | 21 |
-| U3 | DSM update resets PHP profile or web server files | Slower or broken site | DSM rewrites its config | Drift check on a schedule and after start; drift finding offers to re-apply | 6 | 5 | 2 | 60 |
+| U3 | DSM update resets PHP profile or web server files | Slower or broken site | DSM rewrites its config | Drift check on a schedule, thorough after an update of DSM, PHP or Nextcloud and made up for when it fails; a message names new problems; drift finding offers to re-apply | 6 | 5 | 2 | 60 |
 | U4 | `@eaDir` folders in the program folder | Integrity check fails | DSM indexing | Finding and removal in the update flow | 4 | 6 | 2 | 48 |
 | U5 | Manager update replaces the helper binary | Helper runs old code or does not start | Package update | Helper exits on a new binary; task script accepts signed releases automatically, other builds need a new approval | 5 | 4 | 2 | 40 |
 

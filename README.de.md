@@ -60,9 +60,10 @@ einer Schaltfläche zum Rückgängigmachen danach.
   Wartungsmodus, Datenbanksicherung, Anpassung der Rechte, Reparaturschritten
   und Dateiprüfung. Ein langes Upgrade wird nicht abgebrochen: 24 Stunden
   gelten nur als Sicherheitsnetz.
-- **Abweichungsprüfung:** Nach einem Update von DSM oder einem PHP-Paket
-  bemerkt der Manager zurückgesetzte Einstellungen und bietet an, sie
-  wiederherzustellen.
+- **Abweichungsprüfung:** Eine regelmäßige Prüfung bemerkt zurückgesetzte
+  Einstellungen und bietet an, sie wiederherzustellen. Nach einem Update von
+  DSM, des PHP-Pakets oder von Nextcloud ist sie gründlich, und ein neues
+  Problem erscheint als Meldung auf dem DSM-Desktop.
 - **Regelmäßige Konfigurationssicherung:** alle paar Tage alles außer dem
   Datenordner, verschlüsselt für einen öffentlichen Schlüssel, dessen
   geheime Hälfte nur Sie haben.

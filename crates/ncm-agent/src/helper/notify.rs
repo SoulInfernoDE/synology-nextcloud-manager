@@ -22,6 +22,8 @@ pub enum Event {
     /// A regular backup was made for the plan's public key.
     BackupMade,
     BackupFailed,
+    /// The regular check found something new.
+    ProblemsFound,
 }
 
 impl Event {
@@ -30,12 +32,13 @@ impl Event {
             Self::PackageMade => "package_made",
             Self::BackupMade => "backup_made",
             Self::BackupFailed => "backup_failed",
+            Self::ProblemsFound => "problems_found",
         }
     }
 
     fn level(self) -> &'static str {
         match self {
-            Self::PackageMade => "warn",
+            Self::PackageMade | Self::ProblemsFound => "warn",
             Self::BackupMade => "info",
             Self::BackupFailed => "error",
         }
@@ -67,17 +70,27 @@ pub fn send(event: Event, name: &str, dir: &str) -> bool {
     Run::new(SYNODSMNOTIFY, args(event, name, dir)).timeout(30).run().ok()
 }
 
-/// A failure the agent reports, at most once in ten minutes.
-pub fn backup_failed(name: &str) -> bool {
-    static LAST: Mutex<u64> = Mutex::new(0);
-    let now = ncm_core::now();
-    let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+/// Whether a kind of message may go out: at most one in ten minutes.
+fn allowed(last: &Mutex<u64>, now: u64) -> bool {
+    let mut last = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if now < last.saturating_add(600) {
         return false;
     }
     *last = now;
-    drop(last);
-    send(Event::BackupFailed, name, "")
+    true
+}
+
+/// A failure the agent reports, at most once in ten minutes.
+pub fn backup_failed(name: &str) -> bool {
+    static LAST: Mutex<u64> = Mutex::new(0);
+    allowed(&LAST, ncm_core::now()) && send(Event::BackupFailed, name, "")
+}
+
+/// New problems the agent's regular check found, at most once in ten
+/// minutes; the agent tells what was held back with its next check.
+pub fn problems(names: &[String], count: u32) -> bool {
+    static LAST: Mutex<u64> = Mutex::new(0);
+    allowed(&LAST, ncm_core::now()) && send(Event::ProblemsFound, &names.join(" / "), &count.to_string())
 }
 
 #[cfg(test)]
@@ -102,7 +115,7 @@ mod tests {
     fn every_event_has_its_texts() {
         let en = texts(include_str!("../../../../packaging/synology/ui/texts/enu/strings"));
         let de = texts(include_str!("../../../../packaging/synology/ui/texts/ger/strings"));
-        for (event, values) in [(Event::PackageMade, 2), (Event::BackupMade, 2), (Event::BackupFailed, 1)] {
+        for (event, values) in [(Event::PackageMade, 2), (Event::BackupMade, 2), (Event::BackupFailed, 1), (Event::ProblemsFound, 2)] {
             for lang in [&en, &de] {
                 let text = &lang[event.key()];
                 for n in 0..3 {
@@ -110,7 +123,15 @@ mod tests {
                 }
             }
         }
-        assert_eq!((en.len(), de.len()), (3, 3));
+        assert_eq!((en.len(), de.len()), (4, 4));
+    }
+
+    #[test]
+    fn one_message_in_ten_minutes() {
+        let last = Mutex::new(0);
+        assert!(allowed(&last, 1000));
+        assert!(!allowed(&last, 1599));
+        assert!(allowed(&last, 1600));
     }
 
     /// Package Center installs nothing from us that asks for this worker.

@@ -297,4 +297,11 @@ PHP 8.4 and Container Manager. Scenarios:
     saved without `redis` makes the website answer 500; the fix changes the
     extension and the list only, and the website answers again.
 
+39. **After an update:** with another version of DSM or of the PHP package
+    remembered, the installed package checks thoroughly by itself after its
+    start, and not again after the next one. In maintenance mode or without a
+    database it waits and makes up for it. A problem made on purpose gives one
+    message on the desktop, the next check none, and one more when the problem
+    was solved and returns. Nothing on the NAS is changed.
+
 Test addresses use `example.test`; no real system is involved.
