@@ -259,4 +259,12 @@ PHP 8.4 and Container Manager. Scenarios:
     message, without the passphrase. A regular backup that works gives one
     message, two failures in a row give one together.
 
+33. **Stopped and repeated imports:** an import without a running database
+    stops, is listed, was in maintenance mode all along and is discarded
+    without a trace. After trial and final state, the old trial and the final
+    package are refused, also in maintenance mode, and the helper asked
+    directly refuses every writing part; what was written after the move is
+    still there. An external storage and a setting with a folder of the old
+    NAS are listed, a setting with a folder of a similar name is not.
+
 Test addresses use `example.test`; no real system is involved.

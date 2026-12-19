@@ -4,6 +4,26 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.4
+
+- Fixed: **a live installation could be overwritten.** After the final state
+  had gone online, importing any package for the same folder again, such as
+  an old trial, would have replaced its program and database. The manager
+  and its root helper now both refuse that.
+- Fixed: a trial was reachable for a moment before maintenance mode was
+  switched on. It is in maintenance mode from the start now.
+- New: **an import that stopped halfway can be discarded** (page "Move to a
+  new NAS"). It also no longer blocks a new try when a search has found its
+  half program folder.
+- New: after an import the manager lists what in Nextcloud's database still
+  names **folders of the old NAS**: external storages of the type "Local"
+  whose folder is not here, and settings of apps. It shows them and changes
+  nothing.
+- If your own database containers are not running, the import now says so
+  instead of only naming an internal code.
+- The overview shows **Improvements** at the very bottom, so the state,
+  notes and the areas stay in view above the long list.
+
 ## 0.6.3
 
 - New: **a message on the DSM desktop for every administrator** when a move

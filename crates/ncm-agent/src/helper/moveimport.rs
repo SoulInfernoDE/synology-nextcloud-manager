@@ -46,6 +46,12 @@ pub struct ImportRecord {
     /// The database folder of that project: path, device and inode.
     #[serde(default)]
     pub database_dir: Option<(String, (u64, u64))>,
+    /// A container installation (found by its project folder).
+    #[serde(default)]
+    pub docker: bool,
+    /// PHP version of a native installation.
+    #[serde(default)]
+    pub php: String,
     /// Being removed: a stopped removal goes on.
     #[serde(default)]
     pub discarding: bool,
@@ -163,6 +169,21 @@ pub fn import(
     // Containers see their data folder under the same path everywhere.
     let docker = is_docker(&c);
     let old_data = if docker { String::new() } else { pkg::data_folder(&original) };
+    if !matches!(part, MoveImportPart::DataCheck | MoveImportPart::AppImage | MoveImportPart::Leftovers) {
+        not_over_a_live_one(&paths.webroot)?;
+    }
+    if matches!(part, MoveImportPart::Project | MoveImportPart::PhpProfile | MoveImportPart::Program) {
+        // From the first thing made on, so a stopped import can be discarded.
+        let trial = manifest.kind == movepkg::PackageKind::Trial;
+        record(&paths.webroot, |r| {
+            if r.trial.is_none() && trial {
+                r.trial = Some(true);
+            }
+            r.data.clone_from(&paths.data);
+            r.docker = docker;
+            r.php.clone_from(&manifest.php_version);
+        })?;
+    }
     match part {
         MoveImportPart::Secrets => import_secrets(&c),
         MoveImportPart::Project => import_project(&c, &paths),
@@ -170,7 +191,8 @@ pub fn import(
         MoveImportPart::PhpCli => import_php_cli(&c, &manifest),
         MoveImportPart::Blocks => import_blocks(&c),
         MoveImportPart::Program => import_program(fd.as_fd(), &manifest, passphrase, &paths, docker),
-        MoveImportPart::Config => import_config(&c, &paths, docker),
+        MoveImportPart::Config => import_config(&c, &paths, docker, manifest.kind == movepkg::PackageKind::Trial),
+        MoveImportPart::Leftovers => leftovers(&manifest.php_version, &paths.webroot, docker, map),
         MoveImportPart::AppImage => app_image(&c, &manifest),
         MoveImportPart::Database => {
             note_database_dir(&c, &paths)?;
@@ -178,6 +200,71 @@ pub fn import(
         }
         MoveImportPart::DataCheck => data_check(fd.as_fd(), &manifest, passphrase, &paths),
     }
+}
+
+/// Whether an installation is in use: set up by an import, not as a trial,
+/// and not in maintenance mode. A final state that stopped halfway is still
+/// in maintenance mode, as it left the old NAS.
+fn in_use(r: &ImportRecord, config: &str) -> bool {
+    r.webroot_id.is_some() && r.trial != Some(true) && !config.is_empty() && !movepkg::php_config_true(config, "maintenance")
+}
+
+/// An import replaces what an earlier one made, but never an installation
+/// people work with by now.
+fn not_over_a_live_one(webroot: &str) -> Result<(), String> {
+    let config = std::fs::read_to_string(format!("{webroot}/config/config.php")).unwrap_or_default();
+    if in_use(&record_of(webroot), &config) { Err("move-installation-live".into()) } else { Ok(()) }
+}
+
+/// Trial imports on record that made something, for the agent.
+pub fn imports() -> Value {
+    let list: Vec<Value> = records().iter().filter_map(|(webroot, r)| unfinished_entry(webroot, r)).collect();
+    json!({ "imports": list })
+}
+
+fn unfinished_entry(webroot: &str, r: &ImportRecord) -> Option<Value> {
+    let made = r.webroot_id.is_some() || r.php_profile.is_some() || r.project.is_some() || r.database.is_some();
+    let path = if r.docker { r.project.clone()? } else { webroot.to_string() };
+    (r.trial == Some(true) && made).then(|| json!({ "path": path, "kind": if r.docker { "docker" } else { "native" }, "php": r.php }))
+}
+
+/// What in the database still names folders of the old NAS: shown, never
+/// changed.
+fn leftovers(php: &str, webroot: &str, docker: bool, map: &movepkg::PathMap) -> Result<Value, String> {
+    if docker {
+        // Containers see their folders under the same paths as before.
+        return Ok(json!({ "external": [], "settings": [] }));
+    }
+    let (db, _) = native_database(php, webroot)?;
+    let config = std::fs::read_to_string(format!("{webroot}/config/config.php")).unwrap_or_default();
+    let prefix = movepkg::php_config_string(&config, "dbtableprefix").unwrap_or_else(|| "oc_".into());
+    if !prefix.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+        return Err("move-database-prefix".into());
+    }
+    let ask = |sql: &str| db.sql(&db.user, &db.password, &["-N", &db.name], sql);
+    // The app for external storages makes its tables when it is first used.
+    let external = ask(&format!(
+        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('{prefix}external_mounts', '{prefix}external_config');\n"
+    ))?;
+    let from: Vec<&str> = map.keys().map(String::as_str).collect();
+    let sql = movepkg::leftovers_sql(&prefix, &from, external.trim() == "2");
+    let rows = if sql.is_empty() { String::new() } else { ask(&sql)? };
+    Ok(parse_leftovers(&rows, |p| Path::new(p).is_dir()))
+}
+
+fn parse_leftovers(rows: &str, here: impl Fn(&str) -> bool) -> Value {
+    let (mut external, mut settings) = (Vec::new(), Vec::new());
+    for row in rows.lines() {
+        match row.split('\t').collect::<Vec<_>>().as_slice() {
+            // A folder that is here under the same path needs nothing.
+            ["E", mount, path] if !here(path) => external.push(json!({ "mount": mount, "path": path })),
+            [mark @ ("A" | "P"), app, key, count] => settings.push(json!({
+                "app": app, "key": key, "accounts": *mark == "P", "count": count.parse::<u64>().unwrap_or(0),
+            })),
+            _ => {}
+        }
+    }
+    json!({ "external": external, "settings": settings })
 }
 
 /// Compares the Nextcloud in the app image with the package's before the
@@ -458,7 +545,7 @@ fn import_program(dir: BorrowedFd<'_>, m: &movepkg::Manifest, passphrase: &str, 
 }
 
 /// `config/*.php` into the webroot, owned by `http` like Nextcloud's own.
-fn import_config(c: &Contents, paths: &Paths, docker: bool) -> Result<Value, String> {
+fn import_config(c: &Contents, paths: &Paths, docker: bool, trial: bool) -> Result<Value, String> {
     let root = safe_fs::open_dir_nofollow(Path::new(&paths.webroot)).map_err(|e| e.to_string())?;
     if !root_has(&root, "occ") {
         return Err("move-program-missing".into());
@@ -470,6 +557,8 @@ fn import_config(c: &Contents, paths: &Paths, docker: bool) -> Result<Value, Str
         if !movepkg::config_file_name(name) {
             return Err(format!("content-refused: {name}"));
         }
+        // A trial is in maintenance mode from its first moment on.
+        let text = if trial && name == "config.php" { movepkg::with_maintenance(text) } else { text.clone() };
         safe_fs::write_atomic_at(config.as_fd(), OsStr::new(name), text.as_bytes(), 0o640, Some(owner)).map_err(|e| e.to_string())?;
     }
     Ok(json!({ "files": c.config_files.len() }))
@@ -612,7 +701,7 @@ fn container_database(c: &Contents, project: &str) -> Result<Database, String> {
         return Err("move-database-kind".into());
     }
     plain_name(&s("dbname"))?;
-    let container = super::ops::project_container(project, "mariadb").ok_or("db-container")?;
+    let container = super::ops::project_container(project, "mariadb").ok_or("move-database-unreachable")?;
     Ok(Database { container: Some(container), socket: String::new(), name: s("dbname"), user: s("dbuser"), password: s("dbpassword") })
 }
 
@@ -632,7 +721,7 @@ fn native_database(php: &str, webroot: &str) -> Result<(Database, bool), String>
     let container = super::ops::container_for_socket(&socket);
     let in_package = container.is_none() && movepkg::MARIADB10_SOCKETS.contains(&socket.as_str()) && Path::new(MARIADB10).exists();
     if container.is_none() && !in_package {
-        return Err("db-container".into());
+        return Err("move-database-unreachable".into());
     }
     Ok((Database { container, socket, name: s("n"), user: s("u"), password: s("p") }, in_package))
 }
@@ -978,6 +1067,45 @@ mod tests {
         left.sort();
         assert_eq!(left, ["backups", "mydata"]);
         assert!(empty_or_missing(&used.join("mydata")) && empty_or_missing(&used.join("none")) && !empty_or_missing(&used));
+    }
+
+    #[test]
+    fn an_installation_in_use_is_never_replaced() {
+        let made = ImportRecord { webroot_id: Some((1, 2)), ..Default::default() };
+        let (on, off) = ("'maintenance' => true,", "'maintenance' => false,");
+        let of = |trial: Option<bool>| ImportRecord { trial, ..made.clone() };
+        assert!(in_use(&of(Some(false)), off));
+        // Imports of older versions do not say what they were.
+        assert!(in_use(&of(None), off));
+        // A final state that stopped halfway, a trial, and nothing yet.
+        assert!(!in_use(&of(Some(false)), on));
+        assert!(!in_use(&of(Some(true)), off));
+        assert!(!in_use(&of(Some(false)), ""));
+        assert!(!in_use(&ImportRecord::default(), off));
+    }
+
+    #[test]
+    fn only_trials_that_made_something_are_listed() {
+        let mut r = ImportRecord { trial: Some(true), php: "8.4".into(), ..Default::default() };
+        assert_eq!(unfinished_entry("/volume1/web/nc", &r), None);
+        r.php_profile = Some("NC".into());
+        assert_eq!(unfinished_entry("/volume1/web/nc", &r), Some(json!({ "path": "/volume1/web/nc", "kind": "native", "php": "8.4" })));
+        r.docker = true;
+        assert_eq!(unfinished_entry("/volume1/docker/nc/html", &r), None);
+        r.project = Some("/volume1/docker/nc".into());
+        assert_eq!(unfinished_entry("/volume1/docker/nc/html", &r).unwrap()["path"], "/volume1/docker/nc");
+        r.trial = Some(false);
+        assert_eq!(unfinished_entry("/volume1/docker/nc/html", &r), None);
+    }
+
+    #[test]
+    fn leftovers_name_what_is_not_here() {
+        let rows = "E\t/Photos\t/volume1/photo\nE\t/Music\t/volume2/music\nA\tpreviewgenerator\tpath\t1\nP\tfiles\tlast\t12\nbroken\n";
+        let v = parse_leftovers(rows, |p| p == "/volume2/music");
+        assert_eq!(v["external"], json!([{ "mount": "/Photos", "path": "/volume1/photo" }]));
+        assert_eq!(v["settings"][0], json!({ "app": "previewgenerator", "key": "path", "accounts": false, "count": 1 }));
+        assert_eq!(v["settings"][1]["count"], 12);
+        assert_eq!(v["settings"].as_array().unwrap().len(), 2);
     }
 
     #[test]

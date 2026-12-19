@@ -282,6 +282,15 @@ Socket, den `config.php` nennt.
   regelmäßige Sicherung fehlgeschlagen ist, und das höchstens einmal in zehn
   Minuten.
 
+## Änderungen in 0.6.4
+
+- Der Helfer selbst lehnt jeden schreibenden Teil eines Imports ab, wenn der
+  Programmordner aus einem früheren Import stammt und inzwischen in Betrieb
+  ist: keine Probe und nicht im Wartungsmodus. Auch der Agent bietet es nie
+  an.
+- Einstellungen, die noch alte Ordner nennen, werden nach App und Schlüssel
+  mit Anzahl aufgelistet; ihre Werte bleiben in der Datenbank.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

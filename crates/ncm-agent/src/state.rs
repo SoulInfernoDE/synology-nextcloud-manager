@@ -171,6 +171,10 @@ pub struct State {
     /// Those of them that are still trials (by path).
     #[serde(default)]
     pub move_trials: Vec<String>,
+    /// Imported installations that went online as the final state (by path):
+    /// no later import replaces them.
+    #[serde(default)]
+    pub move_finals: Vec<String>,
     /// Regular configuration backups, by installation.
     #[serde(default)]
     pub backup_plans: BTreeMap<String, ncm_api::BackupPlanState>,

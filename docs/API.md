@@ -192,6 +192,13 @@ refuses with `move-trial-live` (final state), `move-trial-online` (not in
 maintenance mode), `move-trial-data-inside`, `move-folder-changed` and
 `move-not-trial`; a stopped removal goes on when it is started again.
 
+`GET /api/v1/move/unfinished` lists trial imports that stopped before they
+were finished; `POST /api/v1/move/unfinished/discard` with `{"path": …}`
+(step-up) removes what one made. An import for an installation that is in use
+is refused with `move-installation-live`. The result of an import holds
+`leftovers`: external storages and settings that still name folders of the
+old NAS (names and counts, no values).
+
 **Regular backups.** `POST /api/v1/move/key` answers a new key pair
 (`secret_key`, `recipient`); neither is stored. `PUT
 /api/v1/instances/{id}/backup-plan` (step-up) sets the plan: `enabled`,

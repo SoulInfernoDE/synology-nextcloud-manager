@@ -168,6 +168,8 @@ pub enum MoveImportPart {
     Database,
     /// Compare the Nextcloud in the app image with the package's.
     AppImage,
+    /// List what in the database still names folders of the old NAS.
+    Leftovers,
 }
 
 /// A request to the helper.
@@ -355,6 +357,8 @@ pub enum Request {
     MoveBack {
         instance: InstanceRef,
     },
+    /// Trial imports the helper has on record, finished or not.
+    MoveImports,
     /// Tell the administrators through DSM that a regular backup failed.
     /// That a package was made, the helper says by itself.
     NotifyBackupFailed {
@@ -664,6 +668,7 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             }
         }
         Request::ReadBlock { .. }
+        | Request::MoveImports
         | Request::AddSynoCommunity
         | Request::Ping
         | Request::Facts

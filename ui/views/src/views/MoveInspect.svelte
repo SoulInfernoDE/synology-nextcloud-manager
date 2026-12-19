@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Job, MoveCheck, MoveInspection } from '../api/types';
+  import type { Job, MoveCheck, MoveInspection, MoveLeftovers } from '../api/types';
   import JobProgress from '../components/JobProgress.svelte';
   import { bytes, date, t } from '../i18n.svelte';
   import { useState } from '../state.svelte';
@@ -69,11 +69,20 @@
   let importJob = $state<Job | null>(null);
   let confirmed = $state(false);
 
+  // Settings that still name folders of the old NAS; shown, never changed.
+  let leftovers = $state<MoveLeftovers | null>(null);
+
+  function imported(j: Job) {
+    leftovers = (j.result?.leftovers as MoveLeftovers | null | undefined) ?? null;
+    s.refresh();
+  }
+
   async function startImport() {
     if (!report || problems > 0) return;
     error = null;
     if (!(await s.ensureStepUp())) return;
     try {
+      leftovers = null;
       importJob = await s.api.moveImport(
         dir.trim(),
         importPass,
@@ -222,7 +231,27 @@
             >{t(report.kind === 'final' ? 'move-import-final-start' : 'move-import-start')}</button
           >
         </div>
-        {#if importJob}<JobProgress job={importJob} ondone={() => s.refresh()} />{/if}
+        {#if importJob}<JobProgress job={importJob} ondone={imported} />{/if}
+        {#if leftovers && leftovers.external.length + leftovers.settings.length > 0}
+          <div class="notice warn stack">
+            <strong>{t('move-leftovers-title')}</strong>
+            <span>{t('move-leftovers-text')}</span>
+            <ul>
+              {#each leftovers.external as e (e.mount + e.path)}
+                <li>{t('move-leftovers-external', { mount: e.mount, path: e.path })}</li>
+              {/each}
+              {#each leftovers.settings as e (e.app + e.key + e.accounts)}
+                <li>
+                  {t(e.accounts ? 'move-leftovers-accounts' : 'move-leftovers-setting', {
+                    app: e.app,
+                    key: e.key,
+                    count: e.count,
+                  })}
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
       </div>
     {/if}
   {/if}

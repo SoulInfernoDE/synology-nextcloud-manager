@@ -84,6 +84,8 @@ fn schemas() -> Map<String, Value> {
     collect::<MoveExportRequest>(&mut list);
     collect::<MovePassphrase>(&mut list);
     collect::<MoveKey>(&mut list);
+    collect::<MoveUnfinished>(&mut list);
+    collect::<MoveDiscardRequest>(&mut list);
     collect::<BackupPlan>(&mut list);
     collect::<BackupPlanState>(&mut list);
     collect::<MoveInspectRequest>(&mut list);
@@ -189,6 +191,15 @@ const ROUTES: &[Route] = &[
     ("delete", "/api/v1/instances/{id}/backup-plan", "End the regular backup; backups made so far stay", None, "object", true),
     ("post", "/api/v1/instances/{id}/backup-plan/run", "Make a backup by the plan now (job)", None, "Job", true),
     ("post", "/api/v1/instances/{id}/move-discard", "Remove a trial import, never the data folder (job)", None, "Job", true),
+    ("get", "/api/v1/move/unfinished", "Trial imports that stopped before they were finished", None, "MoveUnfinished[]", false),
+    (
+        "post",
+        "/api/v1/move/unfinished/discard",
+        "Remove what a stopped import made, never the data folder (job)",
+        Some("MoveDiscardRequest"),
+        "Job",
+        true,
+    ),
     ("post", "/api/v1/move/key", "A new key pair for regular backups (never stored)", None, "MoveKey", false),
     ("post", "/api/v1/move/passphrase", "A random passphrase for a move package (never stored)", None, "MovePassphrase", false),
     ("get", "/api/v1/move/received", "Move packages fetched from another NAS", None, "MovePackage[]", false),

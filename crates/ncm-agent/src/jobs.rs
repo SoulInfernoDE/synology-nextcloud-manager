@@ -56,6 +56,10 @@ pub enum Spec {
     MoveDiscard {
         instance: String,
     },
+    /// Remove what a trial import that stopped halfway made.
+    MoveDiscardUnfinished {
+        import: ncm_api::MoveUnfinished,
+    },
     /// One regular configuration backup by the installation's plan.
     ConfigBackup {
         instance: String,
@@ -103,7 +107,7 @@ impl Spec {
             Self::Drift => "drift",
             Self::MoveExport { .. } => "move-export",
             Self::ConfigBackup { .. } => "config-backup",
-            Self::MoveDiscard { .. } => "move-discard",
+            Self::MoveDiscard { .. } | Self::MoveDiscardUnfinished { .. } => "move-discard",
             Self::MoveInspect { .. } => "move-inspect",
             Self::MoveFetch { .. } => "move-fetch",
             Self::MoveImport { .. } => "move-import",

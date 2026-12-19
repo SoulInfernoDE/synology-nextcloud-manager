@@ -613,6 +613,7 @@ pub fn run_job(run: &Run) -> Outcome {
         }
         Spec::ConfigBackup { instance } => config_backup(run, &instance),
         Spec::MoveDiscard { instance } => move_discard(run, &instance),
+        Spec::MoveDiscardUnfinished { import } => move_discard_unfinished(run, &import),
         Spec::MoveInspect { dir, passphrase, path_map } => move_inspect(run, &dir, &passphrase, &path_map),
         Spec::MoveFetch { source, instance, name, target_dir } => move_fetch(run, &source, &instance, &name, &target_dir),
         Spec::MoveImport { dir, passphrase, path_map, database_root_password } => {
@@ -709,13 +710,19 @@ fn moved_inspection(i: ncm_api::MoveInspection, map: &ncm_core::movepkg::PathMap
         .map_err(|_| ApiError::new("move-path-map-invalid", "error-move-path-map-invalid"))
 }
 
-/// The installations a package must not collide with: not those an earlier
-/// import made, which a newer package replaces.
+/// The installations a package must not collide with: not a trial or a
+/// final state that stopped halfway, which a newer package replaces, but an
+/// imported installation that is in use by now.
 fn other_installations(app: &App) -> Vec<ncm_core::movepkg::Known> {
     app.store.read(|s| {
         s.instances
             .values()
-            .filter(|r| !s.move_imported.contains(&r.path))
+            .filter(|r| {
+                // A search may have entered an import that stopped halfway.
+                let halfway = r.observed.as_ref().is_none_or(|o| o.maintenance || !o.installed);
+                let replaceable = s.move_trials.contains(&r.path) || halfway;
+                !(s.move_imported.contains(&r.path) && !s.move_finals.contains(&r.path) && replaceable)
+            })
             .map(|r| ncm_core::movepkg::Known {
                 webroot: r.path.clone(),
                 hostname: r.profile.as_ref().map(|p| p.hostname.clone()).unwrap_or_default(),
@@ -774,6 +781,7 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
         "step-web-service",
         "step-permissions-hardened",
         "step-move-online",
+        "step-move-leftovers",
         "step-check-deep",
     ];
     run.set_steps(names.iter().map(|n| step(n)).collect());
@@ -833,6 +841,13 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
         return Err(ApiError::new("move-data-differs", "error-move-data-differs").with("detail", summary));
     }
     run.end_step(1, if cmp.matches { StepState::Done } else { StepState::Skipped }, &summary);
+    // From here on the folder is this import's, also if it stops halfway.
+    let own = if docker { p.paths.project.clone() } else { p.paths.webroot.clone() };
+    app.store.write(|s| {
+        if !s.move_imported.contains(&own) {
+            s.move_imported.push(own);
+        }
+    });
     if docker {
         let id = import_containers(run, &p, inspection.app_port, final_state, &part)?;
         return Ok(Some(json!({ "instance": id, "final": final_state, "data_matches": cmp.matches })));
@@ -997,6 +1012,7 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
         });
     }
     run_group(run, 10, &online)?;
+    let leftovers = find_leftovers(run, 11, &part(Part::Leftovers));
 
     let id = adopt_imported(app, &instance, &name, &p, !final_state);
     let last = names.len() - 1;
@@ -1005,7 +1021,57 @@ fn move_import(run: &Run, dir: &str, passphrase: &str, path_map: &ncm_core::move
         Ok(f) => run.end_step(last, StepState::Done, &format!("{} findings", f.len())),
         Err(e) => run.end_step(last, StepState::Failed, &e.code),
     }
-    Ok(Some(json!({ "instance": id, "final": final_state, "data_matches": cmp.matches })))
+    Ok(Some(json!({ "instance": id, "final": final_state, "data_matches": cmp.matches, "leftovers": leftovers })))
+}
+
+/// Lists what still names folders of the old NAS. Nothing depends on it: if
+/// it cannot be read, the import is still complete.
+fn find_leftovers(run: &Run, index: usize, request: &Request) -> Value {
+    run.start_step(index);
+    match run.app.ask(request) {
+        Ok(v) => {
+            let n = |k: &str| v.get(k).and_then(Value::as_array).map_or(0, Vec::len);
+            run.end_step(index, StepState::Done, &format!("{} external storages, {} settings", n("external"), n("settings")));
+            v
+        }
+        Err(e) => {
+            run.end_step(index, StepState::Skipped, &e.code());
+            Value::Null
+        }
+    }
+}
+
+/// Trial imports that stopped before they were finished.
+pub fn unfinished_imports(app: &App) -> Vec<ncm_api::MoveUnfinished> {
+    // One that is running right now is not unfinished.
+    let running = app
+        .jobs
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .values()
+        .any(|j| j.kind == "move-import" && matches!(j.state, ncm_api::JobState::Queued | ncm_api::JobState::Running));
+    if running {
+        return Vec::new();
+    }
+    let list: Vec<ncm_api::MoveUnfinished> =
+        app.ask(&Request::MoveImports).ok().and_then(|v| serde_json::from_value(v.get("imports")?.clone()).ok()).unwrap_or_default();
+    let finished = app.store.read(|s| s.move_trials.clone());
+    list.into_iter().filter(|i| !finished.contains(&i.path)).collect()
+}
+
+/// Removes what a stopped import made. A search may have found its program
+/// folder meanwhile: that entry goes too.
+fn move_discard_unfinished(run: &Run, i: &ncm_api::MoveUnfinished) -> Outcome {
+    let reference = InstanceRef { kind: i.kind, path: i.path.clone(), container: String::new(), php: i.php.clone() };
+    run.set_steps(vec![step("step-move-discard")]);
+    let answer = exec_steps(run, &[Request::MoveDiscard { instance: reference }], 0)?.pop().unwrap_or(Value::Null);
+    let id = instance_id(i.kind, &i.path);
+    run.app.store.write(|s| {
+        s.instances.remove(&id);
+        s.move_imported.retain(|p| *p != i.path);
+        s.backup_plans.remove(&id);
+    });
+    Ok(Some(json!({ "removed": answer.get("removed").cloned().unwrap_or(Value::Null) })))
 }
 
 /// Removes a trial import and forgets the installation. The helper decides
@@ -1032,9 +1098,8 @@ fn adopt_imported(app: &App, instance: &InstanceRef, name: &str, p: &Profile, tr
             s.move_imported.push(instance.path.clone());
         }
         s.move_trials.retain(|t| *t != instance.path);
-        if trial {
-            s.move_trials.push(instance.path.clone());
-        }
+        s.move_finals.retain(|t| *t != instance.path);
+        if trial { &mut s.move_trials } else { &mut s.move_finals }.push(instance.path.clone());
         let record = s.instances.entry(id.clone()).or_insert_with(|| InstanceRecord {
             id: id.clone(),
             kind: instance.kind,

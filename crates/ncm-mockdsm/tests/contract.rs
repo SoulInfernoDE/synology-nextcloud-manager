@@ -709,7 +709,8 @@ async fn a_trial_import_sets_the_installation_up() {
             Part::Blocks,
             Part::Program,
             Part::Config,
-            Part::Database
+            Part::Database,
+            Part::Leftovers
         ]
     );
     let requests = mock.nas.lock().unwrap().requests.clone();
@@ -1254,6 +1255,125 @@ async fn a_failed_backup_is_told_once() {
     for r in &mock.nas.lock().unwrap().requests {
         ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
     }
+}
+
+/// The final state goes online once: no later package replaces it, not even
+/// while it is in maintenance mode.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_installation_is_never_replaced() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let pass = ncm_core::movepkg::passphrase_from(&[14; 30]);
+    let mut dirs = Vec::new();
+    for final_state in [false, true] {
+        let body = json!({ "target_dir": "/volume1/backup", "passphrase": pass, "final_state": final_state });
+        let made = c.call("POST", &format!("/api/v1/instances/{id}/move-packages"), Some(body)).await.unwrap();
+        dirs.push(wait_job(&c, made.body["id"].as_str().unwrap()).await["result"]["dir"].as_str().unwrap().to_string());
+    }
+    let import = |dir: &str| Some(json!({ "dir": dir, "passphrase": pass }));
+    // Trial, then final state: the usual way.
+    for dir in &dirs {
+        let job = c.call("POST", "/api/v1/move/import", import(dir)).await.unwrap();
+        let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+        assert_eq!(done["state"], "done", "{done}");
+        assert_eq!(done["result"]["leftovers"]["settings"][0]["app"], "previewgenerator");
+    }
+    for maintenance in [false, true] {
+        mock.app.store.write(|s| {
+            let mut seen = s.instances[&id].observed.clone().expect("checked");
+            seen.maintenance = maintenance;
+            s.instances.values_mut().find(|r| r.path == "/volume1/web/moved").expect("imported").observed = Some(seen);
+        });
+        let before = mock.nas.lock().unwrap().imported.len();
+        for dir in &dirs {
+            let job = c.call("POST", "/api/v1/move/inspect", import(dir)).await.unwrap();
+            let report = wait_job(&c, job.body["id"].as_str().unwrap()).await["result"].clone();
+            let taken = |x: &Value| x["key"] == "move-check-webroot-taken" && x["state"] == "critical";
+            assert!(report["checks"].as_array().unwrap().iter().any(taken), "{report}");
+            let job = c.call("POST", "/api/v1/move/import", import(dir)).await.unwrap();
+            assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["error"]["code"], "move-not-ready");
+        }
+        assert_eq!(mock.nas.lock().unwrap().imported.len(), before, "nothing was touched");
+    }
+}
+
+/// A trial import that stops halfway is listed, does not block a new try
+/// and can be discarded.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_import_can_be_discarded() {
+    use ncm_core::protocol::{MoveImportPart as Part, Request};
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("GET", "/api/v1/move/unfinished", None).await.unwrap().body, json!([]));
+    let wanted = Some(json!({ "path": "/volume1/web/moved" }));
+    let no = c.call("POST", "/api/v1/move/unfinished/discard", wanted.clone()).await.unwrap();
+    assert_eq!((no.status, no.body["code"].as_str()), (403, Some("step-up-required")));
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    let no = c.call("POST", "/api/v1/move/unfinished/discard", wanted.clone()).await.unwrap();
+    assert_eq!((no.status, no.body["code"].as_str()), (409, Some("move-not-trial")));
+    let pass = ncm_core::movepkg::passphrase_from(&[15; 30]);
+    let made = c
+        .call(
+            "POST",
+            &format!("/api/v1/instances/{id}/move-packages"),
+            Some(json!({ "target_dir": "/volume1/backup", "passphrase": pass })),
+        )
+        .await
+        .unwrap();
+    let dir = wait_job(&c, made.body["id"].as_str().unwrap()).await["result"]["dir"].as_str().unwrap().to_string();
+    let import = Some(json!({ "dir": dir, "passphrase": pass }));
+    let records = vec![json!({ "path": "/volume1/web/moved", "kind": "native", "php": "8.4" })];
+    let stop = || async {
+        {
+            let mut nas = mock.nas.lock().unwrap();
+            nas.import_fails = Some(Part::Database);
+            nas.import_records.clone_from(&records);
+        }
+        let job = c.call("POST", "/api/v1/move/import", import.clone()).await.unwrap();
+        let failed = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+        assert_eq!(failed["error"]["code"], "move-database-import", "{failed}");
+        mock.nas.lock().unwrap().import_fails = None;
+    };
+    stop().await;
+    let list = c.call("GET", "/api/v1/move/unfinished", None).await.unwrap().body;
+    conforms_list("MoveUnfinished", &list);
+    assert_eq!(list[0]["path"], "/volume1/web/moved");
+
+    // A search finds the half folder: still no obstacle for a new try.
+    let halfway = "0123456789ab".to_string();
+    mock.app.store.write(|s| {
+        let mut r = s.instances[&id].clone();
+        r.id.clone_from(&halfway);
+        r.path = "/volume1/web/moved".into();
+        r.adopted = false;
+        r.observed.as_mut().expect("checked").maintenance = true;
+        s.instances.insert(halfway.clone(), r);
+    });
+    let job = c.call("POST", "/api/v1/move/inspect", import.clone()).await.unwrap();
+    let report = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert!(report["result"]["checks"].as_array().unwrap().iter().all(|x| x["state"] != "critical"), "{report}");
+    mock.app.store.write(|s| s.instances.remove(&halfway));
+
+    let job = c.call("POST", "/api/v1/move/unfinished/discard", wanted.clone()).await.unwrap();
+    assert_eq!(job.status, 200, "{job:?}");
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let asked = mock.nas.lock().unwrap().requests.iter().any(|r| {
+        matches!(r, Request::MoveDiscard { instance } if instance.path == "/volume1/web/moved" && instance.php == "8.4" && instance.kind == ncm_api::InstanceKind::Native)
+    });
+    assert!(asked);
+    // Finished later on, it is a trial like any other and not listed here.
+    let job = c.call("POST", "/api/v1/move/import", import.clone()).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    assert_eq!(c.call("GET", "/api/v1/move/unfinished", None).await.unwrap().body, json!([]));
 }
 
 /// Other folders on the new NAS: the checks and the import use the folders

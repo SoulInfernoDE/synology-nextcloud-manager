@@ -318,6 +318,18 @@ export interface BackupPlanState {
   last_error: { code: string; message: string; args?: Record<string, string> } | null;
 }
 
+export interface MoveUnfinished {
+  path: string;
+  kind: 'native' | 'docker' | 'aio';
+  php?: string;
+}
+
+/** What still names folders of the old NAS after an import. */
+export interface MoveLeftovers {
+  external: { mount: string; path: string }[];
+  settings: { app: string; key: string; accounts: boolean; count: number }[];
+}
+
 export interface MoveKey {
   secret_key: string;
   recipient: string;

@@ -290,4 +290,13 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Eine gelungene regelmäßige Sicherung ergibt eine Meldung, zwei Fehler
     hintereinander zusammen eine.
 
+33. **Abgebrochene und wiederholte Importe:** Ein Import ohne laufende
+    Datenbank bleibt stehen, wird gelistet, war durchgehend im Wartungsmodus
+    und lässt sich spurlos verwerfen. Nach Probe und Endstand werden die alte
+    Probe und das Endstand-Paket abgelehnt, auch im Wartungsmodus, und der
+    direkt gefragte Helfer lehnt jeden schreibenden Teil ab; was nach dem
+    Umzug geschrieben wurde, ist noch da. Ein externer Speicher und eine
+    Einstellung mit einem Ordner des alten NAS werden gelistet, eine
+    Einstellung mit ähnlich benanntem Ordner nicht.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

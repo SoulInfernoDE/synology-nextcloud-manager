@@ -97,6 +97,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/instances/{id}/backup-plan", get(backup_plan).put(backup_plan_put).delete(backup_plan_delete))
         .route("/api/v1/instances/{id}/backup-plan/run", post(backup_plan_run))
         .route("/api/v1/move/key", post(move_key))
+        .route("/api/v1/move/unfinished", get(move_unfinished))
+        .route("/api/v1/move/unfinished/discard", post(move_unfinished_discard))
         .route("/api/v1/instances/{id}/move-packages/{name}/files/{file}", get(move_package_file))
         .route("/api/v1/move/passphrase", post(move_passphrase))
         .route("/api/v1/move/inspect", post(move_inspect))
@@ -747,6 +749,33 @@ fn not_moved(app: &App, id: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+async fn unfinished(app: &Arc<App>) -> Result<Vec<ncm_api::MoveUnfinished>, Failure> {
+    let app = Arc::clone(app);
+    tokio::task::spawn_blocking(move || crate::engine::unfinished_imports(&app))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))
+}
+
+/// Trial imports that stopped before they were finished.
+async fn move_unfinished(State(app): State<Arc<App>>) -> R<Vec<ncm_api::MoveUnfinished>> {
+    Ok(Json(unfinished(&app).await?))
+}
+
+/// Discards one of them (job). Needs step-up.
+async fn move_unfinished_discard(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Json(req): Json<ncm_api::MoveDiscardRequest>,
+) -> R<ncm_api::Job> {
+    require_step_up(&app, &caller)?;
+    let import =
+        unfinished(&app).await?.into_iter().find(|i| i.path == req.path).ok_or_else(|| fail(StatusCode::CONFLICT, "move-not-trial"))?;
+    if busy(&app) {
+        return Err(fail(StatusCode::CONFLICT, "busy"));
+    }
+    start(&app, &caller, Spec::MoveDiscardUnfinished { import }, "move-discard", &req.path)
+}
+
 /// Discards a trial import (job). Needs step-up.
 async fn move_discard(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> R<ncm_api::Job> {
     let r = known(&app, &id)?;
@@ -1125,6 +1154,7 @@ async fn job_resume(State(app): State<Arc<App>>, Extension(caller): Extension<Ca
             | Spec::MoveExport { .. }
             | Spec::ConfigBackup { .. }
             | Spec::MoveDiscard { .. }
+            | Spec::MoveDiscardUnfinished { .. }
             | Spec::MoveFetch { .. }
             | Spec::MoveImport { .. }
     );

@@ -437,6 +437,48 @@ pub fn php_config_true(text: &str, key: &str) -> bool {
     regex::Regex::new(&format!(r#"['"]{}['"]\s*=>\s*(?i:true)\b"#, regex::escape(key))).expect("regex").is_match(text)
 }
 
+/// `config.php` with maintenance mode on. A text in another form than
+/// Nextcloud writes comes back as it is; `occ` switches it on later.
+pub fn with_maintenance(text: &str) -> String {
+    let set = regex::Regex::new(r#"(['"]maintenance['"]\s*=>\s*)(?i:true|false)\b"#).expect("regex");
+    if set.is_match(text) {
+        return set.replace_all(text, "${1}true").into_owned();
+    }
+    let start = regex::Regex::new(r"(\$CONFIG\s*=\s*(?:array\s*\(|\[))").expect("regex");
+    start.replace(text, "${1}\n  'maintenance' => true,").into_owned()
+}
+
+/// SQL that lists what still names folders of the old NAS: external
+/// storages of the type "Local" and settings with one of the folders
+/// `from`. Rows: `E`, mount point, folder; `A` or `P` (settings of apps or
+/// of accounts), app, key, count. Values are never read out, they may be
+/// private. The table prefix must be plain letters, digits and `_`.
+pub fn leftovers_sql(prefix: &str, from: &[&str], external: bool) -> String {
+    let like = |f: &str| f.replace('\\', "\\\\\\\\").replace('%', "\\\\%").replace('_', "\\\\_").replace('\'', "\\'");
+    let mut sql = String::new();
+    if external {
+        sql.push_str(&format!(
+            "SELECT 'E', m.mount_point, c.value FROM `{prefix}external_mounts` m JOIN `{prefix}external_config` c ON c.mount_id = m.mount_id \
+             WHERE c.`key` = 'datadir' AND m.storage_backend IN ('local', '\\\\OC\\\\Files\\\\Storage\\\\Local') ORDER BY 2 LIMIT 200;\n"
+        ));
+    }
+    let hits: Vec<String> = from
+        .iter()
+        .map(|f| f.trim_end_matches('/'))
+        .filter(|f| !f.is_empty())
+        .map(|f| format!("configvalue LIKE '%{0}/%' OR configvalue LIKE '%{0}'", like(f)))
+        .collect();
+    if !hits.is_empty() {
+        for (mark, table) in [("A", "appconfig"), ("P", "preferences")] {
+            sql.push_str(&format!(
+                "SELECT '{mark}', appid, configkey, COUNT(*) FROM `{prefix}{table}` WHERE {} GROUP BY appid, configkey ORDER BY 2, 3 LIMIT 200;\n",
+                hits.join(" OR ")
+            ));
+        }
+    }
+    sql
+}
+
 /// Whether removing the folders `trees` leaves the data folder alone:
 /// neither may lie in the other.
 pub fn data_is_apart(data: &str, trees: &[&str]) -> bool {
@@ -888,6 +930,35 @@ mod tests {
         assert!(!php_config_true("  'maintenance' => false,", "maintenance"));
         assert!(!php_config_true("  'maintenance_window_start' => true,", "maintenance"));
         assert!(!php_config_true("", "maintenance"));
+    }
+
+    #[test]
+    fn maintenance_is_switched_on_in_the_text() {
+        let on = |t: &str| {
+            let n = with_maintenance(t);
+            assert!(php_config_true(&n, "maintenance"), "{n}");
+            n
+        };
+        assert_eq!(
+            on("  'maintenance' => false,\n  'maintenance_window_start' => 1,"),
+            "  'maintenance' => true,\n  'maintenance_window_start' => 1,"
+        );
+        assert_eq!(on("'maintenance' => true,"), "'maintenance' => true,");
+        assert!(on("<?php\n$CONFIG = array (\n  'a' => 'b',\n);\n").contains("'a' => 'b'"));
+        assert!(on("<?php\n$CONFIG = [\n  'a' => 'b',\n];\n").contains("'a' => 'b'"));
+        assert_eq!(with_maintenance("<?php return 1;"), "<?php return 1;");
+    }
+
+    #[test]
+    fn leftovers_are_searched_by_whole_folders() {
+        let sql = leftovers_sql("oc_", &["/volume1/my_data", "/volume1/a%b'c/"], true);
+        assert_eq!(sql.lines().count(), 3);
+        assert!(sql.contains(r"LIKE '%/volume1/my\\_data/%' OR configvalue LIKE '%/volume1/my\\_data'"), "{sql}");
+        assert!(sql.contains(r"a\\%b\'c/%'"), "{sql}");
+        assert!(sql.contains("`oc_external_mounts`") && sql.contains("`oc_appconfig`") && sql.contains("`oc_preferences`"));
+        // Values themselves are not asked for.
+        assert!(!sql.contains("SELECT 'A', appid, configkey, configvalue"));
+        assert_eq!(leftovers_sql("oc_", &[], false), "");
     }
 
     #[test]

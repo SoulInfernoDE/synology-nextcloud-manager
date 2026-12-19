@@ -74,6 +74,10 @@ pub struct Nas {
     pub removed_packages: usize,
     /// Making a package fails (volume full, folder gone).
     pub export_fails: bool,
+    /// An import stops at this part.
+    pub import_fails: Option<ncm_core::protocol::MoveImportPart>,
+    /// What the helper has on record of imports.
+    pub import_records: Vec<Value>,
 }
 
 impl Nas {
@@ -447,6 +451,7 @@ impl Nas {
                     "profile": profile,
                 }))
             }
+            Request::MoveImports => ok(json!({ "imports": self.import_records })),
             Request::MoveDiscard { .. } => ok(json!({ "removed": ["service", "containers", "program"] })),
             Request::MoveBack { .. } => {
                 self.observed.maintenance = false;
@@ -455,6 +460,9 @@ impl Nas {
             Request::MoveImport { dir, part, .. } => {
                 if !self.package_files.contains_key(dir) {
                     return Err(HelperError::Failed { code: "move-package-missing".into(), log: String::new() });
+                }
+                if self.import_fails == Some(*part) {
+                    return Err(HelperError::Failed { code: "move-database-import".into(), log: String::new() });
                 }
                 self.imported.push(*part);
                 match part {
@@ -467,6 +475,10 @@ impl Nas {
                     ncm_core::protocol::MoveImportPart::PhpProfile => {
                         ok(json!({ "uuid": "2fe24e96-58dc-418d-a3ee-844c0b944456", "name": "NC-moved" }))
                     }
+                    ncm_core::protocol::MoveImportPart::Leftovers => ok(json!({
+                        "external": [{ "mount": "/Photos", "path": "/volume1/photo" }],
+                        "settings": [{ "app": "previewgenerator", "key": "path", "accounts": false, "count": 1 }],
+                    })),
                     _ => ok(json!({})),
                 }
             }

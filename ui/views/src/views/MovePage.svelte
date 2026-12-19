@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Job, MovePackage } from '../api/types';
+  import type { Job, MovePackage, MoveUnfinished } from '../api/types';
   import JobProgress from '../components/JobProgress.svelte';
   import BackupPlan from './BackupPlan.svelte';
   import MoveFetch from './MoveFetch.svelte';
@@ -29,6 +29,8 @@
   // Discarding a trial: the installation is gone from the list afterwards.
   let discardJob = $state<Job | null>(null);
   let discardOk = $state(false);
+  // Imports that stopped halfway: nothing else shows them.
+  let unfinished = $state<MoveUnfinished[]>([]);
 
   // All-in-One brings its own backup; the helper refuses foreign containers.
   const movable = $derived(s.current?.kind === 'native' || s.current?.kind === 'docker');
@@ -44,6 +46,7 @@
   async function load() {
     try {
       received = await s.api.moveReceived();
+      unfinished = await s.api.moveUnfinished();
       if (s.selected) list = await s.api.movePackages(s.selected);
     } catch (e) {
       error = s.message(e);
@@ -114,6 +117,22 @@
     }
   }
 
+  async function discardHalf(u: MoveUnfinished) {
+    if (!confirm(t('move-unfinished-confirm', { path: u.path }))) return;
+    if (!(await s.ensureStepUp())) return;
+    error = null;
+    try {
+      discardJob = await s.api.discardUnfinished(u.path);
+    } catch (e) {
+      error = s.message(e);
+    }
+  }
+
+  async function discarded() {
+    await s.refresh();
+    await load();
+  }
+
   async function remove(p: MovePackage) {
     if (!s.selected || !confirm(t('move-delete-confirm'))) return;
     if (!(await s.ensureStepUp())) return;
@@ -146,9 +165,21 @@
       </div>
     </section>
   {/if}
+  {#if unfinished.length > 0}
+    <section class="card stack">
+      <h2>{t('move-unfinished-title')}</h2>
+      <p>{t('move-unfinished-text')}</p>
+      {#each unfinished as u (u.path)}
+        <div class="row spread">
+          <code>{u.path}</code>
+          <button class="btn" onclick={() => discardHalf(u)}>{t('move-unfinished-discard')}</button>
+        </div>
+      {/each}
+    </section>
+  {/if}
   {#if discardJob}
     <section class="card">
-      <JobProgress job={discardJob} ondone={() => s.refresh()} />
+      {#key discardJob.id}<JobProgress job={discardJob} ondone={discarded} />{/key}
     </section>
   {/if}
   <section class="card stack">

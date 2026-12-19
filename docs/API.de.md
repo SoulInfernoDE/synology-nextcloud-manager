@@ -206,6 +206,13 @@ sagt, dass ein Probe-Import sie eingerichtet hat. `POST
 `move-trial-data-inside`, `move-folder-changed` und `move-not-trial`; ein
 angehaltenes Entfernen geht weiter, wenn es erneut gestartet wird.
 
+`GET /api/v1/move/unfinished` listet Probe-Importe, die vor dem Ende stehen
+geblieben sind; `POST /api/v1/move/unfinished/discard` mit `{"path": …}`
+(Step-up) entfernt, was einer angelegt hat. Ein Import für eine Installation
+in Betrieb wird mit `move-installation-live` abgelehnt. Das Ergebnis eines
+Imports enthält `leftovers`: externe Speicher und Einstellungen, die noch
+Ordner des alten NAS nennen (Namen und Anzahl, keine Werte).
+
 **Regelmäßige Sicherungen.** `POST /api/v1/move/key` antwortet mit einem
 neuen Schlüsselpaar (`secret_key`, `recipient`); nichts davon wird
 gespeichert. `PUT /api/v1/instances/{id}/backup-plan` (Step-up) setzt den

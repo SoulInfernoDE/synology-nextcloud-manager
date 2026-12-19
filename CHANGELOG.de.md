@@ -4,6 +4,26 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.4
+
+- Behoben: **Eine laufende Installation ließ sich überschreiben.** War der
+  Endstand in Betrieb, hätte ein weiterer Import für denselben Ordner, etwa
+  einer alten Probe, Programm und Datenbank ersetzt. Das lehnen der Manager
+  und sein root-Helfer jetzt beide ab.
+- Behoben: Eine Probe war einen Moment lang erreichbar, bevor der
+  Wartungsmodus anging. Jetzt ist sie von Anfang an im Wartungsmodus.
+- Neu: **Ein mittendrin stehen gebliebener Import lässt sich verwerfen**
+  (Seite „Umzug auf ein neues NAS“). Er sperrt auch keinen neuen Versuch
+  mehr, wenn eine Suche seinen halben Programmordner gefunden hat.
+- Neu: Nach einem Import zeigt der Manager, was in der Datenbank von
+  Nextcloud noch **Ordner des alten NAS** nennt: externe Speicher vom Typ
+  „Lokal“, deren Ordner es hier nicht gibt, und Einstellungen von Apps. Er
+  zeigt sie nur und ändert nichts.
+- Laufen Ihre eigenen Datenbank-Container nicht, sagt der Import das jetzt,
+  statt nur einen internen Code zu nennen.
+- Die Übersicht zeigt **Verbesserungen** ganz unten. Zustand, Hinweise und
+  die Bereiche bleiben so über der langen Liste im Blick.
+
 ## 0.6.3
 
 - Neu: **Eine Meldung auf der DSM-Oberfläche für jeden Administrator**, wenn

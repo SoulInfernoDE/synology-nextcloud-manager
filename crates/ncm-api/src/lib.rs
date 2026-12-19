@@ -830,6 +830,24 @@ pub struct BackupPlanState {
     pub last_error: Option<ApiError>,
 }
 
+/// A trial import that stopped before it was finished
+/// (`GET /api/v1/move/unfinished`); it can be discarded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveUnfinished {
+    /// Webroot (native) or project folder (Docker).
+    pub path: String,
+    pub kind: InstanceKind,
+    /// PHP version of a native installation.
+    #[serde(default)]
+    pub php: String,
+}
+
+/// Discard an unfinished import (`POST /api/v1/move/unfinished/discard`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveDiscardRequest {
+    pub path: String,
+}
+
 /// A new key pair (`POST /api/v1/move/key`): shown once, never stored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveKey {

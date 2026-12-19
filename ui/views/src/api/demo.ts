@@ -301,6 +301,9 @@ export class DemoTransport implements Transport {
         secret_key: 'AGE-SECRET-KEY-PQ-1DEMODEMODEMODEMODEMODEMODEMODEMODEMODEMODEMODEMODEMO',
         recipient: 'age1pq1' + 'demo'.repeat(488),
       });
+    if (path === '/api/v1/move/unfinished') return ok([]);
+    if (path === '/api/v1/move/unfinished/discard')
+      return ok(this.startJob('move-discard', ['step-move-discard']));
     if (path.endsWith('/move-discard'))
       return ok(this.startJob('move-discard', ['step-move-discard']));
     if (path.endsWith('/backup-plan/run'))
@@ -323,6 +326,7 @@ export class DemoTransport implements Transport {
           'step-web-service',
           'step-permissions-hardened',
           'step-move-online',
+          'step-move-leftovers',
           'step-check-deep',
         ]),
       );

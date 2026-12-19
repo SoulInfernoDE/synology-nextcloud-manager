@@ -359,6 +359,7 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::MoveImport { dir, passphrase, part, path_map, database_root_password } => {
             result(moveimport::import(&dir, &passphrase, part, &path_map, &database_root_password))
         }
+        Request::MoveImports => Response::ok(moveimport::imports()),
         Request::NotifyBackupFailed { name } => Response::ok(json!({ "sent": notify::backup_failed(&name) })),
         Request::MoveDiscard { instance } => result(moveimport::discard(&instance)),
         Request::MoveBack { instance } => {

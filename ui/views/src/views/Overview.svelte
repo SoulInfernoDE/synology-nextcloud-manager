@@ -165,8 +165,6 @@
       </div>
     </section>
 
-    {#if c.adopted}<Improvements />{/if}
-
     {#if report && report.not_applied > 0}
       <div class="notice warn row spread">
         <span>{t('settings-not-applied', { count: report.not_applied })}</span>
@@ -209,6 +207,9 @@
         </button>
       {/each}
     </div>
+
+    <!-- A long list: always last, so everything else stays in view. -->
+    {#if c.adopted}<Improvements />{/if}
   {/if}
 </div>
 

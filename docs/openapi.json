@@ -1490,6 +1490,18 @@
         ],
         "type": "object"
       },
+      "MoveDiscardRequest": {
+        "description": "Discard an unfinished import (`POST /api/v1/move/unfinished/discard`).",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
       "MoveExportRequest": {
         "description": "Make a move package (`POST /api/v1/instances/{id}/move-packages`).",
         "properties": {
@@ -1940,6 +1952,27 @@
         },
         "required": [
           "pairing"
+        ],
+        "type": "object"
+      },
+      "MoveUnfinished": {
+        "description": "A trial import that stopped before it was finished\n(`GET /api/v1/move/unfinished`); it can be discarded.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/InstanceKind"
+          },
+          "path": {
+            "description": "Webroot (native) or project folder (Docker).",
+            "type": "string"
+          },
+          "php": {
+            "description": "PHP version of a native installation.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "kind"
         ],
         "type": "object"
       },
@@ -6188,6 +6221,74 @@
           }
         },
         "summary": "Confirm the password on the old NAS (passed through, not stored)"
+      }
+    },
+    "/api/v1/move/unfinished": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MoveUnfinished"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Trial imports that stopped before they were finished"
+      }
+    },
+    "/api/v1/move/unfinished/discard": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveDiscardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove what a stopped import made, never the data folder (job)",
+        "x-ncm-step-up": true
       }
     },
     "/api/v1/package-sources/synocommunity": {

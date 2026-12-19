@@ -271,6 +271,14 @@ its empty database through the socket that `config.php` names.
 - The agent can ask for one message only, that a regular backup failed, and
   for that at most once in ten minutes.
 
+## Changes in 0.6.4
+
+- The helper itself refuses every writing part of an import for a program
+  folder an earlier import made that is in use by now: not a trial, and not
+  in maintenance mode. The agent also never offers it.
+- Settings that still name old folders are listed by app and key with a
+  count; their values stay in the database.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two
