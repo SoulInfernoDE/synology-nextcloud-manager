@@ -4,6 +4,7 @@
     DsmTransport,
     ManagerShell,
     appearance,
+    deviceLanguages,
     i18n,
     pickLanguage,
     t,
@@ -19,7 +20,7 @@
   i18n.lang = pickLanguage(
     localStorage.getItem('ncm-lang'),
     params.get('lang'),
-    navigator.language,
+    ...deviceLanguages(),
   );
 
   if (isTauri()) followSystem((dark) => appearance.systemIs(dark));
@@ -31,7 +32,7 @@
   } else if (isTauri()) {
     saved()
       .then((c) => {
-        if (c) transport = new TauriTransport();
+        if (c) transport = new TauriTransport(c);
       })
       .finally(() => (checking = false));
   } else {
@@ -58,7 +59,7 @@
     {/key}
   {:else if !checking}
     <Connect
-      onconnected={() => (transport = new TauriTransport())}
+      onconnected={(c) => (transport = new TauriTransport(c))}
       ondemo={() => (transport = new DemoTransport())}
     />
   {/if}

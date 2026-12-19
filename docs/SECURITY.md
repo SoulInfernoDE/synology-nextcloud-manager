@@ -298,6 +298,18 @@ its empty database through the socket that `config.php` names.
   text is fixed; it takes names of installations and a number, limited to
   plain characters, and goes out at most once in ten minutes.
 
+## Changes in 0.6.11
+
+- An app that signs in with a DSM account pairs itself unless the user
+  switches it off. It uses the same steps as the pairing code: remote access
+  on, the password confirmed again (step-up), a one-time code, and a key that
+  stays in the password store of the device. Without that store nothing is
+  paired and no key is written anywhere else.
+- DSM's session of the sign-in stays in the app's memory until it closes (the
+  helper's DSM task needs it); it is never saved.
+- "Disconnect" revokes the device's own pairing. Without a network the key is
+  deleted locally and the pairing on the NAS ends by its lifetime.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

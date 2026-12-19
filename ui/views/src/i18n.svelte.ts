@@ -31,6 +31,14 @@ export function pickLanguage(...wanted: (string | null | undefined)[]): Language
   return (best as Language) ?? 'en';
 }
 
+/** The languages this device is set to; the desktop app names them itself
+ * where the web view knows less. */
+export function deviceLanguages(): string[] {
+  const told = (window as { __NCM_LANGUAGES__?: unknown }).__NCM_LANGUAGES__;
+  if (Array.isArray(told) && told.length) return told.map(String);
+  return [...(navigator.languages ?? [navigator.language])];
+}
+
 class I18n {
   lang = $state<Language>('en');
 
@@ -40,7 +48,7 @@ class I18n {
       if (v !== undefined && v !== null) clean[k] = v;
     for (const l of [this.lang, 'en'] as Language[]) {
       const msg = bundles[l].getMessage(key);
-      if (msg?.value) return bundles[l].formatPattern(msg.value, clean);
+      if (msg?.value) return bundles[l].formatPattern(msg.value, clean, []);
     }
     return key;
   };

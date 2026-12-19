@@ -59,6 +59,20 @@ const FINDINGS: T.Finding[] = [
       sample: 'AH00128: File does not exist: /volume1/<path>',
     },
   }),
+  // Two messages that differ only after the part that is shown.
+  ...['14', '6'].map((count) =>
+    finding('logs.errors', 'logs', 'info', {
+      current: count,
+      fixable: false,
+      args: {
+        source: 'nextcloud',
+        count,
+        sample:
+          'Exception: The requested uri cannot be processed by the app for the account <user>…',
+      },
+      guide: { text: 'guide-logs-errors', args: { sample: 'Exception: The requested uri …' } },
+    }),
+  ),
   finding('perf.redis_unlimited', 'performance', 'info', {
     current: '0',
     wanted: '512mb',

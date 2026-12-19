@@ -348,4 +348,15 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     AppImage, das ein eigenes Thema setzt. Einem Wechsel im laufenden Betrieb
     folgt sie in beide Richtungen.
 
+41. **Die App koppelt sich selbst:** Nach der Anmeldung mit einem DSM-Konto
+    steht das Gerät mit seinem Namen in der Liste; ein Neustart der App
+    verbindet ohne Passwort, und „Verbindung trennen“ nimmt es von der Liste.
+    Ohne Passwortspeicher klappt die Anmeldung trotzdem, und die Geräteseite
+    nennt den Grund für die fehlende Kopplung.
+42. **Sprache der Apps:** Ein deutscher Desktop bekommt Deutsch, ein Desktop
+    ohne Sprache die von DSM, auch wenn DSM auf „wie der Browser“ steht.
+43. **Expertenseite:** Jedes Feld ändert nur seinen Wert im JSON-Text; ein
+    geleertes freiwilliges Feld verschwindet daraus. Angewendete Werte kommen
+    in Nextcloud an.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

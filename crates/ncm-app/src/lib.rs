@@ -26,6 +26,10 @@ struct ConnectionInfo {
     url: String,
     mode: &'static str,
     name: String,
+    /// Id of this device's pairing.
+    device: Option<String>,
+    /// Signed in, but the pairing asked for did not work: the text to show.
+    not_paired: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -39,7 +43,19 @@ fn info(saved: &Saved) -> ConnectionInfo {
         url: saved.base.clone(),
         mode: if saved.device.is_some() { "device" } else { "account" },
         name: saved.base.trim_start_matches("https://").split([':', '/']).next().unwrap_or_default().to_string(),
+        device: saved.device.clone(),
+        not_paired: None,
     }
+}
+
+/// What this device is called on the NAS unless the user says otherwise.
+/// Android has no host name worth showing; the page reads the model.
+#[tauri::command]
+fn device_name() -> String {
+    #[cfg(mobile)]
+    return String::new();
+    #[cfg(not(mobile))]
+    gethostname::gethostname().to_string_lossy().split('.').next().unwrap_or_default().to_string()
 }
 
 /// A saved paired device connects again at start; DSM account sessions are
@@ -53,7 +69,7 @@ async fn saved_connection(app: AppHandle, conn: State<'_, Connection>) -> Result
     if saved.device.is_none() {
         return Ok(None);
     }
-    let signer = keys::signer(&app).map_err(|e| e.to_string())?;
+    let signer = signer(&app).await.map_err(|e| e.to_string())?;
     let client = Client::device(&saved, signer).map_err(|e| e.key())?;
     *conn.0.write().await = Some(client);
     Ok(Some(info(&saved)))
@@ -67,6 +83,7 @@ async fn connect_account(
     user: String,
     password: String,
     otp: Option<String>,
+    pair_as: Option<String>,
 ) -> Result<ConnectionInfo, String> {
     let pin = saved::load(&app).filter(|s| s.base.trim_end_matches('/') == url.trim_end_matches('/')).and_then(|s| s.pin);
     let client = match Client::sign_in(&url, pin, &user, &password, otp.as_deref()).await {
@@ -76,11 +93,54 @@ async fn connect_account(
         }
         other => other.map_err(|e| e.key())?,
     };
-    let saved = client.saved();
-    saved::store(&app, &saved).map_err(|e| e.to_string())?;
-    let result = info(&saved);
-    *conn.0.write().await = Some(client);
+    // A pairing that fails never costs the sign-in: the devices page offers it again.
+    let (client, not_paired) = match pair_as {
+        None => (client, None),
+        Some(name) => match signer(&app).await {
+            Err(_) => (client, Some("connect-keychain".to_string())),
+            Ok(signer) => match client.enroll(&password, otp.as_deref(), &name, signer).await {
+                Ok((paired, _)) => (paired, None),
+                Err(e) => (client, Some(e.key())),
+            },
+        },
+    };
+    let mut result = keep(&app, &conn, client).await?;
+    result.not_paired = not_paired;
     Ok(result)
+}
+
+/// The device key. The system's password store waits with an event loop of
+/// its own, which must not start inside the one that serves the page: there
+/// it stops the request without an answer.
+async fn signer(app: &AppHandle) -> Result<Arc<dyn Signer>, String> {
+    let app = app.clone();
+    let key = tauri::async_runtime::spawn_blocking(move || keys::signer(&app));
+    // A locked store asks for its own password: time enough to type it, but
+    // an unanswered question must not hold the sign-in up for good.
+    match tokio::time::timeout(std::time::Duration::from_secs(60), key).await {
+        Ok(done) => done.map_err(|e| e.to_string())?,
+        Err(_) => Err("the password store did not answer".into()),
+    }
+}
+
+/// Remembers the connection and uses it from now on.
+async fn keep(app: &AppHandle, conn: &Connection, client: Client) -> Result<ConnectionInfo, String> {
+    let saved = client.saved();
+    saved::store(app, &saved).map_err(|e| e.to_string())?;
+    *conn.0.write().await = Some(client);
+    Ok(info(&saved))
+}
+
+/// Pairs this device while it is signed in, with a code the page asked for.
+#[tauri::command]
+async fn pair_this_device(app: AppHandle, conn: State<'_, Connection>, code: String, name: String) -> Result<ConnectionInfo, String> {
+    let signer = signer(&app).await.map_err(|_| "connect-keychain".to_string())?;
+    let client = {
+        let guard = conn.0.read().await;
+        let client = guard.as_ref().ok_or("error-auth-missing")?;
+        client.pair_here(&code, &name, signer).await.map_err(|e| e.key())?.0
+    };
+    keep(&app, &conn, client).await
 }
 
 /// Trusts a certificate fingerprint the user has compared.
@@ -94,20 +154,20 @@ async fn trust_certificate(app: AppHandle, url: String, fingerprint: String) -> 
 
 #[tauri::command]
 async fn connect_pairing(app: AppHandle, conn: State<'_, Connection>, payload: String, name: String) -> Result<ConnectionInfo, String> {
-    let signer = keys::signer(&app).map_err(|e| e.to_string())?;
+    let signer = signer(&app).await.map_err(|e| e.to_string())?;
     let (client, _answer) = Client::pair(&payload, &name, signer).await.map_err(|e| e.key())?;
-    let saved = client.saved();
-    saved::store(&app, &saved).map_err(|e| e.to_string())?;
-    let result = info(&saved);
-    *conn.0.write().await = Some(client);
-    Ok(result)
+    keep(&app, &conn, client).await
 }
 
 #[tauri::command]
 async fn disconnect(app: AppHandle, conn: State<'_, Connection>) -> Result<(), String> {
-    *conn.0.write().await = None;
+    // The NAS should not list a device whose key is gone. Without a network
+    // the pairing ends there by itself, unused.
+    if let Some(client) = conn.0.write().await.take() {
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), client.unpair()).await;
+    }
     saved::forget(&app);
-    keys::forget(&app);
+    let _ = tauri::async_runtime::spawn_blocking(move || keys::forget(&app)).await;
     Ok(())
 }
 
@@ -164,6 +224,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             saved_connection,
+            device_name,
+            pair_this_device,
             connect_account,
             trust_certificate,
             connect_pairing,

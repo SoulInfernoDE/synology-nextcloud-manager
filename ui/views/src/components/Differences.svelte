@@ -9,7 +9,7 @@
   let { differences }: { differences: Difference[] } = $props();
 </script>
 
-{#each differences as d (d.name)}
+{#each differences as d, i (i)}
   {@const named = i18n.has(`difference-${d.name}`)}
   <span class="small"
     >{#if named}{t(`difference-${d.name}`)}{:else}<code>{d.name.replace(/^app:/, '')}</code>{/if}:

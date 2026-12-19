@@ -27,13 +27,13 @@
 {:else if change}
   {#if change.added.length}
     <span class="small"
-      >{t('value-added')}: {#each change.added as a, i (a)}{i ? ', ' : ''}<code>{a}</code
+      >{t('value-added')}: {#each change.added as a, i (i)}{i ? ', ' : ''}<code>{a}</code
         >{/each}</span
     >
   {/if}
   {#if change.removed.length}
     <span class="small"
-      >{t('value-removed')}: {#each change.removed as r, i (r)}{i ? ', ' : ''}<code>{r}</code
+      >{t('value-removed')}: {#each change.removed as r, i (i)}{i ? ', ' : ''}<code>{r}</code
         >{/each}</span
     >
   {/if}

@@ -133,6 +133,9 @@ pub struct Client {
     http: reqwest::Client,
     base: url::Url,
     auth: Auth,
+    /// DSM's session next to a pairing made while signed in: DSM's own Web
+    /// API (the helper's task) needs one. Never saved.
+    session: Option<(String, String)>,
     pin: Option<String>,
     verdict: pin::VerdictSlot,
 }
@@ -166,7 +169,7 @@ impl Client {
     pub fn new(base: &str, pin: Option<String>, auth: Auth) -> Result<Self, Error> {
         let base = normalize_base(base)?;
         let (http, verdict) = pin::http_client(pin.clone()).map_err(|e| Error::Network(e.to_string()))?;
-        Ok(Self { http, base, auth, pin, verdict })
+        Ok(Self { http, base, auth, session: None, pin, verdict })
     }
 
     pub fn saved(&self) -> Saved {
@@ -228,17 +231,53 @@ impl Client {
         let base = format!("{}://{}", api.scheme(), api.host_str().ok_or(Error::Address)?)
             + &api.port().map(|port| format!(":{port}")).unwrap_or_default();
         let pin = (!p.pin.is_empty()).then(|| p.pin.clone());
-        let mut client = Self::new(&base, pin, Auth::None)?;
-        let request = PairRequest { code: p.code.clone(), name: name.into(), public_key: signer.public_key(), purpose: None };
-        let answer = client
-            .call("POST", ncm_api::paths::PAIR, Some(serde_json::to_value(&request).map_err(|e| Error::Protocol(e.to_string()))?))
-            .await?;
-        if !(200..300).contains(&answer.status) {
-            return Err(api_error(answer));
+        Self::new(&base, pin, Auth::None)?.redeem(&p.code, name, signer).await
+    }
+
+    /// Trades a pairing code for a pairing of `signer`'s key.
+    async fn redeem(mut self, code: &str, name: &str, signer: Arc<dyn Signer>) -> Result<(Self, PairAnswer), Error> {
+        let request = PairRequest { code: code.into(), name: name.into(), public_key: signer.public_key(), purpose: None };
+        let body = serde_json::to_value(&request).map_err(|e| Error::Protocol(e.to_string()))?;
+        let paired: PairAnswer = self.json("POST", ncm_api::paths::PAIR, Some(body)).await?;
+        self.auth = Auth::Device { id: paired.device_id.clone(), signer };
+        Ok((self, paired))
+    }
+
+    /// Pairs this device with a code it asked for while signed in, over the
+    /// address and certificate in use. The sign-in stays for DSM's Web API.
+    pub async fn pair_here(&self, code: &str, name: &str, signer: Arc<dyn Signer>) -> Result<(Self, PairAnswer), Error> {
+        let mut client = Self::new(self.base.as_str(), self.pin.clone(), Auth::None)?;
+        client.session = self.dsm_session().map(|(sid, token)| (sid.to_string(), token.to_string()));
+        client.redeem(code, name, signer).await
+    }
+
+    /// Pairs this device right after signing in: confirms the password once,
+    /// asks for a code and redeems it.
+    pub async fn enroll(
+        &self,
+        password: &str,
+        otp: Option<&str>,
+        name: &str,
+        signer: Arc<dyn Signer>,
+    ) -> Result<(Self, PairAnswer), Error> {
+        let confirm = ncm_api::StepUpRequest { password: password.into(), otp: otp.filter(|c| !c.is_empty()).map(str::to_string) };
+        let body = serde_json::to_value(&confirm).map_err(|e| Error::Protocol(e.to_string()))?;
+        let _: ncm_api::StepUpAnswer = self.json("POST", "/api/v1/auth/step-up", Some(body)).await?;
+        let offer: ncm_api::PairingOffer = self.json("POST", "/api/v1/devices/pairing", None).await?;
+        self.pair_here(&offer.code, name, signer).await
+    }
+
+    /// Gives up this device's own pairing on the NAS.
+    pub async fn unpair(&self) -> Result<(), Error> {
+        let Auth::Device { id, .. } = &self.auth else { return Ok(()) };
+        self.json::<serde_json::Value>("DELETE", &format!("/api/v1/devices/{id}"), None).await.map(|_| ())
+    }
+
+    fn dsm_session(&self) -> Option<(&str, &str)> {
+        match &self.auth {
+            Auth::Session { sid, token } => Some((sid, token)),
+            _ => self.session.as_ref().map(|(sid, token)| (sid.as_str(), token.as_str())),
         }
-        let paired: PairAnswer = serde_json::from_value(answer.body).map_err(|e| Error::Protocol(e.to_string()))?;
-        client.auth = Auth::Device { id: paired.device_id.clone(), signer };
-        Ok((client, paired))
     }
 
     /// A paired device connecting again.
@@ -327,7 +366,7 @@ impl Client {
 
     /// Calls DSM's own Web API with the signed-in session (DSM accounts only).
     async fn webapi(&self, params: &[(&str, String)]) -> Result<serde_json::Value, Error> {
-        let Auth::Session { sid, token } = &self.auth else { return Err(Error::SignIn(0)) };
+        let Some((sid, token)) = self.dsm_session() else { return Err(Error::SignIn(0)) };
         let url = format!("{}/webapi/entry.cgi", self.base.as_str().trim_end_matches('/'));
         let res = self
             .http

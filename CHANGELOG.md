@@ -4,6 +4,30 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.11
+
+- New: **signing in with a DSM account now pairs the app**, so it stays
+  connected without your password and appears under "Devices", marked as this
+  device. You can switch this off when you sign in, and pair later on the
+  devices page. "Disconnect" also removes the pairing on the NAS. The key
+  stays in the password store of the computer or phone, as with the pairing
+  code.
+- Fixed: **the apps were English although DSM and the system are German.** An
+  app that names no language was told "English" by the NAS. The apps now
+  follow the language of the computer or phone, then DSM's.
+- New: **the expert page has about 85 fields instead of 9**, in groups and
+  with a search: PHP, processes, caches, database, Redis, general settings of
+  Nextcloud, sessions, sharing and retention, previews, logs, web server and
+  background jobs. Values Nextcloud decides itself show what is in effect
+  now, and the manager leaves them alone until you choose one.
+- Fixed: a value changed on the expert page had no effect if the adopted
+  installation did not set it before. Parts the manager leaves as found now
+  say so on the expert page and can be handed over there.
+- Fixed: **"Logs" did nothing when clicked** if two messages in the logs looked
+  the same in their shortened form. Lists elsewhere had the same weakness.
+  If a page ever fails to show again, it says so instead of staying silent.
+- Fixed: pairing with a code never finished in the desktop app on Linux.
+
 ## 0.6.10
 
 - Fixed: **the desktop app on Linux did not notice a dark desktop.** Its web

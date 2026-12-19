@@ -89,6 +89,30 @@ fn dsm_user() -> Option<String> {
     None
 }
 
+/// The caller's language: what the browser asks for, else the one DSM is set
+/// to (the apps send no `Accept-Language`). Empty if neither says anything.
+fn caller_language(accept: &str, synoinfo: impl FnOnce() -> String) -> String {
+    let code = |v: &str| v.to_ascii_lowercase().chars().take_while(char::is_ascii_lowercase).take(3).collect::<String>();
+    let asked = code(accept.trim());
+    if !asked.is_empty() {
+        return asked;
+    }
+    let conf = synoinfo();
+    let value = |key: &str| {
+        conf.lines()
+            .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+            .map(|v| code(v.trim().trim_matches('"')))
+            // `def` is "like the browser": the language of DSM's messages counts.
+            .filter(|v| !v.is_empty() && v != "def")
+    };
+    match value("language").or_else(|| value("maillang")).as_deref() {
+        Some("ger") => "de".into(),
+        Some("enu") => "en".into(),
+        Some(other) => other.into(),
+        None => String::new(),
+    }
+}
+
 /// Member of DSM's `administrators` group.
 pub fn is_admin(user: &str) -> bool {
     if crate::helper::sys::group_members("administrators").iter().any(|m| m == user) {
@@ -207,8 +231,8 @@ pub fn run(socket: &Path) -> i32 {
         }
     }
     headers.insert(gateway::REMOTE.into(), env("REMOTE_ADDR"));
-    let lang = env("HTTP_ACCEPT_LANGUAGE").split([',', ';', '-']).next().unwrap_or("en").to_ascii_lowercase();
-    headers.insert(gateway::LANG.into(), lang.chars().filter(char::is_ascii_lowercase).take(3).collect());
+    let dsm = || std::fs::read_to_string("/etc/synoinfo.conf").unwrap_or_default();
+    headers.insert(gateway::LANG.into(), caller_language(&env("HTTP_ACCEPT_LANGUAGE"), dsm));
     if !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c)) {
         headers.insert(gateway::URL.into(), format!("https://{host}{}", env("SCRIPT_NAME")));
     }
@@ -242,6 +266,19 @@ pub fn run(socket: &Path) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_language_comes_from_the_browser_then_from_dsm() {
+        let dsm = |text: &'static str| move || text.to_string();
+        assert_eq!(caller_language("de-DE,de;q=0.9,en;q=0.8", dsm("language=\"enu\"\n")), "de");
+        // The apps name no language.
+        assert_eq!(caller_language("", dsm("codepage=\"ger\"\nlanguage=\"ger\"\nmaillang=\"enu\"\n")), "de");
+        assert_eq!(caller_language("", dsm("language=\"def\"\nmaillang=\"ger\"\n")), "de");
+        assert_eq!(caller_language("*", dsm("language=\"enu\"\n")), "en");
+        assert_eq!(caller_language("", dsm("language=\"fre\"\n")), "fre");
+        assert_eq!(caller_language("", dsm("language=\"def\"\nmaillang=\"def\"\n")), "");
+        assert_eq!(caller_language("", dsm("")), "");
+    }
 
     #[test]
     fn paths() {

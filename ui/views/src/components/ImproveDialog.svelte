@@ -116,7 +116,7 @@
       {#if issues.length}
         <div class="notice warn" role="alert">
           <ul>
-            {#each issues as i (i.field + i.message)}<li>
+            {#each issues as i, n (n)}<li>
                 <span class="badge {i.severity}">{t(`severity-${i.severity}`)}</span>
                 {t(i.message, i.args)}
               </li>{/each}

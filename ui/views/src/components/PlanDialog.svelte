@@ -69,7 +69,7 @@
   {:else if !plan && !error}
     <p aria-busy="true">{t('loading')}</p>
   {:else if plan}
-    {#each plan.warnings as w (w)}
+    {#each plan.warnings as w, i (i)}
       {#if w === 'plan-php-profile-shared'}
         <div class="notice warn">
           <p>{t(w, { sites: sharedWith.join(', ') })}</p>

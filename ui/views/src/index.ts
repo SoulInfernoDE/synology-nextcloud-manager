@@ -5,11 +5,11 @@
 import './styles.css';
 
 export { Api, ApiFailure } from './api/client';
-export type { RawResponse, Transport } from './api/client';
+export type { RawResponse, ThisDevice, Transport } from './api/client';
 export { DsmTransport } from './api/dsm';
 export { DemoTransport } from './api/demo';
 export type * from './api/types';
-export { i18n, t, pickLanguage, LANGUAGES } from './i18n.svelte';
+export { i18n, t, deviceLanguages, pickLanguage, LANGUAGES } from './i18n.svelte';
 export { ManagerState, provideState, useState } from './state.svelte';
 export type { Page } from './state.svelte';
 export { appearance } from './appearance.svelte';

@@ -68,7 +68,7 @@
           ><tr><th scope="col">{t('db-table')}</th><th scope="col">{t('db-size')}</th></tr></thead
         >
         <tbody>
-          {#each o.database.largest_tables.slice(0, 6) as [name, size] (name)}
+          {#each o.database.largest_tables.slice(0, 6) as [name, size], i (i)}
             <tr><td><code>{name}</code></td><td>{bytes(size)}</td></tr>
           {/each}
         </tbody>
@@ -77,7 +77,8 @@
   {/if}
 
   {#if open.length === 0}<p class="notice good">{t('findings-empty')}</p>{/if}
-  {#each open as f (f.id + (f.args?.name ?? '') + (f.args?.sample ?? ''))}
+  <!-- Two findings may name the same thing: the position makes them differ. -->
+  {#each open as f, i (`${f.id} ${i}`)}
     <FindingCard finding={f} onfix={adopted ? () => fix(f) : undefined} />
   {/each}
 
@@ -110,7 +111,7 @@
       >{t('overview-ok-count', { count: fine.length })}</button
     >
     {#if showOk}
-      {#each fine as f (f.id)}<FindingCard finding={f} />{/each}
+      {#each fine as f, i (`${f.id} ${i}`)}<FindingCard finding={f} />{/each}
     {/if}
   {/if}
 </div>

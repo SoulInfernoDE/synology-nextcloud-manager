@@ -384,7 +384,7 @@
         <div class="notice warn">
           <strong>{t('settings-redis-package-notes')}</strong>
           <ul>
-            {#each pkg.notes as n (n)}<li>{t(n)}</li>{/each}
+            {#each pkg.notes as n, k (k)}<li>{t(n)}</li>{/each}
           </ul>
           <p class="small">{t('settings-redis-package-fix')}</p>
         </div>
@@ -506,7 +506,7 @@
         <details>
           <summary>{t('settings-redis-found')}</summary>
           <ul class="found">
-            {#each sources.candidates as c (c.kind + c.name)}
+            {#each sources.candidates as c, n (n)}
               <li>
                 <strong>{c.name}</strong>
                 <span class="badge {c.usable ? 'ok' : 'warning'}"
@@ -518,7 +518,7 @@
                 {#if c.used_by.length}<div class="small">
                     {t('redis-used-by', { names: c.used_by.join(', ') })}
                   </div>{/if}
-                {#each c.notes as n (n)}<div class="muted small">{t(n)}</div>{/each}
+                {#each c.notes as n, k (k)}<div class="muted small">{t(n)}</div>{/each}
               </li>
             {/each}
           </ul>
@@ -838,7 +838,7 @@
       <div class="notice warn" role="alert">
         <strong>{t('expert-issues')}</strong>
         <ul>
-          {#each issues as i (i.field + i.message)}<li>
+          {#each issues as i, n (n)}<li>
               <span class="badge {i.severity}">{t(`severity-${i.severity}`)}</span>
               {t(i.message, i.args)}
             </li>{/each}

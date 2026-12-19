@@ -41,7 +41,7 @@
         <dd>{info.next_major ?? t('none')}</dd>
       </dl>
       <p>{t('update-text')}</p>
-      {#each info.blockers as b (b)}<p class="notice bad">{t(b)}</p>{/each}
+      {#each info.blockers as b, i (i)}<p class="notice bad">{t(b)}</p>{/each}
       <label class="row"><input type="checkbox" bind:checked={backup} /> {t('update-backup')}</label
       >
       <div>

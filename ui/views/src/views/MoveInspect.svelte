@@ -237,10 +237,10 @@
             <strong>{t('move-leftovers-title')}</strong>
             <span>{t('move-leftovers-text')}</span>
             <ul>
-              {#each leftovers.external as e (e.mount + e.path)}
+              {#each leftovers.external as e, n (n)}
                 <li>{t('move-leftovers-external', { mount: e.mount, path: e.path })}</li>
               {/each}
-              {#each leftovers.settings as e (e.app + e.key + e.accounts)}
+              {#each leftovers.settings as e, n (n)}
                 <li>
                   {t(e.accounts ? 'move-leftovers-accounts' : 'move-leftovers-setting', {
                     app: e.app,

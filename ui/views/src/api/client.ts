@@ -8,6 +8,18 @@ export interface RawResponse {
   body: unknown;
 }
 
+/** The device an app runs on. */
+export interface ThisDevice {
+  /** Id of its pairing; `null`: signed in with a DSM account only. */
+  id: string | null;
+  /** Why pairing it at the sign-in did not work (a locale key). */
+  problem: string | null;
+  /** The name it suggests for itself. */
+  name(): Promise<string>;
+  /** Redeems a pairing code for itself. */
+  pair(code: string, name: string): Promise<void>;
+}
+
 /** How requests reach the agent. */
 export interface Transport {
   readonly kind: 'dsm' | 'app' | 'demo';
@@ -16,6 +28,8 @@ export interface Transport {
   download(path: string, fileName: string): Promise<void>;
   /** Creates the helper's DSM task (needs the DSM password). */
   createHelperTask?(task: T.HelperTask, password: string, otp?: string): Promise<void>;
+  /** The pairing of the device this runs on (apps). */
+  readonly pairing?: ThisDevice;
 }
 
 export class ApiFailure extends Error {

@@ -194,6 +194,7 @@
 .ncm input[type='email'],
 .ncm input[type='number'],
 .ncm input[type='url'],
+.ncm input[type='search'],
 .ncm select,
 .ncm textarea {
   font: inherit;

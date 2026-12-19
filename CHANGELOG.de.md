@@ -4,6 +4,35 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.11
+
+- Neu: **Die Anmeldung mit einem DSM-Konto koppelt die App jetzt.** Sie bleibt
+  ohne Ihr Passwort verbunden und erscheint unter „Geräte“, markiert als
+  dieses Gerät. Das lässt sich bei der Anmeldung abschalten und später auf der
+  Geräteseite nachholen. „Verbindung trennen“ entfernt die Kopplung auch auf
+  dem NAS. Der Schlüssel bleibt wie beim Kopplungscode im Passwortspeicher des
+  Rechners oder Telefons.
+- Behoben: **Die Apps waren englisch, obwohl DSM und System deutsch sind.**
+  Einer App, die keine Sprache nennt, meldete das NAS „Englisch“. Die Apps
+  richten sich jetzt nach der Sprache des Rechners oder Telefons, danach nach
+  der von DSM.
+- Neu: **Die Expertenseite hat rund 85 Felder statt 9**, in Gruppen und mit
+  Suche: PHP, Prozesse, Zwischenspeicher, Datenbank, Redis, allgemeine
+  Einstellungen von Nextcloud, Sitzungen, Teilen und Aufbewahrung,
+  Vorschaubilder, Protokolle, Webserver und Hintergrundjobs. Werte, die
+  Nextcloud selbst festlegt, zeigen, was gerade gilt; der Manager lässt sie in
+  Ruhe, bis Sie einen auswählen.
+- Behoben: Ein auf der Expertenseite geänderter Wert blieb wirkungslos, wenn
+  die übernommene Installation ihn vorher nicht gesetzt hatte. Teile, die der
+  Manager belässt, wie er sie gefunden hat, sind dort jetzt gekennzeichnet und
+  lassen sich ihm dort übergeben.
+- Behoben: **Ein Klick auf „Protokolle“ bewirkte nichts**, wenn zwei Meldungen
+  in den Protokollen gekürzt gleich aussahen. Listen an anderen Stellen hatten
+  dieselbe Schwäche. Lässt sich eine Seite doch einmal nicht anzeigen, steht
+  das jetzt da.
+- Behoben: Das Koppeln mit einem Code wurde in der Desktop-App unter Linux nie
+  fertig.
+
 ## 0.6.10
 
 - Behoben: **Die Desktop-App unter Linux erkannte einen dunklen Desktop

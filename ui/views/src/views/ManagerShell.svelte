@@ -166,19 +166,30 @@
       >
     {:else}
       {#if s.info && s.info.helper.state !== 'ready'}<HelperSetup />{/if}
-      {#if s.page === 'overview'}<Overview />
-      {:else if s.page === 'install'}<InstallWizard />
-      {:else if s.page === 'update'}<UpdatePage />
-      {:else if s.page === 'backups'}<BackupsPage />
-      {:else if s.page === 'move'}<MovePage />
-      {:else if s.page === 'diagnostics'}<DiagnosticsPage />
-      {:else if s.page === 'devices'}<DevicesPage />
-      {:else if s.page === 'activity'}<ActivityPage />
-      {:else if s.page === 'settings'}<SettingsPage />
-      {:else if s.page === 'expert'}<ExpertPage />
-      {:else if s.page === 'instance_settings'}<InstanceSettings />
-      {:else}<GroupPage group={s.page} />
-      {/if}
+      {#key s.page}
+        <svelte:boundary onerror={(e) => console.error(e)}>
+          {#if s.page === 'overview'}<Overview />
+          {:else if s.page === 'install'}<InstallWizard />
+          {:else if s.page === 'update'}<UpdatePage />
+          {:else if s.page === 'backups'}<BackupsPage />
+          {:else if s.page === 'move'}<MovePage />
+          {:else if s.page === 'diagnostics'}<DiagnosticsPage />
+          {:else if s.page === 'devices'}<DevicesPage />
+          {:else if s.page === 'activity'}<ActivityPage />
+          {:else if s.page === 'settings'}<SettingsPage />
+          {:else if s.page === 'expert'}<ExpertPage />
+          {:else if s.page === 'instance_settings'}<InstanceSettings />
+          {:else}<GroupPage group={s.page} />
+          {/if}
+          {#snippet failed(error, reset)}
+            <div class="notice bad stack" role="alert">
+              <p>{t('page-failed')}</p>
+              <code>{String(error instanceof Error ? error.message : error).split('\n')[0]}</code>
+              <div><button class="btn small" onclick={reset}>{t('action-retry')}</button></div>
+            </div>
+          {/snippet}
+        </svelte:boundary>
+      {/key}
     {/if}
   </main>
 

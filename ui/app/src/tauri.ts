@@ -4,12 +4,25 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { HelperTask, RawResponse, Transport } from '@ncmanager/views';
+import type { HelperTask, RawResponse, ThisDevice, Transport } from '@ncmanager/views';
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 export class TauriTransport implements Transport {
   readonly kind = 'app' as const;
+  readonly pairing: ThisDevice;
+
+  constructor(connection: Connection) {
+    this.pairing = {
+      id: connection.device,
+      problem: connection.not_paired,
+      name: deviceName,
+      async pair(code, name) {
+        this.id = (await invoke<Connection>('pair_this_device', { code, name })).device;
+        this.problem = null;
+      },
+    };
+  }
 
   request(method: string, path: string, body?: unknown): Promise<RawResponse> {
     return invoke<RawResponse>('api', { method, path, body: body === undefined ? null : body });
@@ -32,11 +45,30 @@ export interface Connection {
   url: string;
   mode: 'account' | 'device';
   name: string;
+  /** Id of this device's pairing. */
+  device: string | null;
+  /** Signed in, but pairing did not work: why. */
+  not_paired: string | null;
+}
+
+/** The host name; on Android the model from the web view's own description. */
+export async function deviceName(): Promise<string> {
+  const host = await invoke<string>('device_name').catch(() => '');
+  return (
+    host ||
+    /Android [^;)]*; ([^;)]+?)(?: Build\/[^;)]*)?[;)]/.exec(navigator.userAgent)?.[1] ||
+    'App'
+  );
 }
 
 export const saved = () => invoke<Connection | null>('saved_connection');
-export const connectAccount = (url: string, user: string, password: string, otp: string | null) =>
-  invoke<Connection>('connect_account', { url, user, password, otp });
+export const connectAccount = (
+  url: string,
+  user: string,
+  password: string,
+  otp: string | null,
+  pairAs: string | null,
+) => invoke<Connection>('connect_account', { url, user, password, otp, pairAs });
 export const connectPairing = (payload: string, name: string) =>
   invoke<Connection>('connect_pairing', { payload, name });
 export const disconnect = () => invoke<void>('disconnect');

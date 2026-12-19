@@ -2190,6 +2190,32 @@ async fn devices_sign_their_requests() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_signed_in_app_pairs_itself() {
+    let mock = start(Options { require_otp: true, ..Options::default() }).await;
+    let c = Client::sign_in(&mock.base(), None, ADMIN, ADMIN_PASSWORD, Some(OTP)).await.unwrap();
+    let key: Arc<dyn ncm_client::Signer> = Arc::new(SoftwareKey::generate());
+    // Without remote access nothing is paired, and the sign-in still works.
+    assert!(matches!(c.enroll(ADMIN_PASSWORD, Some(OTP), "Laptop", key.clone()).await, Err(Error::Api { status: 403, .. })));
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    assert!(c.enroll("wrong", Some(OTP), "Laptop", key.clone()).await.is_err());
+    assert!(c.call("GET", "/api/v1/devices", None).await.unwrap().body.as_array().unwrap().is_empty());
+
+    let (device, answer) = c.enroll(ADMIN_PASSWORD, Some(OTP), "Laptop", key.clone()).await.unwrap();
+    assert_eq!(device.info().await.unwrap().session.mode, ncm_api::AuthMode::Device);
+    let listed = device.call("GET", "/api/v1/devices", None).await.unwrap().body;
+    assert_eq!((listed[0]["name"].as_str(), listed[0]["id"].as_str()), (Some("Laptop"), Some(answer.device_id.as_str())));
+    // What is saved connects again without a password.
+    let again = Client::device(&device.saved(), key).unwrap();
+    assert_eq!(again.info().await.unwrap().session.user, ADMIN);
+    // Disconnecting takes the pairing off the NAS.
+    again.unpair().await.unwrap();
+    assert!(c.call("GET", "/api/v1/devices", None).await.unwrap().body.as_array().unwrap().is_empty());
+    assert_eq!(device.call("GET", "/api/v1/info", None).await.unwrap().status, 401);
+    // A sign-in alone has no pairing to give up.
+    c.unpair().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn replayed_requests_are_refused() {
     use base64::Engine;
     use p256::ecdsa::signature::Signer as _;

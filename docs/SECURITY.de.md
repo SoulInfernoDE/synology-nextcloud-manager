@@ -313,6 +313,20 @@ Socket, den `config.php` nennt.
   Zahl auf, beschränkt auf einfache Zeichen, und geht höchstens einmal in zehn
   Minuten hinaus.
 
+## Änderungen in 0.6.11
+
+- Eine App, die sich mit einem DSM-Konto anmeldet, koppelt sich selbst, wenn
+  der Nutzer das nicht abschaltet. Die Schritte sind dieselben wie beim
+  Kopplungscode: Fernzugriff an, Passwort erneut bestätigt (Step-up),
+  einmaliger Code und ein Schlüssel, der im Passwortspeicher des Geräts
+  bleibt. Ohne diesen Speicher wird nichts gekoppelt und kein Schlüssel
+  anderswo abgelegt.
+- Die DSM-Sitzung der Anmeldung bleibt bis zum Schließen im Arbeitsspeicher
+  der App (die DSM-Aufgabe des Helfers braucht sie); gespeichert wird sie nie.
+- „Verbindung trennen“ widerruft die eigene Kopplung des Geräts. Ohne Netz
+  wird der Schlüssel lokal gelöscht, und die Kopplung auf dem NAS endet mit
+  ihrer Laufzeit.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

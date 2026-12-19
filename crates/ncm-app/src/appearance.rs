@@ -19,10 +19,12 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
     let builder = tauri::plugin::Builder::new("appearance");
     #[cfg(target_os = "linux")]
     let builder = match linux::start() {
-        Some(dark) => builder.js_init_script(format!("window.__NCM_DARK__ = {dark};")).setup(|app, _| {
-            linux::follow(app.clone());
-            Ok(())
-        }),
+        Some(dark) => builder
+            .js_init_script(format!("window.__NCM_DARK__ = {dark}; window.__NCM_LANGUAGES__ = {};", linux::languages()))
+            .setup(|app, _| {
+                linux::follow(app.clone());
+                Ok(())
+            }),
         None => builder,
     };
     builder.build()
@@ -41,6 +43,19 @@ fn dark(portal: Option<u32>, theme: &str, prefers_dark: bool) -> bool {
                 || theme.split(['-', '_', ' ', ':', '.']).any(|w| w.eq_ignore_ascii_case("dark") || w.eq_ignore_ascii_case("darker"))
         }
     }
+}
+
+/// `de_DE.UTF-8` as `de-DE`; "no language" (`C`) is left out.
+#[cfg(any(target_os = "linux", test))]
+fn language_tags<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in names {
+        let tag = name.split(['.', '@']).next().unwrap_or_default().replace('_', "-");
+        if !tag.is_empty() && tag != "C" && tag != "POSIX" && !out.contains(&tag) {
+            out.push(tag);
+        }
+    }
+    out
 }
 
 #[cfg(target_os = "linux")]
@@ -111,6 +126,13 @@ mod linux {
         Some(dark)
     }
 
+    /// The languages of the desktop in order, as JSON. GLib reads them like
+    /// every other program here; the web view looks at less.
+    pub fn languages() -> String {
+        serde_json::to_string(&super::language_tags(glib::language_names().iter().map(glib::GString::as_str)))
+            .unwrap_or_else(|_| "[]".into())
+    }
+
     /// Follows the portal and the theme while the app runs.
     pub fn follow<R: Runtime>(app: AppHandle<R>) {
         let Some(settings) = gtk::Settings::default() else { return };
@@ -163,7 +185,14 @@ mod linux {
 
 #[cfg(test)]
 mod tests {
-    use super::dark;
+    use super::{dark, language_tags};
+
+    #[test]
+    fn languages_are_written_like_the_web_does() {
+        let names = ["de_DE.UTF-8", "de_DE", "de.UTF-8", "de", "sr_RS@latin", "C"];
+        assert_eq!(language_tags(names.into_iter()), ["de-DE", "de", "sr-RS"]);
+        assert!(language_tags(["C.UTF-8", "C", "POSIX"].into_iter()).is_empty());
+    }
 
     #[test]
     fn the_desktop_setting_counts_then_the_theme() {

@@ -3,7 +3,7 @@
 import { getContext, setContext } from 'svelte';
 import { Api, ApiFailure, type Transport } from './api/client';
 import type * as T from './api/types';
-import { i18n, pickLanguage, t } from './i18n.svelte';
+import { deviceLanguages, i18n, pickLanguage, t } from './i18n.svelte';
 
 export type Page =
   | 'overview'
@@ -53,6 +53,8 @@ export class ManagerState {
   /** Open step-up request: resolve(true) when confirmed. */
   stepUpRequest = $state<((ok: boolean) => void) | null>(null);
 
+  private languageHint: string | null = null;
+
   constructor(transport: Transport) {
     this.api = new Api(transport);
   }
@@ -68,17 +70,25 @@ export class ManagerState {
     return t('error-network');
   }
 
+  /** The chosen language, or the first one known: what the frame says (DSM's
+   * window), this device's own in the app, DSM's, then the browser's. */
+  applyLanguage() {
+    i18n.lang = pickLanguage(
+      localStorage.getItem('ncm-lang'),
+      this.languageHint,
+      ...(this.api.transport.kind === 'app' ? deviceLanguages() : []),
+      this.info?.session.language,
+      ...deviceLanguages(),
+    );
+  }
+
   async load(languageHint?: string | null) {
     this.loading = true;
     this.error = null;
+    if (languageHint !== undefined) this.languageHint = languageHint;
     try {
       this.info = await within(this.api.info(), LOAD_LIMIT);
-      i18n.lang = pickLanguage(
-        localStorage.getItem('ncm-lang'),
-        languageHint,
-        this.info.session.language,
-        navigator.language,
-      );
+      this.applyLanguage();
       await within(this.refresh(), LOAD_LIMIT);
     } catch (e) {
       this.error = this.message(e);

@@ -42,6 +42,30 @@
     }
   }
 
+  // The app itself: signed in with a DSM account, it is no paired device
+  // and is forgotten when it closes.
+  const self = s.api.transport.pairing;
+  let selfId = $state(self?.id ?? null);
+  let selfName = $state('');
+  let selfBusy = $state(false);
+  self?.name().then((n) => (selfName ||= n));
+  async function pairSelf() {
+    if (!self || !(await s.ensureStepUp())) return;
+    selfBusy = true;
+    error = null;
+    try {
+      const code = (await s.api.pairing()).code;
+      await self.pair(code, selfName.trim() || 'App');
+      selfId = self.id;
+      await s.refreshInfo();
+      await load();
+    } catch (e) {
+      error = typeof e === 'string' ? t(e) : s.message(e);
+    } finally {
+      selfBusy = false;
+    }
+  }
+
   async function revoke(d: Device) {
     if (!(await s.ensureStepUp())) return;
     try {
@@ -71,9 +95,29 @@
     </p>
   </section>
 
+  {#if self && s.info?.session.mode === 'dsm_session'}
+    <section class="card stack">
+      <h2>{t('devices-this')}</h2>
+      <p>{t('devices-this-session', { user: s.info.session.user })}</p>
+      {#if self.problem}<p class="notice warn">
+          {t('devices-this-problem', { reason: t(self.problem) })}
+        </p>{/if}
+      <label class="field"
+        >{t('connect-device-name')}<input type="text" maxlength="64" bind:value={selfName} /></label
+      >
+      <div>
+        <button class="btn primary" disabled={selfBusy} onclick={pairSelf}
+          >{selfBusy ? t('working') : t('devices-this-pair')}</button
+        >
+      </div>
+    </section>
+  {:else if remote && s.info?.session.mode === 'device'}
+    <p class="muted">{t('devices-pair-elsewhere')}</p>
+  {/if}
+
   {#if remote && s.info?.session.mode === 'dsm_session'}
     <section class="card stack">
-      <h2>{t('devices-pair')}</h2>
+      <h2>{self ? t('devices-pair-other') : t('devices-pair')}</h2>
       <p class="muted">{t('devices-pair-text')}</p>
       {#if offer}
         <div class="row" style="align-items: flex-start">
@@ -100,7 +144,8 @@
   {/if}
 
   {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
-  <section class="card">
+  <section class="card stack">
+    <h2>{t('devices-list')}</h2>
     {#if devices.length === 0}
       <p class="muted">{t('devices-empty')}</p>
     {:else}
@@ -109,6 +154,7 @@
           <li class="row spread">
             <div>
               <strong>{d.name}</strong> <span class="muted small">({d.user})</span>
+              {#if d.id === selfId}<span class="badge ok">{t('devices-this')}</span>{/if}
               <div class="muted small">
                 {d.last_used ? t('devices-last-used', { when: ago(d.last_used) }) : ''} · {t(
                   'devices-expires',

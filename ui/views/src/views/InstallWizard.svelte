@@ -220,7 +220,7 @@
       {#if issues.length}
         <div class="notice bad" role="alert">
           <ul>
-            {#each issues as i (i.field + i.message)}<li>
+            {#each issues as i, n (n)}<li>
                 <code>{i.field}</code>: {t(i.message, i.args)}
               </li>{/each}
           </ul>

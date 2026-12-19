@@ -32,6 +32,7 @@
     lang = value;
     if (value === 'auto') {
       localStorage.removeItem('ncm-lang');
+      s.applyLanguage();
     } else {
       localStorage.setItem('ncm-lang', value);
       i18n.lang = value as Language;
@@ -81,7 +82,11 @@
         value={lang}
         onchange={(e) => setLanguage((e.currentTarget as HTMLSelectElement).value)}
       >
-        <option value="auto">{t('settings-language-auto')}</option>
+        <option value="auto"
+          >{s.api.transport.kind === 'app'
+            ? t('settings-language-device')
+            : t('settings-language-auto')}</option
+        >
         {#each LANGUAGES as l (l)}<option value={l}>{l === 'de' ? 'Deutsch' : 'English'}</option
           >{/each}
       </select>

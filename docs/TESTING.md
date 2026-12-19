@@ -310,4 +310,14 @@ PHP 8.4 and Container Manager. Scenarios:
     the theme's name) and as an AppImage, which sets a theme of its own. A
     switch while it runs is followed in both directions.
 
+41. **The app pairs itself:** signing in with a DSM account lists the device
+    with its name; a restart of the app connects without a password, and
+    "Disconnect" takes it off the list. Without a password store the sign-in
+    still works and the devices page says why it is not paired.
+42. **Language of the apps:** a German desktop gets German, and a desktop
+    without a language gets DSM's, also when DSM is set to "like the browser".
+43. **Expert page:** every field changes only its value in the JSON text; an
+    emptied optional field is gone from it. Applied values arrive in
+    Nextcloud.
+
 Test addresses use `example.test`; no real system is involved.

@@ -1,6 +1,12 @@
 <script lang="ts">
   import { t } from '@ncmanager/views';
-  import { connectAccount, connectPairing, trustCertificate, type Connection } from './tauri';
+  import {
+    connectAccount,
+    connectPairing,
+    deviceName,
+    trustCertificate,
+    type Connection,
+  } from './tauri';
 
   let { onconnected, ondemo }: { onconnected: (c: Connection) => void; ondemo: () => void } =
     $props();
@@ -11,6 +17,8 @@
   let otp = $state('');
   let payload = $state('');
   let name = $state('');
+  let pair = $state(true);
+  deviceName().then((n) => (name ||= n));
   let busy = $state(false);
   let error = $state<string | null>(null);
   let fingerprint = $state<string | null>(null);
@@ -22,7 +30,13 @@
     try {
       const c =
         mode === 'account'
-          ? await connectAccount(url.trim(), user.trim(), password, otp || null)
+          ? await connectAccount(
+              url.trim(),
+              user.trim(),
+              password,
+              otp || null,
+              pair ? name.trim() || 'App' : null,
+            )
           : await connectPairing(payload.trim(), name.trim() || 'App');
       password = '';
       onconnected(c);
@@ -93,14 +107,24 @@
           bind:value={otp}
         /></label
       >
+      <label class="check"
+        ><input type="checkbox" bind:checked={pair} />
+        <span
+          ><strong>{t('connect-pair')}</strong>
+          <span class="muted small">{t('connect-pair-text')}</span></span
+        ></label
+      >
+      {#if pair}
+        <label class="field"
+          >{t('connect-device-name')}<input type="text" bind:value={name} /></label
+        >
+      {/if}
     {:else}
       <p class="muted">{t('connect-scan')}</p>
       <label class="field"
         >{t('connect-code')}<textarea rows="4" bind:value={payload} required></textarea></label
       >
-      <label class="field"
-        >{t('devices-title')}<input type="text" bind:value={name} placeholder="Laptop" /></label
-      >
+      <label class="field">{t('connect-device-name')}<input type="text" bind:value={name} /></label>
     {/if}
     {#if fingerprint}
       <div class="notice warn" role="alert">
