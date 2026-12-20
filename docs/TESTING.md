@@ -344,4 +344,9 @@ PHP 8.4 and Container Manager. Scenarios:
     nudges in a row to a device, then one every three minutes: many test
     messages arrive late.
 
+47. **Scanning on Android:** the app scans the QR code of the DSM window and is
+    paired. A foreign code is named as such and scanning goes on. Without the
+    permission the page says where to give it. The camera is off after that, on
+    cancel, with the back key and in the background.
+
 Test addresses use `example.test`; no real system is involved.

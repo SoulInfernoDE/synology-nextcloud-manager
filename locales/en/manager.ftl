@@ -610,7 +610,7 @@ devices-remote-text = Lets paired phones and computers and apps signed in with y
 devices-remote-on = Remote access is on.
 devices-remote-off = Remote access is off.
 devices-pair = Pair a device
-devices-pair-text = On a computer: copy the pairing text and paste it in the app under "{ connect-mode-pair }". On a phone: read the QR code with the camera and copy the text it shows into the app. It is valid for 10 minutes and works once.
+devices-pair-text = On a phone: choose "{ connect-scan-button }" in the app. On a computer: copy the pairing text and paste it in the app under "{ connect-mode-pair }". It is valid for 10 minutes and works once.
 devices-code = Or type this short code; the app then asks for the address of the NAS:
 devices-empty = No paired devices.
 devices-expires = Valid until { $date }
@@ -1428,3 +1428,12 @@ devices-text = Show the pairing text
 connect-code-address = The short code does not say where your NAS is: the address you open { -dsm } with, for example https://nas.example.com:5001.
 error-address = The app cannot use this address. Type it as in the browser, with https and the port, for example https://nas.example.com:5001.
 error-pairing-text = The pairing text is not complete. Copy it again in the manager's window in { -dsm }.
+
+# Scanning the QR code (0.6.16)
+connect-scan-button = Scan QR code
+connect-scan-phone = In { -dsm }, open the manager, choose "Devices and remote access › { devices-pair }" and scan the QR code shown there.
+connect-scan-aim = Point the camera at the QR code in the manager's window.
+connect-scan-other = This is not a pairing code of the manager.
+connect-scan-denied = The app may not use the camera. Allow it in the settings of your phone under "Apps › { -app } › Permissions", or enter the code below.
+connect-scan-failed = The camera could not be started. Enter the code below instead.
+connect-scan-instead = Or enter the pairing text or the short code:

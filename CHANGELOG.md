@@ -4,6 +4,18 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.16
+
+- New: **the Android app scans the pairing code.** Choose "Scan QR code", point
+  the camera at the code in the manager's window in DSM, and the phone is
+  paired. Nothing has to be typed, and the code brings the addresses for home
+  and for the internet along.
+- The code is read on the phone itself; no picture is kept or sent, and no
+  Google library is involved. Android asks for the camera only when you scan.
+  Without it the pairing text or the short code can be entered as before.
+- The camera stops as soon as the code is read, when you cancel, and when the
+  app goes to the background.
+
 ## 0.6.15
 
 - Fixed: **the button "Put in" was missing after an update of the manager.**

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { t } from '@ncmanager/views';
+  import Scanner from './Scanner.svelte';
+  import { canScan } from './scan';
   import {
     connectAccount,
     connectPairing,
@@ -10,7 +12,10 @@
 
   let { onconnected, ondemo }: { onconnected: (c: Connection) => void; ondemo: () => void } =
     $props();
-  let mode = $state<'account' | 'pair'>('account');
+  const scan = canScan();
+  let scanning = $state(false);
+  // On a phone scanning is the shortest way.
+  let mode = $state<'account' | 'pair'>(scan ? 'pair' : 'account');
   let url = $state('');
   let user = $state('');
   let password = $state('');
@@ -35,8 +40,15 @@
     }
   }
 
-  async function submit(e: Event) {
-    e.preventDefault();
+  function scanned(text: string) {
+    scanning = false;
+    payload = text;
+    submit();
+  }
+
+  async function submit(e?: Event) {
+    e?.preventDefault();
+    scanning = false;
     busy = true;
     error = null;
     try {
@@ -75,7 +87,7 @@
         class="btn"
         class:primary={mode === 'account'}
         aria-selected={mode === 'account'}
-        onclick={() => (mode = 'account')}>{t('connect-mode-account')}</button
+        onclick={() => ((mode = 'account'), (scanning = false))}>{t('connect-mode-account')}</button
       >
       <button
         type="button"
@@ -134,7 +146,24 @@
         >
       {/if}
     {:else}
-      <p class="muted">{t('connect-scan')}</p>
+      {#if scan}
+        <p class="muted">{t('connect-scan-phone')}</p>
+        {#if scanning}
+          <Scanner onfound={scanned} onclose={() => (scanning = false)} />
+        {:else}
+          <div>
+            <button
+              type="button"
+              class="btn primary"
+              disabled={busy}
+              onclick={() => ((scanning = true), (error = null))}>{t('connect-scan-button')}</button
+            >
+          </div>
+        {/if}
+        <p class="muted small">{t('connect-scan-instead')}</p>
+      {:else}
+        <p class="muted">{t('connect-scan')}</p>
+      {/if}
       <label class="field"
         >{t('connect-code')}<textarea rows="4" bind:value={payload} required></textarea></label
       >

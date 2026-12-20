@@ -382,6 +382,14 @@ Socket, den `config.php` nennt.
   keinen Fingerabdruck; ein Zertifikat, das das Gerät nicht kennt, wird
   deshalb angezeigt und muss bestätigt werden, bevor der Code gesendet wird.
 
+## Änderungen in 0.6.16
+
+- Die Android-App darf nach der Kamera fragen, aber erst, wenn der Nutzer
+  scannen will. Die Bilder wertet `jsQR` in der eigenen Seite der App aus, das
+  mit der App kommt; keines wird gespeichert oder gesendet. Verwendet wird nur
+  ein Text in der Form eines Kopplungscodes, genau wie ein eingefügter. Danach,
+  beim Abbrechen und im Hintergrund geht die Kamera aus.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

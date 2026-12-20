@@ -383,4 +383,10 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Google stellt einem Gerät 20 Anstöße am Stück zu, danach einen alle drei
     Minuten: Viele Testmeldungen kommen verspätet an.
 
+47. **Scannen auf Android:** Die App scannt den QR-Code aus dem Fenster in DSM
+    und ist gekoppelt. Ein fremder Code wird als solcher genannt, und das
+    Scannen geht weiter. Ohne die Erlaubnis sagt die Seite, wo man sie gibt. Die
+    Kamera ist danach, beim Abbrechen, mit der Zurück-Taste und im Hintergrund
+    aus.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

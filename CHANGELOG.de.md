@@ -4,6 +4,19 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.16
+
+- Neu: **Die Android-App scannt den Kopplungscode.** Wählen Sie „QR-Code
+  scannen“, halten Sie die Kamera auf den Code im Fenster des Managers in DSM,
+  und das Telefon ist gekoppelt. Nichts ist abzutippen, und der Code bringt die
+  Adressen für zu Hause und für unterwegs mit.
+- Gelesen wird der Code auf dem Telefon selbst; kein Bild wird gespeichert oder
+  gesendet, und keine Google-Bibliothek ist beteiligt. Android fragt erst dann
+  nach der Kamera, wenn Sie scannen. Ohne sie geben Sie wie bisher den
+  Kopplungstext oder den kurzen Code ein.
+- Die Kamera geht aus, sobald der Code gelesen ist, beim Abbrechen und wenn die
+  App in den Hintergrund geht.
+
 ## 0.6.15
 
 - Behoben: **Der Knopf „Einarbeiten“ fehlte nach einem Update des Managers.**

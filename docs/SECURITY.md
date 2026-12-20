@@ -360,6 +360,14 @@ its empty database through the socket that `config.php` names.
   fingerprint, so a certificate the device does not know is shown and has to
   be confirmed before the code is sent.
 
+## Changes in 0.6.16
+
+- The Android app may ask for the camera, only when the user chooses to scan.
+  The pictures are read in the app's own page by `jsQR`, shipped with the app;
+  none is stored or sent. Only a text with the form of a pairing code is used,
+  the same as if it had been pasted. The camera stops after that, on cancel and
+  in the background.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

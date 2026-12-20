@@ -610,7 +610,7 @@ devices-remote-text = Erlaubt gekoppelten Telefonen und Computern sowie Apps, di
 devices-remote-on = Der Fernzugriff ist an.
 devices-remote-off = Der Fernzugriff ist aus.
 devices-pair = Gerät koppeln
-devices-pair-text = Am Computer: Kopieren Sie den Kopplungstext und fügen Sie ihn in der App unter „{ connect-mode-pair }“ ein. Am Telefon: Lesen Sie den QR-Code mit der Kamera und kopieren Sie den angezeigten Text in die App. Er gilt 10 Minuten und funktioniert einmal.
+devices-pair-text = Am Telefon: Wählen Sie in der App „{ connect-scan-button }“. Am Computer: Kopieren Sie den Kopplungstext und fügen Sie ihn in der App unter „{ connect-mode-pair }“ ein. Er gilt 10 Minuten und funktioniert einmal.
 devices-code = Oder tippen Sie diesen kurzen Code ab; die App fragt dann nach der Adresse des NAS:
 devices-empty = Keine gekoppelten Geräte.
 devices-expires = Gültig bis { $date }
@@ -1428,3 +1428,12 @@ devices-text = Kopplungstext anzeigen
 connect-code-address = Der kurze Code sagt nicht, wo Ihr NAS ist: die Adresse, unter der Sie { -dsm } öffnen, zum Beispiel https://nas.example.com:5001.
 error-address = Diese Adresse kann die App nicht verwenden. Schreiben Sie sie wie im Browser, mit https und Port, zum Beispiel https://nas.example.com:5001.
 error-pairing-text = Der Kopplungstext ist unvollständig. Kopieren Sie ihn im Fenster des Managers in { -dsm } noch einmal.
+
+# Scanning the QR code (0.6.16)
+connect-scan-button = QR-Code scannen
+connect-scan-phone = Öffnen Sie in { -dsm } den Manager, wählen Sie „Geräte und Fernzugriff › { devices-pair }“ und scannen Sie den QR-Code, der dort erscheint.
+connect-scan-aim = Halten Sie die Kamera auf den QR-Code im Fenster des Managers.
+connect-scan-other = Das ist kein Kopplungscode des Managers.
+connect-scan-denied = Die App darf die Kamera nicht benutzen. Erlauben Sie es in den Einstellungen des Telefons unter „Apps › { -app } › Berechtigungen“, oder geben Sie den Code unten ein.
+connect-scan-failed = Die Kamera ließ sich nicht starten. Geben Sie den Code stattdessen unten ein.
+connect-scan-instead = Oder geben Sie den Kopplungstext oder den kurzen Code ein:
