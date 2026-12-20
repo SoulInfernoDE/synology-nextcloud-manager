@@ -4,6 +4,22 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.17
+
+- New: **the database page explains the results of Nextcloud's own database
+  checks.** A table names what Nextcloud reports and says what it means:
+  harmless, a false alarm, an old count, or really slow.
+- **"Slow query ratio" gets its reason and a button.** With
+  `log_queries_not_using_indexes`, MariaDB counts every query without an index
+  as slow, however fast it was. The manager now notices that also while the
+  slow query log is off, says so, and can end it ("Put in" for a database you
+  run yourself).
+- After that setting was switched off, the old count stays until the database
+  restarts. The manager compares several checks and tells an old count from
+  queries that really are slow.
+- Fixed: the recommended value "slow query log off" left that setting on, so
+  the false alarm stayed.
+
 ## 0.6.16
 
 - New: **the Android app scans the pairing code.** Choose "Scan QR code", point

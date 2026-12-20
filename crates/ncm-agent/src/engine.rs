@@ -160,6 +160,9 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     if let Ok(v) = app.ask(&Request::Logs { instance: record.reference() }) {
         observed.log = serde_json::from_value(v).ok();
     }
+    if let Some(db) = &mut observed.database {
+        ncm_core::advisor::judge(db, record.observed.as_ref().and_then(|o| o.database.as_ref()));
+    }
     // Keep deep results when a quick check does not read them.
     if !deep && let Some(old) = &record.observed {
         if observed.setup_checks.is_empty() {

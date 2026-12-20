@@ -389,4 +389,10 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Kamera ist danach, beim Abbrechen, mit der Zurück-Taste und im Hintergrund
     aus.
 
+48. **Datenbankprüfungen von Nextcloud:** Ist `log_queries_not_using_indexes` an,
+    nennt die Datenbankseite „Slow query ratio“ einen Fehlalarm, ob das Slow-Log
+    an ist oder nicht, und bietet an, ihn zu beenden. Ohne Neustart
+    ausgeschaltet, wird daraus nach genügend Abfragen ein alter Stand; nach
+    einem Neustart ist er weg. Die Leseraten heißen harmlos.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

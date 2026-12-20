@@ -349,4 +349,10 @@ PHP 8.4 and Container Manager. Scenarios:
     permission the page says where to give it. The camera is off after that, on
     cancel, with the back key and in the background.
 
+48. **Nextcloud's database checks:** with `log_queries_not_using_indexes` on, the
+    database page calls "Slow query ratio" a false alarm, with the slow query
+    log on or off, and offers to end it. Switched off without a restart, it
+    becomes an old count after enough queries; after a restart it is gone. The
+    read rates are called harmless.
+
 Test addresses use `example.test`; no real system is involved.

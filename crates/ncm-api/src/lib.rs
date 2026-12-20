@@ -479,6 +479,43 @@ pub struct DatabaseInfo {
     pub variables: BTreeMap<String, String>,
     /// Largest tables, name and size in bytes.
     pub largest_tables: Vec<(String, u64)>,
+    /// Counters of the server since its start.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub counters: BTreeMap<String, u64>,
+    /// The counters from which slow queries are counted, if not from the
+    /// start: before that, fast ones were counted as well.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub counted_from: BTreeMap<String, u64>,
+    /// What Nextcloud's own database checks report, and what it means.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub advice: Vec<DatabaseAdvice>,
+}
+
+/// A result of Nextcloud's database checks ("Serverinfo").
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DatabaseAdvice {
+    /// Nextcloud's id of the check, e.g. `Slow_query_ratio`.
+    pub id: String,
+    /// Percent for `Slow_query_ratio`, else per hour.
+    pub value: f64,
+    pub verdict: DatabaseVerdict,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DatabaseVerdict {
+    /// Every server in use reports it.
+    Harmless,
+    /// Much for a NAS; matters if Nextcloud is slow.
+    High,
+    /// Fast queries without an index are counted as slow.
+    Unindexed,
+    /// Counted before; not any more.
+    Earlier,
+    /// Queries really are slow.
+    Slow,
+    /// Too few queries since to say.
+    Waiting,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

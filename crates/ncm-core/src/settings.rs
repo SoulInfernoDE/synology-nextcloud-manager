@@ -877,9 +877,10 @@ pub fn soften(findings: &mut [ncm_api::Finding], states: &[SettingState], unsafe
         if related.is_empty() || related.iter().any(|s| !s.applied || unsafe_keys.contains(&s.key)) {
             continue;
         }
-        // More than the NAS's memory, or a quota Nextcloud misreads, is found,
-        // not chosen, until the user says to keep it.
-        if (f.id.ends_with("_over_ram") || f.id == "sec.quota_format") && !related.iter().any(|s| s.kept) {
+        // More than the NAS's memory, a quota Nextcloud misreads, or fast
+        // queries counted as slow are found, not chosen, until the user says
+        // to keep it.
+        if (f.id.ends_with("_over_ram") || f.id == "sec.quota_format" || f.id == "db.slow_log_noise") && !related.iter().any(|s| s.kept) {
             continue;
         }
         // A critical problem stays one, whoever chose it.

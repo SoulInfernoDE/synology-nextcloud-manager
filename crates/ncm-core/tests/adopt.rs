@@ -147,6 +147,7 @@ fn prod() -> Observed {
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect(),
+        ..DatabaseInfo::default()
     });
     o.redis = Some(RedisInfo {
         version: Some("8.2".into()),

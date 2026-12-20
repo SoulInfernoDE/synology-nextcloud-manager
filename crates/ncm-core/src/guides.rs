@@ -2,7 +2,7 @@
 //! the user runs that part (a database or Redis of their own), or because
 //! only they can decide. Every open finding has a fix or a guide.
 
-use ncm_api::{Finding, Guide, Observed, Profile, RuntimeKind, Severity, Snippet};
+use ncm_api::{DatabaseKind, Finding, Guide, Observed, Profile, RuntimeKind, Severity, Snippet};
 
 use crate::config::php;
 
@@ -66,13 +66,32 @@ fn database_lines(key: &str, value: &str) -> Option<String> {
             format!("binlog_expire_logs_seconds = {}", value.parse::<u64>().ok().filter(|d| *d > 0).unwrap_or(7) * 86400)
         }
         "database.slow_log" if value == "true" => "slow_query_log = 1\nlog_queries_not_using_indexes = 0".into(),
-        "database.slow_log" => "slow_query_log = 0".into(),
+        "database.slow_log" => "slow_query_log = 0\nlog_queries_not_using_indexes = 0".into(),
         _ => return None,
     })
 }
 
 fn own_database(lines: impl Into<String>) -> Guide {
     guide("database-own").lines("in-mysqld", lines)
+}
+
+/// Whether the manager runs the database. The kind alone does not tell: a
+/// container of the user's own has the same one.
+fn managed(o: &Observed, p: &Profile) -> bool {
+    o.own_database.is_none() && matches!(p.database.kind, DatabaseKind::MariadbContainer | DatabaseKind::Mariadb10Package)
+}
+
+/// How a person signed in by SSH starts the database again.
+fn restart_database(o: &Observed, p: &Profile) -> String {
+    if p.database.kind == DatabaseKind::Mariadb10Package {
+        return "sudo synopkg restart MariaDB10".into();
+    }
+    let own = o.own_database.as_ref().map(|d| d.container.clone()).filter(|c| !c.is_empty());
+    let container = own.unwrap_or_else(|| {
+        let project = p.paths.project.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+        if managed(o, p) && !project.is_empty() { format!("{project}-mariadb") } else { "<container>".into() }
+    });
+    format!("sudo docker restart {}", if container.starts_with('<') { container } else { word(&container) })
 }
 
 /// The guide for a setting of a database the user runs.
@@ -109,7 +128,12 @@ fn for_finding(f: &Finding, o: &Observed, p: &Profile, container: &str) -> Guide
         "db.buffer_pool" => database("database.buffer_pool_size", f.wanted.as_deref().unwrap_or("256M")),
         "db.charset" => own_database("character_set_server = utf8mb4\ncollation_server = utf8mb4_general_ci"),
         "db.binlog_forever" => database("database.binlog_expire_days", &p.database.binlog_expire_days.to_string()),
+        // The manager's own database is not set up that way: switched on by
+        // hand, it is gone after a restart.
+        "db.slow_log_noise" if managed(o, p) => guide("slow-counter").lines("command", restart_database(o, p)),
         "db.slow_log_noise" => own_database("log_queries_not_using_indexes = 0"),
+        "db.slow_counter" => guide("slow-counter").lines("command", restart_database(o, p)),
+        "db.slow_queries" => guide("slow-queries").at("instance_settings"),
         "db.version" => guide("database-version").arg("minimum", arg("minimum")),
         "db.mariadb10_package" => guide("database-package"),
         "perf.memory_budget" => guide("memory-budget").at("instance_settings"),

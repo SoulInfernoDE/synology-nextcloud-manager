@@ -2451,6 +2451,45 @@ async fn own_services_take_values_on_request() {
     assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
     assert_eq!(mock.nas.lock().unwrap().own_compose, COMPOSE);
 
+    // Nextcloud's own database checks: fast queries counted as slow, with a
+    // button, and after the restart nothing of it is left.
+    {
+        let mut nas = mock.nas.lock().unwrap();
+        nas.observed.own_database = own("my-db", None);
+        let db = nas.observed.database.as_mut().unwrap();
+        db.variables
+            .extend([("log_queries_not_using_indexes", "ON"), ("slow_query_log", "OFF")].map(|(k, v)| (k.to_string(), v.to_string())));
+        db.counters = [("Questions", 315_866), ("Slow_queries", 21_261), ("Uptime", 170_000), ("Handler_read_rnd_next", 7_492_844)]
+            .map(|(k, v)| (k.to_string(), v))
+            .into();
+    }
+    let detail = check().await;
+    conforms("InstanceDetail", &detail);
+    let advice = detail["observed"]["database"]["advice"].clone();
+    assert_eq!((advice[0]["id"].as_str(), advice[0]["verdict"].as_str()), (Some("Slow_query_ratio"), Some("unindexed")), "{advice}");
+    assert_eq!((advice[1]["verdict"].as_str(), advice.as_array().unwrap().len()), (Some("harmless"), 2));
+    let f = find(&detail, "db.slow_log_noise").expect("without a log, too");
+    assert_eq!((f["severity"].as_str(), f["own_service"].as_str()), (Some("warning"), Some("my-db")), "{f}");
+    let body = json!({ "findings": ["db.slow_log_noise"] });
+    let plan = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(body)).await.unwrap().body;
+    assert!(plan["changes"][0]["diff"].as_str().unwrap().contains("--log-queries-not-using-indexes=0"), "{plan}");
+    // Switched off without a restart: the old count is named as such, once
+    // enough queries came without slow ones among them.
+    let count = |questions: u64| {
+        let mut nas = mock.nas.lock().unwrap();
+        let db = nas.observed.database.as_mut().unwrap();
+        db.variables.insert("log_queries_not_using_indexes".into(), "OFF".into());
+        db.counters.insert("Questions".into(), questions);
+    };
+    count(316_000);
+    let detail = check().await;
+    assert_eq!(detail["observed"]["database"]["advice"][0]["verdict"], "waiting");
+    assert!(find(&detail, "db.slow_log_noise").is_none() && find(&detail, "db.slow_counter").is_none());
+    count(330_000);
+    let f = find(&check().await, "db.slow_counter").expect("an old count");
+    assert_eq!(f["guide"]["snippets"][0]["text"], "sudo docker restart my-db", "{f}");
+    mock.nas.lock().unwrap().observed.database.as_mut().unwrap().counters.clear();
+
     // The database, once the way is free: from the settings page, only the
     // value that is asked for.
     mock.nas.lock().unwrap().observed.own_database = own("my-db", None);

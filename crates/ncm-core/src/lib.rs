@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod adopt;
+pub mod advisor;
 pub mod config;
 pub mod guides;
 pub mod logs;

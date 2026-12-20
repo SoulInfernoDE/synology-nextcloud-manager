@@ -4,6 +4,22 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.17
+
+- Neu: **Die Datenbankseite erklärt die Ergebnisse der Datenbankprüfungen von
+  Nextcloud.** Eine Tabelle nennt, was Nextcloud meldet, und sagt, was es
+  bedeutet: harmlos, Fehlalarm, alter Stand oder wirklich langsam.
+- **„Slow query ratio“ bekommt seinen Grund und einen Knopf.** Mit
+  `log_queries_not_using_indexes` zählt MariaDB jede Abfrage ohne Index als
+  langsam, egal wie schnell sie war. Der Manager merkt das jetzt auch bei
+  ausgeschaltetem Slow-Log, sagt es und kann es beenden („Einarbeiten“ bei
+  einer Datenbank, die Sie selbst betreiben).
+- Nach dem Ausschalten dieser Einstellung bleibt der alte Zählerstand bis zum
+  Neustart der Datenbank stehen. Der Manager vergleicht mehrere Prüfungen und
+  unterscheidet einen alten Stand von wirklich langsamen Abfragen.
+- Behoben: Der empfohlene Wert „Slow-Log aus“ ließ diese Einstellung an, der
+  Fehlalarm blieb also.
+
 ## 0.6.16
 
 - Neu: **Die Android-App scannt den Kopplungscode.** Wählen Sie „QR-Code

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Finding, Group } from '../api/types';
+  import DatabaseAdvice from '../components/DatabaseAdvice.svelte';
   import FindingCard from '../components/FindingCard.svelte';
   import ImproveDialog from '../components/ImproveDialog.svelte';
   import PlanDialog from '../components/PlanDialog.svelte';
@@ -84,6 +85,10 @@
   {#each open as f, i (`${f.id} ${i}`)}
     <FindingCard finding={f} onfix={adopted ? () => fix(f) : undefined} />
   {/each}
+
+  {#if group === 'database' && o?.database?.advice?.length}
+    <DatabaseAdvice advice={o.database.advice} />
+  {/if}
 
   {#if group === 'logs' && o?.log}
     <section class="card">

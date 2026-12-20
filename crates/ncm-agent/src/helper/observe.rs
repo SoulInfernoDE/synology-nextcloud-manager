@@ -50,7 +50,9 @@ try {
     foreach ($pdo->query("SHOW GLOBAL VARIABLES WHERE Variable_name IN ('transaction_isolation','tx_isolation','innodb_buffer_pool_size','max_connections','max_allowed_packet','character_set_server','collation_server','log_bin','binlog_format','binlog_expire_logs_seconds','expire_logs_days','slow_query_log','log_queries_not_using_indexes','tmp_table_size','time_zone','innodb_log_file_size','version_comment')") as $row) { $vars[$row[0]] = $row[1]; }
     $tables = [];
     foreach ($pdo->query("SELECT table_name, COALESCE(data_length,0)+COALESCE(index_length,0) FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY 2 DESC LIMIT 10") as $row) { $tables[] = [$row[0], (int)$row[1]]; }
-    $r['db'] = ['kind' => 'mysql', 'version' => $pdo->query('SELECT VERSION()')->fetchColumn(), 'vars' => $vars, 'tables' => $tables];
+    $count = [];
+    foreach ($pdo->query("SHOW GLOBAL STATUS WHERE Variable_name IN ('Questions','Slow_queries','Uptime','Sort_rows','Handler_read_first','Handler_read_rnd','Handler_read_rnd_next')") as $row) { $count[$row[0]] = (int)$row[1]; }
+    $r['db'] = ['kind' => 'mysql', 'version' => $pdo->query('SELECT VERSION()')->fetchColumn(), 'vars' => $vars, 'tables' => $tables, 'count' => $count];
   } elseif ($t === 'pgsql') {
     $dsn = 'pgsql:dbname=' . ($CONFIG['dbname'] ?? '');
     if ($h !== '' && $h[0] === '/') { $dsn .= ';host=' . $h; } elseif (strpos($h, ':') !== false) { [$hh, $pp] = explode(':', $h, 2); $dsn .= ';host=' . $hh . ';port=' . $pp; } else { $dsn .= ';host=' . $h; }
@@ -409,6 +411,12 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
                     .and_then(Value::as_array)
                     .map(|a| a.iter().filter_map(|t| Some((t.get(0)?.as_str()?.to_string(), t.get(1)?.as_u64()?))).collect())
                     .unwrap_or_default(),
+                counters: db
+                    .get("count")
+                    .and_then(Value::as_object)
+                    .map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_u64()?))).collect())
+                    .unwrap_or_default(),
+                ..DatabaseInfo::default()
             });
         }
         if let Some(r) = p.get("redis") {

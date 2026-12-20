@@ -128,6 +128,14 @@ export interface LogGroup {
   harmless: boolean;
 }
 
+/** A result of Nextcloud's own database checks: percent for
+ * `Slow_query_ratio`, else per hour. */
+export interface DatabaseAdvice {
+  id: string;
+  value: number;
+  verdict: 'harmless' | 'high' | 'unindexed' | 'earlier' | 'slow' | 'waiting';
+}
+
 export interface Observed {
   nextcloud_version: string | null;
   php_version: string | null;
@@ -135,7 +143,12 @@ export interface Observed {
   webroot: string;
   datadirectory: string | null;
   log: { groups: LogGroup[] } | null;
-  database: { kind: string; version: string | null; largest_tables: [string, number][] } | null;
+  database: {
+    kind: string;
+    version: string | null;
+    largest_tables: [string, number][];
+    advice?: DatabaseAdvice[];
+  } | null;
   redis: {
     version: string | null;
     used_memory: number | null;

@@ -450,8 +450,62 @@
         ],
         "type": "object"
       },
+      "DatabaseAdvice": {
+        "description": "A result of Nextcloud's database checks (\"Serverinfo\").",
+        "properties": {
+          "id": {
+            "description": "Nextcloud's id of the check, e.g. `Slow_query_ratio`.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Percent for `Slow_query_ratio`, else per hour.",
+            "format": "double",
+            "type": "number"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/DatabaseVerdict"
+          }
+        },
+        "required": [
+          "id",
+          "value",
+          "verdict"
+        ],
+        "type": "object"
+      },
       "DatabaseInfo": {
         "properties": {
+          "advice": {
+            "description": "What Nextcloud's own database checks report, and what it means.",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseAdvice"
+            },
+            "type": "array"
+          },
+          "counted_from": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "description": "The counters from which slow queries are counted, if not from the\nstart: before that, fast ones were counted as well.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "counters": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "description": "Counters of the server since its start.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "kind": {
             "type": "string"
           },
@@ -608,6 +662,17 @@
           }
         },
         "type": "object"
+      },
+      "DatabaseVerdict": {
+        "enum": [
+          "harmless",
+          "high",
+          "unindexed",
+          "earlier",
+          "slow",
+          "waiting"
+        ],
+        "type": "string"
       },
       "Device": {
         "description": "A paired device.",

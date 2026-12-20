@@ -563,10 +563,28 @@ fn database(c: &mut Ctx<'_>) {
     {
         c.add("db.binlog_forever", g, Severity::Warning, Some("ON".into()), None, managed.then_some(Fix::DbConfig), &[]);
     }
-    if db.variables.get("log_queries_not_using_indexes").is_some_and(|v| v == "ON")
-        && db.variables.get("slow_query_log").is_some_and(|v| v == "ON")
-    {
-        c.add("db.slow_log_noise", g, Severity::Info, None, None, managed.then_some(Fix::DbConfig), &[]);
+    let slow = crate::advisor::slow(db);
+    if crate::advisor::counts_unindexed(db) {
+        // Nextcloud warns about it, whether or not there is a log.
+        let severity = if slow.is_some() { Severity::Warning } else { Severity::Info };
+        if slow.is_some() || db.variables.get("slow_query_log").is_some_and(|v| v == "ON") {
+            c.add("db.slow_log_noise", g, severity, Some("ON".into()), Some("OFF".into()), managed.then_some(Fix::DbConfig), &[]);
+        }
+    }
+    match slow.map(|a| (a.verdict, a.value)) {
+        Some((ncm_api::DatabaseVerdict::Slow, percent)) => c.add(
+            "db.slow_queries",
+            g,
+            Severity::Warning,
+            Some(format!("{percent:.2} %")),
+            Some(format!("< {} %", crate::advisor::SLOW_PERCENT)),
+            None,
+            &[],
+        ),
+        Some((ncm_api::DatabaseVerdict::Earlier, percent)) => {
+            c.add("db.slow_counter", g, Severity::Info, Some(format!("{percent:.2} %")), None, None, &[]);
+        }
+        _ => {}
     }
     if let Some(version) = &db.version
         && let Some(problem) = crate::versions::database_support(&db.kind, version, c.o.nextcloud_version.as_deref())

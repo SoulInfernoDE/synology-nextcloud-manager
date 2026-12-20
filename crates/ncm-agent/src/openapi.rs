@@ -36,6 +36,8 @@ fn schemas() -> Map<String, Value> {
     collect::<WebServiceInfo>(&mut list);
     collect::<PortalInfo>(&mut list);
     collect::<DatabaseInfo>(&mut list);
+    collect::<DatabaseAdvice>(&mut list);
+    collect::<DatabaseVerdict>(&mut list);
     collect::<RedisInfo>(&mut list);
     collect::<CronTaskInfo>(&mut list);
     collect::<PermissionReport>(&mut list);
