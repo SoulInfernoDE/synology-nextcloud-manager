@@ -178,13 +178,20 @@ pub fn tell(app: &Arc<App>, kind: MessageKind, names: Vec<String>, count: u32) {
     });
 }
 
+fn signed_up(app: &App, device: &str) -> bool {
+    let store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    store.devices.iter().any(|d| d.device.id == device && d.push.is_some())
+}
+
+/// Whether Google still knows the sign-up of a device: a nudge there is no
+/// message for. The device asks, finds nothing new and shows nothing.
+pub fn check(app: &App, device: &str) -> Option<Sent> {
+    nudge(app, Some(device))
+}
+
 /// A message only for the device that asks, sent at once.
 pub fn test(app: &App, device: &str) -> Option<Sent> {
-    let signed_up = {
-        let store = app.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        store.devices.iter().any(|d| d.device.id == device && d.push.is_some())
-    };
-    if !signed_up {
+    if !signed_up(app, device) {
         return None;
     }
     store(app, MessageKind::Test, Vec::new(), 0, Some(device.to_string()));

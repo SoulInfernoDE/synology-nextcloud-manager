@@ -87,9 +87,10 @@ impl<R: Runtime> Keystore<R> {
     }
 
     /// Subscribes to the key of a NAS; answers the token it sends to. With
-    /// `ask` Android asks the user whether the app may show messages.
-    pub fn push_subscribe(&self, key: &str, ask: bool) -> Result<String, String> {
-        self.run::<Token>("pushSubscribe", serde_json::json!({ "key": key, "ask": ask })).map(|t| t.token)
+    /// `ask` Android asks the user whether the app may show messages; with
+    /// `fresh` the sign-up there is gets replaced.
+    pub fn push_subscribe(&self, key: &str, ask: bool, fresh: bool) -> Result<String, String> {
+        self.run::<Token>("pushSubscribe", serde_json::json!({ "key": key, "ask": ask, "fresh": fresh })).map(|t| t.token)
     }
 
     pub fn push_configure(&self, setup: &PushSetup) -> Result<(), String> {

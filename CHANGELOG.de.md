@@ -4,6 +4,17 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.14
+
+- Behoben: **Ein Android-Gerät konnte kurz nach dem Einschalten keine Meldungen
+  mehr bekommen**, ohne dass es jemand merkte. Der Push-Dienst von Google
+  vergisst eine neue Anmeldung manchmal, vor allem wenn die App kurz vorher
+  entfernt und neu installiert wurde. Die App sieht jetzt einmal zwei Minuten
+  nach dem Einschalten und bei jedem Start nach, ob die Anmeldung noch gilt,
+  und meldet sich sonst selbst neu an.
+- Auch die Testmeldung meldet das Gerät bei Bedarf neu an, statt nur zu sagen,
+  dass es nicht mehr angemeldet ist.
+
 ## 0.6.13
 
 - Neu: **Meldungen auf Ihrem Android-Gerät.** Ein gekoppeltes Telefon oder

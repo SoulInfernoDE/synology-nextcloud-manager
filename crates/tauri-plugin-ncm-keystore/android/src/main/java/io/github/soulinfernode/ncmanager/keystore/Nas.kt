@@ -17,6 +17,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 import org.json.JSONArray
+import org.json.JSONObject
 
 internal class Nas(context: Context) {
     private val stored: SharedPreferences = context.getSharedPreferences("ncm-push", Context.MODE_PRIVATE)
@@ -29,6 +30,11 @@ internal class Nas(context: Context) {
     var after: Long
         get() = stored.getLong("after", 0)
         set(value) = stored.edit().putLong("after", value).apply()
+
+    /** Checks of the sign-up still allowed (see [CheckJob]). */
+    var checks: Int
+        get() = stored.getInt("checks", 0)
+        set(value) = stored.edit().putInt("checks", value).apply()
 
     fun subscribed(key: String, channel: String) =
         stored.edit().putString("key", key).putString("channel", channel).apply()
@@ -48,10 +54,33 @@ internal class Nas(context: Context) {
 
     /** What is new, oldest first. An exception if no address answers. */
     fun messages(): JSONArray {
+        val (code, text) = ask("GET", "/api/v1/messages?after=$after")
+        if (code != 200) throw IOException("status $code")
+        return try {
+            JSONArray(text)
+        } catch (e: org.json.JSONException) {
+            throw IOException("answer")
+        }
+    }
+
+    /** Whether this device can still be nudged. */
+    fun nudged(): Boolean = when (val code = ask("POST", "/api/v1/push/check").first) {
+        200 -> true
+        409 -> false
+        else -> throw IOException("status $code")
+    }
+
+    fun signUp(token: String) {
+        val code = ask("PUT", "/api/v1/push", JSONObject().put("token", token).toString()).first
+        if (code != 200) throw IOException("status $code")
+    }
+
+    /** Asks the first address that answers: status and body. */
+    private fun ask(method: String, path: String, body: String = ""): Pair<Int, String> {
         var failed = IOException("no address")
         for (address in list("addresses")) {
             try {
-                return ask(address, "/api/v1/messages?after=$after")
+                return ask(address, method, path, body.toByteArray())
             } catch (e: IOException) {
                 failed = e
             }
@@ -59,7 +88,7 @@ internal class Nas(context: Context) {
         throw failed
     }
 
-    private fun ask(address: String, path: String): JSONArray {
+    private fun ask(address: String, method: String, path: String, body: ByteArray): Pair<Int, String> {
         val url = URL("$address/webman/3rdparty/NCManager/api.cgi$path")
         val connection = url.openConnection() as? HttpsURLConnection ?: throw IOException("https only")
         val trust = Trust(list("pins"))
@@ -71,25 +100,32 @@ internal class Nas(context: Context) {
             val leaf = session.peerCertificates.firstOrNull() as? X509Certificate
             leaf != null && trust.pinned(leaf) || usual.verify(host, session)
         }
+        connection.requestMethod = method
         connection.connectTimeout = 8_000
-        connection.readTimeout = 20_000
+        connection.readTimeout = 40_000
         connection.instanceFollowRedirects = false
         val time = (System.currentTimeMillis() / 1000).toString()
         val nonce = web(ByteArray(18).also { SecureRandom().nextBytes(it) })
         // The text the NAS checks: method, path, time, nonce and body hash.
-        val text = "NCM1\nGET\n$path\n$time\n$nonce\n${hex(sha256(ByteArray(0)))}"
+        val text = "NCM1\n$method\n$path\n$time\n$nonce\n${hex(sha256(body))}"
         connection.setRequestProperty("x-ncm-client", "app")
         connection.setRequestProperty("x-ncm-device", stored.getString("device", ""))
         connection.setRequestProperty("x-ncm-time", time)
         connection.setRequestProperty("x-ncm-nonce", nonce)
         connection.setRequestProperty("x-ncm-signature", web(DeviceKey.signRaw(text.toByteArray())))
         try {
-            val code = connection.getHeaderField("x-ncm-status")?.toIntOrNull() ?: connection.responseCode
+            if (method != "GET") {
+                connection.doOutput = true
+                connection.setFixedLengthStreamingMode(body.size)
+                if (body.isNotEmpty()) connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body) }
+            }
+            // The gateway of DSM has the status in a header of its own.
+            val http = connection.responseCode
+            val code = connection.getHeaderField("x-ncm-status")?.toIntOrNull() ?: http
             if (code == 401) throw Unpaired()
-            if (code != 200) throw IOException("status $code")
-            return JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
-        } catch (e: org.json.JSONException) {
-            throw IOException("answer")
+            val stream = if (http < 400) connection.inputStream else connection.errorStream
+            return code to (stream?.bufferedReader()?.use { it.readText() } ?: "")
         } finally {
             connection.disconnect()
         }
@@ -115,9 +151,12 @@ internal class Nas(context: Context) {
         override fun getAcceptedIssuers(): Array<X509Certificate> = system.acceptedIssuers
     }
 
-    private companion object {
-        fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
-        fun hex(data: ByteArray) = data.joinToString("") { "%02x".format(it) }
-        fun web(data: ByteArray): String = Base64.encodeToString(data, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    companion object {
+        /** Held while a sign-up changes: switching off waits for it. */
+        val CHANGE = Any()
+
+        private fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
+        private fun hex(data: ByteArray) = data.joinToString("") { "%02x".format(it) }
+        private fun web(data: ByteArray): String = Base64.encodeToString(data, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
     }
 }

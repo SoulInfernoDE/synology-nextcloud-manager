@@ -29,6 +29,8 @@ class SubscribeArgs {
     lateinit var key: String
     /** Ask for the permission to show messages if it is missing. */
     var ask: Boolean = false
+    /** The sign-up there is has died: make a new one. */
+    var fresh: Boolean = false
 }
 
 @InvokeArg
@@ -94,7 +96,7 @@ class KeystorePlugin(private val activity: Activity) : Plugin(activity) {
         if (!allowed()) return invoke.reject("push-not-allowed")
         val nas = Nas(activity)
         // The same subscription gives the same token; another NAS gets its own.
-        val channel = nas.channel?.takeIf { nas.key == args.key } ?: UUID.randomUUID().toString()
+        val channel = nas.channel?.takeIf { nas.key == args.key && !args.fresh } ?: UUID.randomUUID().toString()
         Google.subscribe(activity, args.key, channel) { token ->
             if (token.isNullOrEmpty()) {
                 invoke.reject("push-no-token")
@@ -110,16 +112,26 @@ class KeystorePlugin(private val activity: Activity) : Plugin(activity) {
     fun pushConfigure(invoke: Invoke) = answer(invoke) {
         val args = invoke.parseArgs(ConfigureArgs::class.java)
         Nas(activity).configure(args.device, args.addresses.toList(), args.pins.toList(), args.after)
+        // Only when they were switched on just now, not at every start.
+        if (args.after != null) CheckJob.start(activity)
         JSObject()
     }
 
     @Command
-    fun pushOff(invoke: Invoke) = answer(invoke) {
-        val nas = Nas(activity)
-        val key = nas.key
-        val channel = nas.channel
-        if (key != null && channel != null) Google.unsubscribe(activity, key, channel)
-        nas.forget()
-        JSObject()
+    fun pushOff(invoke: Invoke) {
+        CheckJob.stop(activity)
+        // Not on the thread of the window: a check may be asking the NAS.
+        Thread {
+            answer(invoke) {
+                synchronized(Nas.CHANGE) {
+                    val nas = Nas(activity)
+                    val key = nas.key
+                    val channel = nas.channel
+                    if (key != null && channel != null) Google.unsubscribe(activity, key, channel)
+                    nas.forget()
+                }
+                JSObject()
+            }
+        }.start()
     }
 }

@@ -4,6 +4,17 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.14
+
+- Fixed: **an Android device could stop getting messages shortly after they
+  were switched on**, without anyone noticing. Google's push service sometimes
+  forgets a new sign-up, mostly when the app was removed and installed again
+  just before. The app now looks once, two minutes after switching on, and at
+  every start whether the sign-up still holds, and signs up again by itself if
+  not.
+- The test message also signs the device up again if needed, instead of only
+  saying that it is not signed up any more.
+
 ## 0.6.13
 
 - New: **messages on your Android device.** A paired phone or tablet tells you

@@ -16,6 +16,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import java.util.UUID
 import org.json.JSONObject
 
 class PushReceiver : BroadcastReceiver() {
@@ -101,6 +102,88 @@ class FetchJob : JobService() {
                 scheduler.schedule(plain.build())
             }
         }
+    }
+}
+
+/**
+ * Looks once, a little after messages were switched on, whether the sign-up
+ * holds. When the app was removed and installed again shortly before, Google
+ * tidies up the old sign-up with a delay and takes the new one along: the
+ * device would stay silent without anybody noticing.
+ */
+class CheckJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        Thread {
+            val nas = Nas(this)
+            val again = try {
+                if (!nas.active) false else if (nas.nudged()) {
+                    nas.checks = 0
+                    // A message may have been lost with the old sign-up.
+                    FetchJob.start(this)
+                    false
+                } else {
+                    signUpAgain(nas) { jobFinished(params, false) }
+                    return@Thread
+                }
+            } catch (e: Nas.Unpaired) {
+                nas.forget()
+                false
+            } catch (e: Exception) {
+                nas.checks--
+                nas.checks > 0
+            }
+            jobFinished(params, again)
+        }.start()
+        return true
+    }
+
+    private fun signUpAgain(nas: Nas, done: () -> Unit) {
+        val key = nas.key
+        val old = nas.channel
+        if (key == null || old == null) return done()
+        val channel = UUID.randomUUID().toString()
+        Google.subscribe(this, key, channel) { token ->
+            Thread {
+                // Switched off meanwhile: then it stays off.
+                synchronized(Nas.CHANGE) {
+                    if (token != null && nas.active && nas.channel == old) try {
+                        nas.signUp(token)
+                        nas.subscribed(key, channel)
+                        FetchJob.start(this)
+                    } catch (e: Exception) {
+                        // The next check or start of the app does it.
+                    }
+                }
+                nas.checks--
+                if (nas.checks > 0) schedule(this)
+                done()
+            }.start()
+        }
+    }
+
+    override fun onStopJob(params: JobParameters) = true
+
+    override fun onNetworkChanged(params: JobParameters) = Unit
+
+    companion object {
+        private const val ID = 4712
+        private const val AFTER_MS = 120_000L
+
+        /** Messages were switched on: look in two minutes. */
+        fun start(context: Context) {
+            Nas(context).checks = 4
+            schedule(context)
+        }
+
+        private fun schedule(context: Context) {
+            val job = JobInfo.Builder(ID, ComponentName(context, CheckJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setMinimumLatency(AFTER_MS)
+                .setBackoffCriteria(AFTER_MS, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+            context.getSystemService(JobScheduler::class.java).schedule(job.build())
+        }
+
+        fun stop(context: Context) = context.getSystemService(JobScheduler::class.java).cancel(ID)
     }
 }
 

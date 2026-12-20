@@ -122,6 +122,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/connection", get(connection))
         .route("/api/v1/push", get(push_info).put(push_on).delete(push_off))
         .route("/api/v1/push/test", post(push_test))
+        .route("/api/v1/push/check", post(push_check))
         .route("/api/v1/messages", get(messages))
         .route("/api/v1/devices/{id}", axum::routing::delete(revoke))
         .route("/api/v1/auth/step-up", post(step_up))
@@ -1264,11 +1265,18 @@ async fn push_off(State(app): State<Arc<App>>, Extension(caller): Extension<Call
 }
 
 async fn push_test(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<PushInfo> {
-    let device = device_id(&caller)?.to_string();
+    nudge_device(app, &caller, crate::push::test).await
+}
+
+async fn push_check(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<PushInfo> {
+    nudge_device(app, &caller, crate::push::check).await
+}
+
+async fn nudge_device(app: Arc<App>, caller: &Caller, send: fn(&App, &str) -> Option<crate::push::Sent>) -> R<PushInfo> {
+    let device = device_id(caller)?.to_string();
     let (app2, id) = (Arc::clone(&app), device.clone());
-    let sent = tokio::task::spawn_blocking(move || crate::push::test(&app2, &id))
-        .await
-        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    let sent =
+        tokio::task::spawn_blocking(move || send(&app2, &id)).await.map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
     match sent {
         Some(crate::push::Sent::Ok) => push_state(&app, &device),
         Some(crate::push::Sent::Failed) => Err(fail(StatusCode::BAD_GATEWAY, "push-unreachable")),

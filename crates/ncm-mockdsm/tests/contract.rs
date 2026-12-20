@@ -2277,6 +2277,12 @@ async fn devices_are_nudged_and_fetch_the_messages() {
     assert_eq!((list.as_array().unwrap().len(), list[0]["kind"].as_str()), (1, Some("test")));
     assert!(news(&tablet, 0).await.as_array().unwrap().is_empty());
     assert_eq!(tablet.call("POST", "/api/v1/push/test", None).await.unwrap().status, 409, "not switched on");
+    // A check nudges too, but there is nothing to show.
+    assert_eq!(phone.call("POST", "/api/v1/push/check", None).await.unwrap().status, 200);
+    assert_eq!(nudges(), [token, token]);
+    assert!(news(&phone, 1).await.as_array().unwrap().is_empty());
+    assert_eq!(tablet.call("POST", "/api/v1/push/check", None).await.unwrap().status, 409);
+    mock.nudges.0.lock().unwrap().0.pop();
 
     // A new problem of the regular check nudges once; the text is fetched.
     let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();

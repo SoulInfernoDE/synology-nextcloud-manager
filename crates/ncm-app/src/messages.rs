@@ -3,6 +3,8 @@
 //! asks the NAS over the pairing what is new. The asking is done by the
 //! Android side of the keystore plugin, so it works while the app is closed.
 
+use std::time::Duration;
+
 use ncm_api::{PushInfo, PushRequest, paths};
 use ncm_client::{Client, Saved};
 use serde::Serialize;
@@ -59,15 +61,26 @@ fn setup(saved: &Saved, after: Option<u64>) -> Option<PushSetup> {
     })
 }
 
-/// Subscribes and tells the NAS. `ask`: the user switched it on just now.
-async fn subscribe(app: &AppHandle, conn: &Connection, saved: &Saved, ask_user: bool) -> Result<(), String> {
+/// Why the device signs up.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// The user switched the messages on.
+    Asked,
+    /// The app starts; the sign-up there is stays if it can.
+    Renew,
+    /// The sign-up there is has died.
+    Dead,
+}
+
+/// Subscribes and tells the NAS.
+async fn subscribe(app: &AppHandle, conn: &Connection, saved: &Saved, why: Why) -> Result<(), String> {
     let info: PushInfo = ask(conn, "GET", paths::PUSH, None).await?;
-    let token = device(app, move |k| k.push_subscribe(&info.key, ask_user)).await?.map_err(|e| reason(&e))?;
+    let token = device(app, move |k| k.push_subscribe(&info.key, why == Why::Asked, why == Why::Dead)).await?.map_err(|e| reason(&e))?;
     let body = serde_json::to_value(PushRequest { token }).map_err(|e| e.to_string())?;
     let info: PushInfo = ask(conn, "PUT", paths::PUSH, Some(body)).await?;
     // Switched on now: nothing older is news. Otherwise the device goes on
     // where it was.
-    let setup = setup(saved, ask_user.then_some(info.latest)).ok_or("error-push-device-only")?;
+    let setup = setup(saved, (why == Why::Asked).then_some(info.latest)).ok_or("error-push-device-only")?;
     device(app, move |k| k.push_configure(&setup)).await?
 }
 
@@ -81,7 +94,7 @@ pub async fn message_state(app: AppHandle) -> Result<MessageState, String> {
 pub async fn messages_on(app: AppHandle, conn: State<'_, Connection>) -> Result<(), String> {
     let _turn = TURN.lock().await;
     let saved = conn.0.read().await.as_ref().map(Client::saved).ok_or("error-auth-missing")?;
-    subscribe(&app, &conn, &saved, true).await
+    subscribe(&app, &conn, &saved, Why::Asked).await
 }
 
 #[tauri::command]
@@ -92,16 +105,37 @@ pub async fn messages_off(app: AppHandle, conn: State<'_, Connection>) -> Result
 }
 
 #[tauri::command]
-pub async fn messages_test(conn: State<'_, Connection>) -> Result<(), String> {
-    ask::<PushInfo>(&conn, "POST", paths::PUSH_TEST, None).await.map(|_| ())
+pub async fn messages_test(app: AppHandle, conn: State<'_, Connection>) -> Result<(), String> {
+    let _turn = TURN.lock().await;
+    nudge(&app, &conn, paths::PUSH_TEST).await
+}
+
+/// Has the NAS nudge this device. If Google has forgotten the sign-up, the
+/// device signs up again. Shortly after the app was installed anew Google may
+/// forget that one too, so it gets a few tries.
+async fn nudge(app: &AppHandle, conn: &Connection, path: &str) -> Result<(), String> {
+    let mut result = ask::<PushInfo>(conn, "POST", path, None).await;
+    for pause in [0, 2, 4] {
+        if !matches!(&result, Err(e) if e == "error-push-gone") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(pause)).await;
+        let saved = conn.0.read().await.as_ref().map(Client::saved).ok_or("error-auth-missing")?;
+        subscribe(app, conn, &saved, Why::Dead).await?;
+        result = ask(conn, "POST", path, None).await;
+    }
+    result.map(|_| ())
 }
 
 /// Once per start: Google may have given the device a new token, and the
 /// NAS may have new addresses or certificates.
 pub async fn renew(app: &AppHandle, conn: &Connection, saved: &Saved) {
     let _turn = TURN.lock().await;
-    if cfg!(target_os = "android") && device(app, |k| k.push_state()).await.is_ok_and(|s| s.active) {
-        let _ = subscribe(app, conn, saved, false).await;
+    if cfg!(target_os = "android")
+        && device(app, |k| k.push_state()).await.is_ok_and(|s| s.active)
+        && subscribe(app, conn, saved, Why::Renew).await.is_ok()
+    {
+        let _ = nudge(app, conn, paths::PUSH_CHECK).await;
     }
 }
 

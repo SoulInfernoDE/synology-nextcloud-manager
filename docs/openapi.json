@@ -6917,6 +6917,33 @@
         "summary": "Switch messages on for the calling device"
       }
     },
+    "/api/v1/push/check": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Ask whether the calling device can still be nudged (it shows nothing)"
+      }
+    },
     "/api/v1/push/test": {
       "post": {
         "responses": {

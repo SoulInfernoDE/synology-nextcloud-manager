@@ -285,6 +285,7 @@ const ROUTES: &[Route] = &[
     ("put", "/api/v1/push", "Switch messages on for the calling device", Some("PushRequest"), "PushInfo", false),
     ("delete", "/api/v1/push", "Switch messages off for the calling device", None, "PushInfo", false),
     ("post", "/api/v1/push/test", "Send the calling device a test message", None, "PushInfo", false),
+    ("post", "/api/v1/push/check", "Ask whether the calling device can still be nudged (it shows nothing)", None, "PushInfo", false),
     ("get", "/api/v1/messages", "Messages after the id in `after`, oldest first", None, "Message[]", false),
     ("post", "/api/v1/devices/pairing", "A one-time pairing code (DSM session only)", None, "PairingOffer", true),
     ("delete", "/api/v1/devices/{id}", "Revoke a device", None, "object", false),

@@ -376,6 +376,10 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Problem der regelmäßigen Prüfung ergibt eine Meldung mit Name und Anzahl
     in der Sprache des Geräts. Ist das NAS nicht erreichbar, sagt das Gerät,
     dass es etwas Neues gibt, und zeigt es, sobald das NAS antwortet. Nach dem
-    Ausschalten oder Widerrufen kommt nichts mehr an.
+    Ausschalten oder Widerrufen kommt nichts mehr an. Verwirft Google die
+    Anmeldung, meldet sich das Gerät selbst neu an: bei einer Testmeldung
+    sofort, sonst zwei Minuten nach dem Einschalten oder beim nächsten Start.
+    Google stellt einem Gerät 20 Anstöße am Stück zu, danach einen alle drei
+    Minuten: Viele Testmeldungen kommen verspätet an.
 
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

@@ -336,6 +336,10 @@ PHP 8.4 and Container Manager. Scenarios:
     regular check gives one message with the name and the number, in the
     language of the device. While the NAS cannot be reached, the device says
     that there is something new, and shows it once the NAS answers. After
-    switching off or revoking, nothing arrives.
+    switching off or revoking, nothing arrives. If Google drops the sign-up,
+    the device signs up again by itself: on a test message at once, otherwise
+    two minutes after switching on or at the next start. Google delivers 20
+    nudges in a row to a device, then one every three minutes: many test
+    messages arrive late.
 
 Test addresses use `example.test`; no real system is involved.

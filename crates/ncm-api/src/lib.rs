@@ -1399,6 +1399,7 @@ pub mod paths {
     pub const CONNECTION: &str = "/api/v1/connection";
     pub const PUSH: &str = "/api/v1/push";
     pub const PUSH_TEST: &str = "/api/v1/push/test";
+    pub const PUSH_CHECK: &str = "/api/v1/push/check";
     pub const MESSAGES: &str = "/api/v1/messages";
     pub const STEP_UP: &str = "/api/v1/auth/step-up";
     pub const SETTINGS: &str = "/api/v1/settings";
