@@ -22,6 +22,18 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let fingerprint = $state<string | null>(null);
+  /** The short code: it does not say where the NAS is. */
+  const short = $derived(payload.trim() !== '' && !payload.trim().startsWith('{'));
+
+  /** The address as people copy it from the browser: with a path or without `https://`. */
+  function address(): string {
+    const typed = url.trim();
+    try {
+      return new URL(/^[a-z]+:\/\//i.test(typed) ? typed : `https://${typed}`).origin;
+    } catch {
+      return typed;
+    }
+  }
 
   async function submit(e: Event) {
     e.preventDefault();
@@ -31,13 +43,13 @@
       const c =
         mode === 'account'
           ? await connectAccount(
-              url.trim(),
+              address(),
               user.trim(),
               password,
               otp || null,
               pair ? name.trim() || 'App' : null,
             )
-          : await connectPairing(payload.trim(), name.trim() || 'App');
+          : await connectPairing(payload.trim(), name.trim() || 'App', short ? address() : null);
       password = '';
       onconnected(c);
     } catch (err) {
@@ -77,7 +89,9 @@
     {#if mode === 'account'}
       <label class="field"
         >{t('connect-address')}<input
-          type="url"
+          type="text"
+          inputmode="url"
+          autocapitalize="none"
           bind:value={url}
           placeholder="https://nas.example.com:5001"
           required
@@ -124,6 +138,18 @@
       <label class="field"
         >{t('connect-code')}<textarea rows="4" bind:value={payload} required></textarea></label
       >
+      {#if short}
+        <label class="field"
+          >{t('connect-address')}<input
+            type="text"
+            inputmode="url"
+            autocapitalize="none"
+            bind:value={url}
+            placeholder="https://nas.example.com:5001"
+            required
+          /><span class="hint">{t('connect-code-address')}</span></label
+        >
+      {/if}
       <label class="field">{t('connect-device-name')}<input type="text" bind:value={name} /></label>
     {/if}
     {#if fingerprint}
@@ -140,7 +166,7 @@
             type="button"
             class="btn"
             onclick={async () => {
-              await trustCertificate(url.trim(), fingerprint!);
+              await trustCertificate(address(), fingerprint!);
               fingerprint = null;
             }}>{t('connect-certificate-trust')}</button
           >

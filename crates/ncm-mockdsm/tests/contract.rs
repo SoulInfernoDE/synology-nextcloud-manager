@@ -2159,6 +2159,19 @@ async fn devices_sign_their_requests() {
     assert_eq!(with_query.status, 200, "{with_query:?}");
     // Single use.
     assert!(Client::pair(&payload.to_string(), "Again", key.clone()).await.is_err());
+    // The short code alone, with the address typed; spaces from copying do
+    // not matter. It is no pairing text, and half a text is not one either.
+    let code = c.call("POST", "/api/v1/devices/pairing", None).await.unwrap().body["code"].as_str().unwrap().to_string();
+    for text in [code.as_str(), &payload.to_string()[..40]] {
+        let refused = Client::pair(text, "Laptop", key.clone()).await.err().unwrap();
+        assert_eq!(refused.key(), "error-pairing-text");
+    }
+    let wrong = Client::pair_with_code(&mock.base(), None, "xyz-xyz", "Laptop", key.clone()).await.err().unwrap();
+    assert_eq!(wrong.key(), "error-pairing-code");
+    let typed = format!(" {} {}\n", &code[..5], &code[5..]);
+    let (laptop, _) = Client::pair_with_code(&mock.base(), None, &typed, "Laptop", key.clone()).await.unwrap();
+    assert_eq!(laptop.info().await.unwrap().session.mode, ncm_api::AuthMode::Device);
+    laptop.unpair().await.unwrap();
     // Device requests without the right signature are refused.
     let (status, body) = window(
         "GET",
@@ -2369,7 +2382,7 @@ async fn own_services_take_values_on_request() {
                 .into(),
             ..Default::default()
         });
-        o.own_redis = own("my-cache", None);
+        o.own_redis = own("", Some("own-problem-not-found"));
         o.own_database = own("my-db", Some("own-problem-differs"));
     }
     let c = admin(&mock.base()).await;
@@ -2385,6 +2398,17 @@ async fn own_services_take_values_on_request() {
     let find = |d: &Value, name: &str| d["findings"].as_array().unwrap().iter().find(|f| f["id"] == name && f["severity"] != "ok").cloned();
     let detail = check().await;
     conforms("InstanceDetail", &detail);
+    // No button without a reason.
+    let f = find(&detail, "perf.redis_unlimited").expect("no limit");
+    assert_eq!((f["fixable"].as_bool(), f["guide"]["note"].as_str()), (Some(false), Some("own-problem-not-found")), "{f}");
+    // An update of the manager makes the findings anew, once.
+    mock.nas.lock().unwrap().observed.own_redis = own("my-cache", None);
+    assert!(ncm_agent::drift::renew(&mock.app));
+    let again = async || c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body;
+    assert_eq!(find(&again().await, "perf.redis_unlimited").unwrap()["fixable"], false, "this version looked already");
+    mock.app.store.write(|s| s.instances.get_mut(&id).unwrap().checked_with = "0.6.11".into());
+    assert!(ncm_agent::drift::renew(&mock.app));
+    let detail = again().await;
     // Redis: the button next to the guide. The database: why it cannot.
     let f = find(&detail, "perf.redis_unlimited").expect("no limit");
     assert_eq!((f["fixable"].as_bool(), f["own_service"].as_str()), (Some(true), Some("my-cache")), "{f}");

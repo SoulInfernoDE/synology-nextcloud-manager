@@ -124,8 +124,9 @@ the `administrators` group can use it.
 The desktop and Android apps connect in one of two ways:
 
 - **Pairing:** in the DSM window open *Devices and remote access*, switch on
-  remote access and show a pairing code. Scan it with the phone or type it on
-  the computer. The app creates a key on the device (Android Keystore or the
+  remote access and choose *Pair a device*. Copy the pairing text into the app;
+  on a phone the camera reads it from the QR code. The short code works too, the
+  app then asks for the address of the NAS. The app creates a key on the device (Android Keystore or the
   system keyring) and signs every request with it.
 - **DSM account:** sign in with your DSM administrator account and
   2-step code.

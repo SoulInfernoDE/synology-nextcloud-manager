@@ -365,7 +365,8 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     ergibt Byte für Byte dieselbe Datei mit derselben Zugriffsliste. Startet
     der Dienst mit einem Wert nicht, sind am Ende die alte Datei und ein
     laufender Dienst da. Eine Compose-Datei mit anderen Änderungen wird mit
-    Begründung abgelehnt.
+    Begründung abgelehnt. Der Grund steht am Befund; nach einem Update des
+    Managers entstehen die Befunde innerhalb einer Minute neu.
 45. **Adresse aus dem Internet:** Der Kopplungscode nennt die lokale Adresse
     zuerst und die Internetadresse zuletzt. Antwortet unter der ersten
     niemand, koppelt die App unter der nächsten. Eine gekoppelte App erfährt

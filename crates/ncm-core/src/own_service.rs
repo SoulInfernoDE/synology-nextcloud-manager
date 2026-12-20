@@ -33,8 +33,12 @@ pub const CNF_NAME: &str = "zz-nextcloud-manager.cnf";
 /// What `docker inspect` says about the container, as far as it matters.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OwnContainer {
+    /// What runs before the command, from the image or the Compose file.
+    pub entrypoint: Vec<String>,
     /// Arguments after the entrypoint.
     pub command: Vec<String>,
+    /// Folder a relative path in the command starts from.
+    pub workdir: String,
     /// Folders and files of the NAS: (path on the NAS, path inside).
     pub binds: Vec<(String, String)>,
     pub project: String,
@@ -60,6 +64,8 @@ impl Place {
         }
     }
 }
+
+const REDIS_PROGRAMS: &[&str] = &["redis-server", "valkey-server"];
 
 const REDIS_POLICIES: &[&str] =
     &["noeviction", "allkeys-lru", "volatile-lru", "allkeys-lfu", "volatile-lfu", "allkeys-random", "volatile-random", "volatile-ttl"];
@@ -186,27 +192,57 @@ fn program(kind: OwnKind, words: &[String]) -> Option<&str> {
     let first = words.first()?;
     let name = first.rsplit('/').next().unwrap_or(first);
     let known: &[&str] = match kind {
-        OwnKind::Redis => &["redis-server"],
+        OwnKind::Redis => REDIS_PROGRAMS,
         OwnKind::Database => &["mariadbd", "mysqld"],
     };
     (known.contains(&name) || first.starts_with("--")).then_some(name)
 }
 
+/// Every word the container is started with, those inside a shell's text
+/// (`sh -c "redis-server /redis.conf"`) too.
+fn started_with(c: &OwnContainer) -> Vec<String> {
+    c.entrypoint
+        .iter()
+        .chain(&c.command)
+        .flat_map(|w| w.split_whitespace())
+        .map(|w| w.trim_matches(['"', '\'', ';']).to_string())
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// The configuration file Redis is started with, as the container sees it:
+/// the word after the program, or alone, which the official image allows.
+fn redis_conf(c: &OwnContainer, words: &[String]) -> Option<String> {
+    let after_program =
+        words.iter().rposition(|w| REDIS_PROGRAMS.contains(&w.rsplit('/').next().unwrap_or(w))).and_then(|i| words.get(i + 1));
+    let alone = c.command.first().filter(|w| w.ends_with(".conf"));
+    let conf = after_program.or(alone)?;
+    let plain = conf.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b));
+    if conf.starts_with('-') || !plain || conf.split('/').any(|part| part == "..") {
+        return None;
+    }
+    let relative = conf.strip_prefix("./").unwrap_or(conf);
+    Some(if conf.starts_with('/') { conf.clone() } else { format!("{}/{relative}", c.workdir.trim_end_matches('/')) })
+}
+
 /// Where the container gets its settings from.
 pub fn place(kind: OwnKind, c: &OwnContainer, values: &Values) -> Result<Place, Reason> {
+    let words = started_with(c);
+    let in_command = values.iter().any(|(k, _)| words.iter().any(|w| same_option(w, k)));
+    // `redis-server /path/redis.conf`: the file, if it is the NAS's, however
+    // the server is started.
+    if kind == OwnKind::Redis
+        && !in_command
+        && let Some(file) = redis_conf(c, &words).and_then(|conf| on_nas(c, &conf))
+    {
+        return Ok(Place::Block { file });
+    }
     program(kind, &c.command).ok_or("own-problem-command")?;
-    let in_command = values.iter().any(|(k, _)| c.command.iter().any(|w| same_option(w, k)));
-    if !in_command {
-        let found = match kind {
-            // `redis-server /path/redis.conf`: the file, if it is the NAS's.
-            OwnKind::Redis => {
-                c.command.get(1).filter(|a| a.starts_with('/')).and_then(|conf| on_nas(c, conf)).map(|file| Place::Block { file })
-            }
-            OwnKind::Database => database_file(c),
-        };
-        if let Some(p) = found {
-            return Ok(p);
-        }
+    if kind == OwnKind::Database
+        && !in_command
+        && let Some(p) = database_file(c)
+    {
+        return Ok(p);
     }
     match c.config_files.as_slice() {
         [] => Err("own-problem-no-project"),
@@ -541,7 +577,7 @@ pub fn used(kind: OwnKind, system: &BTreeMap<String, serde_json::Value>, name: &
             let redis = system.get("redis")?;
             // The container image writes `tcp://redis`.
             let host = redis.get("host")?.as_str()?;
-            let host = host.strip_prefix("tcp://").or_else(|| host.strip_prefix("tls://")).unwrap_or(host).to_string();
+            let host = ["tcp://", "tls://", "unix://", "unix:"].iter().find_map(|p| host.strip_prefix(p)).unwrap_or(host).to_string();
             let port = redis.get("port").and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok())).unwrap_or(6379);
             (host, u16::try_from(port).unwrap_or(6379))
         }
@@ -764,6 +800,7 @@ mod tests {
             project: "stack".into(),
             service: "cache".into(),
             config_files: vec![file.clone()],
+            ..OwnContainer::default()
         };
         let at = |k, c: &OwnContainer, v: &Values| place(k, c, v);
         let command = Ok(Place::Command { file: file.clone() });
@@ -776,6 +813,30 @@ mod tests {
             at(OwnKind::Redis, &c(&["redis-server", "/usr/local/etc/redis/redis.conf", "--maxmemory", "0"], &conf), &limit()),
             command
         );
+        // Started by the entrypoint, a shell, with the file alone or from
+        // the working folder: the same file.
+        let here = Ok(Place::Block { file: "/volume1/docker/stack/redis/redis.conf".into() });
+        let mut other = c(&[], &conf);
+        other.entrypoint = ["/usr/local/bin/redis-server", "/usr/local/etc/redis/redis.conf"].map(String::from).to_vec();
+        assert_eq!(at(OwnKind::Redis, &other, &limit()), here);
+        for command in [
+            &["sh", "-c", "exec redis-server /usr/local/etc/redis/redis.conf --requirepass \"$PASS\""][..],
+            &["valkey-server", "/usr/local/etc/redis/redis.conf"],
+            &["/usr/local/etc/redis/redis.conf"],
+        ] {
+            assert_eq!(at(OwnKind::Redis, &c(command, &conf), &limit()), here, "{command:?}");
+        }
+        for name in ["redis.conf", "./redis.conf"] {
+            let mut relative = c(&["redis-server", name], &conf);
+            relative.workdir = "/usr/local/etc/redis".into();
+            assert_eq!(at(OwnKind::Redis, &relative, &limit()), here, "{name}");
+        }
+        // Not a path, or one that leaves the folder.
+        for text in ["redis-server $CONF", "redis-server /usr/local/etc/redis/../../x.conf", "redis-server --port 0", "echo"] {
+            assert_eq!(at(OwnKind::Redis, &c(&["sh", "-c", text], &conf), &limit()), Err("own-problem-command"), "{text}");
+        }
+        let limited = c(&["sh", "-c", "redis-server /usr/local/etc/redis/redis.conf --maxmemory 0"], &conf);
+        assert_eq!(at(OwnKind::Redis, &limited, &limit()), Err("own-problem-command"));
         // A file inside the image is not the NAS's.
         assert_eq!(at(OwnKind::Redis, &c(&["redis-server", "/etc/redis.conf"], &conf), &limit()), command);
         assert_eq!(at(OwnKind::Redis, &c(&["/start.sh"], &[]), &limit()), Err("own-problem-command"));
@@ -845,6 +906,10 @@ mod tests {
         let redis: BTreeMap<String, serde_json::Value> =
             [("redis".to_string(), serde_json::json!({ "host": "tcp://cache", "port": "6380" }))].into();
         assert_eq!(used(OwnKind::Redis, &redis, "x", "app").map(|u| (u.host, u.port)), Some(("cache".into(), 6380)));
+        for host in ["/run/x/redis.sock", "unix:///run/x/redis.sock", "unix:/run/x/redis.sock"] {
+            let redis: BTreeMap<String, serde_json::Value> = [("redis".to_string(), serde_json::json!({ "host": host }))].into();
+            assert_eq!(used(OwnKind::Redis, &redis, "x", "").map(|u| (u.host, u.port)), Some(("/run/x/redis.sock".into(), 0)));
+        }
     }
 
     #[test]

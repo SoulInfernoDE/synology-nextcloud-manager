@@ -403,6 +403,7 @@ impl Nas {
                     project: "stack".into(),
                     service: if redis { "cache" } else { "db" }.into(),
                     config_files: vec![file.clone()],
+                    ..OwnContainer::default()
                 };
                 let refused = |e: &str| HelperError::Failed { code: e.into(), log: String::new() };
                 let after = place(*kind, &c, values).and_then(|p| apply(*kind, &c, &p, &self.own_compose, values)).map_err(refused)?;

@@ -109,6 +109,9 @@ pub struct InstanceRecord {
     /// of 0.6.9 or later looked once.
     #[serde(default)]
     pub reported: Option<std::collections::BTreeSet<String>>,
+    /// Version of the manager that made the findings.
+    #[serde(default)]
+    pub checked_with: String,
 }
 
 impl InstanceRecord {

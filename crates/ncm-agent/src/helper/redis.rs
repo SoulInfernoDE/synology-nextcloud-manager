@@ -168,7 +168,9 @@ impl ContainerInfo {
             folder: label("com.docker.compose.project.working_dir"),
             env_file: Some(label("com.docker.compose.project.environment_file")).filter(|f| !f.is_empty()),
             own: ncm_core::own_service::OwnContainer {
+                entrypoint: list("/Config/Entrypoint").iter().filter_map(Value::as_str).map(str::to_string).collect(),
                 command: list("/Config/Cmd").iter().filter_map(Value::as_str).map(str::to_string).collect(),
+                workdir: text("/Config/WorkingDir"),
                 binds: list("/Mounts")
                     .iter()
                     .filter(|m| m.get("Type").and_then(Value::as_str) == Some("bind"))
@@ -204,7 +206,7 @@ impl ContainerInfo {
     }
 
     pub(super) fn is_redis(&self) -> bool {
-        self.image.split(['/', ':', '@']).any(|part| part == "redis" || part.starts_with("redis-"))
+        self.image.split(['/', ':', '@']).any(|part| matches!(part, "redis" | "valkey") || part.starts_with("redis-"))
     }
 
     pub(super) fn is_database(&self) -> bool {

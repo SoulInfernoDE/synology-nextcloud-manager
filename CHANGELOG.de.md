@@ -4,6 +4,28 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.15
+
+- Behoben: **Der Knopf „Einarbeiten“ fehlte nach einem Update des Managers.**
+  Die Seiten zeigten die Befunde der alten Version bis zur nächsten
+  regelmäßigen Prüfung, und das kann einen Tag dauern. Der Manager prüft jetzt
+  gleich nach dem eigenen Update von selbst neu.
+- **Kann der Manager einen Wert nicht einarbeiten, steht der Grund direkt am
+  Befund**, nicht mehr nur unter „So geht es“. Das gilt auch, wenn er unter der
+  Adresse in der `config.php` keinen Container findet; bisher sagte er dazu
+  nichts. Ist die Installation noch nicht übernommen, sagt die Seite auch das.
+- „Einarbeiten“ geht jetzt auch bei einem Redis, das seine `redis.conf` über
+  den Entrypoint, einen Shell-Befehl oder einen relativen Pfad bekommt, bei
+  Valkey, bei einer `redis.conf`, die jeder schreiben darf, wie es auf DSM oft
+  vorkommt, und bei einer Adresse in der Form `unix://`.
+- Behoben: **Der kurze Kopplungscode aus dem Fenster in DSM ging in der App
+  nicht** („Die Anfrage war nicht gültig“), weil er nicht sagt, wo das NAS ist.
+  Die App fragt jetzt dazu nach der Adresse. Ein neuer Knopf in DSM kopiert den
+  ganzen Kopplungstext; damit ist nichts abzutippen.
+- Die App nimmt die Adresse so, wie sie im Browser steht, auch mit Pfad oder
+  ohne `https://`, und sagt, was an einer unbrauchbaren nicht stimmt.
+- Das Kopieren geht auch, wenn DSM unverschlüsselt geöffnet ist.
+
 ## 0.6.14
 
 - Behoben: **Ein Android-Gerät konnte kurz nach dem Einschalten keine Meldungen

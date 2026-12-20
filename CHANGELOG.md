@@ -4,6 +4,28 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.15
+
+- Fixed: **the button "Put in" was missing after an update of the manager.**
+  The pages showed the findings of the old version until the next regular
+  check, which can take a day. The manager now checks again by itself right
+  after its own update.
+- **If the manager cannot put a value in, the reason stands right at the
+  finding**, no longer only under "How to". That includes the case that it
+  finds no container at the address in `config.php`, where it used to say
+  nothing. If the installation is not taken over yet, the page says that too.
+- "Put in" now also works for a Redis that gets its `redis.conf` through the
+  entrypoint, a shell command or a relative path, for Valkey, for a
+  `redis.conf` that everyone may write, as DSM often has it, and for an
+  address written as `unix://`.
+- Fixed: **the short pairing code from the window in DSM did not work in the
+  app** ("The request was not valid"), because it does not say where the NAS
+  is. The app now asks for the address with it. A new button in DSM copies the
+  whole pairing text; with that, nothing has to be typed.
+- The app takes the address as copied from the browser, also with a path or
+  without `https://`, and says what is wrong with one it cannot use.
+- Copying also works where DSM is opened without encryption.
+
 ## 0.6.14
 
 - Fixed: **an Android device could stop getting messages shortly after they

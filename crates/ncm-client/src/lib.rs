@@ -35,6 +35,8 @@ pub const GATEWAY: &str = "/webman/3rdparty/NCManager/api.cgi";
 pub enum Error {
     #[error("invalid address")]
     Address,
+    #[error("incomplete pairing text")]
+    PairingText,
     #[error("the NAS could not be reached: {0}")]
     Network(String),
     #[error("certificate not trusted (SHA-256 {0})")]
@@ -57,7 +59,8 @@ impl Error {
     /// A locale key for the apps.
     pub fn key(&self) -> String {
         match self {
-            Self::Address => "error-invalid".into(),
+            Self::Address => "error-address".into(),
+            Self::PairingText => "error-pairing-text".into(),
             Self::Network(_) | Self::Protocol(_) => "error-network".into(),
             Self::UnknownCertificate(_) | Self::CertificateChanged(_) => "connect-pin-changed".into(),
             Self::SignIn(400..=402) => "error-step-up-wrong".into(),
@@ -314,12 +317,26 @@ impl Client {
 
     /// Pairs a device with the content of the QR code (or the pasted JSON).
     pub async fn pair(payload: &str, name: &str, signer: Arc<dyn Signer>) -> Result<(Self, PairAnswer), Error> {
-        let p: PairingPayload = serde_json::from_str(payload.trim()).map_err(|_| Error::Address)?;
+        let p: PairingPayload = serde_json::from_str(payload.trim()).map_err(|_| Error::PairingText)?;
         let api = url::Url::parse(&p.url).map_err(|_| Error::Address)?;
         let base = format!("{}://{}", api.scheme(), api.host_str().ok_or(Error::Address)?)
             + &api.port().map(|port| format!(":{port}")).unwrap_or_default();
         let pin = (!p.pin.is_empty()).then(|| p.pin.clone());
         Self::with_ways(&base, pin, &p.addresses, &p.pins, Auth::None)?.redeem(&p.code, name, signer).await
+    }
+
+    /// Pairs a device with the short code alone. It says neither where the
+    /// NAS is nor which certificate it has: `base` is typed, and a
+    /// certificate the system does not know has to be confirmed (`pin`).
+    pub async fn pair_with_code(
+        base: &str,
+        pin: Option<String>,
+        code: &str,
+        name: &str,
+        signer: Arc<dyn Signer>,
+    ) -> Result<(Self, PairAnswer), Error> {
+        let code: String = code.split_whitespace().collect();
+        Self::new(base, pin, Auth::None)?.redeem(&code, name, signer).await
     }
 
     /// Trades a pairing code for a pairing of `signer`'s key.

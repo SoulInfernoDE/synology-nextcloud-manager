@@ -322,6 +322,11 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
                 r.kept_known = true;
             }
             r.checked_at = Some(ncm_core::now());
+            // What a container that is just starting does not say is asked
+            // again (see `drift::renew`).
+            if crate::drift::calm(&observed) {
+                r.checked_with = env!("CARGO_PKG_VERSION").into();
+            }
             if deep && crate::drift::calm(&observed) {
                 r.deep_seen = Some(crate::drift::Versions::now(r, &facts, &observed));
             }
@@ -1307,6 +1312,7 @@ fn adopt_imported(app: &App, instance: &InstanceRef, name: &str, p: &Profile, tr
             moved_at: None,
             deep_seen: None,
             reported: None,
+            checked_with: String::new(),
         });
         record.adopted = true;
         record.container.clone_from(&instance.container);
@@ -1633,6 +1639,7 @@ fn discover(run: &Run, roots: &[String]) -> Outcome {
                 moved_at: None,
                 deep_seen: None,
                 reported: None,
+                checked_with: String::new(),
             });
             if !f.instance.php.is_empty() {
                 entry.php.clone_from(&f.instance.php);
@@ -2101,6 +2108,7 @@ fn install(run: &Run, r: &InstallRequest) -> Outcome {
                 moved_at: None,
                 deep_seen: None,
                 reported: None,
+                checked_with: String::new(),
             },
         );
     });

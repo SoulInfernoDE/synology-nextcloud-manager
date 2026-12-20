@@ -137,8 +137,9 @@ der Gruppe `administrators` können ihn nutzen.
 Die Apps für Desktop und Android verbinden sich auf einem von zwei Wegen:
 
 - **Kopplung:** Öffnen Sie im DSM-Fenster *Geräte und Fernzugriff*, schalten
-  Sie den Fernzugriff ein und lassen Sie sich einen Kopplungscode zeigen.
-  Scannen Sie ihn mit dem Telefon oder geben Sie ihn am Computer ein. Die App
+  Sie den Fernzugriff ein und wählen Sie *Gerät koppeln*. Kopieren Sie den
+  Kopplungstext in die App; am Telefon liest ihn die Kamera aus dem QR-Code.
+  Der kurze Code geht auch, dann fragt die App nach der Adresse des NAS. Die App
   erzeugt auf dem Gerät einen Schlüssel (Android Keystore oder der
   Schlüsselbund des Systems) und signiert damit jede Anfrage.
 - **DSM-Konto:** Melden Sie sich mit Ihrem DSM-Administratorkonto und dem

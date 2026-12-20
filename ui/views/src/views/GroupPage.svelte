@@ -79,6 +79,7 @@
   {/if}
 
   {#if open.length === 0}<p class="notice good">{t('findings-empty')}</p>{/if}
+  {#if !adopted && open.length > 0}<p class="notice">{t('group-not-adopted')}</p>{/if}
   <!-- Two findings may name the same thing: the position makes them differ. -->
   {#each open as f, i (`${f.id} ${i}`)}
     <FindingCard finding={f} onfix={adopted ? () => fix(f) : undefined} />

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Guide } from '../api/types';
+  import { copyText } from '../copy';
   import { t } from '../i18n.svelte';
   import { useState, type Page } from '../state.svelte';
 
@@ -11,13 +12,8 @@
   let copied = $state(-1);
 
   async function copy(text: string, i: number) {
-    try {
-      await navigator.clipboard.writeText(text);
-      copied = i;
-      setTimeout(() => (copied = -1), 2000);
-    } catch {
-      copied = -1;
-    }
+    copied = (await copyText(text)) ? i : -1;
+    setTimeout(() => (copied = -1), 2000);
   }
 </script>
 

@@ -372,6 +372,16 @@ Socket, den `config.php` nennt.
   Der Sperrbildschirm zeigt keine Einzelheiten, wenn das Gerät sie verbirgt.
 - Die App enthält keine Google-Bibliothek und kein Google-Projekt.
 
+## Änderungen in 0.6.15
+
+- Eine `redis.conf`, die jeder schreiben darf, wird für „Einarbeiten“ jetzt
+  angenommen. Sie wird nur von Redis in seinem Container gelesen, und die
+  Vorschau zeigt die Änderung. Compose-Dateien, die jeder schreiben darf,
+  bleiben abgelehnt, weil Compose sie als root ausführt.
+- Die Kopplung mit dem kurzen Code fragt nach der Adresse. Der Code enthält
+  keinen Fingerabdruck; ein Zertifikat, das das Gerät nicht kennt, wird
+  deshalb angezeigt und muss bestätigt werden, bevor der Code gesendet wird.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

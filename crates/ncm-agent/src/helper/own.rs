@@ -25,20 +25,44 @@ use super::redis::{ContainerInfo, container_of, containers, resolved};
 
 const DOCKER: &str = "/usr/local/bin/docker";
 /// Seconds a service may take to write its data before it is stopped hard.
-const STOP_SECONDS: &str = "180";
+/// Redis has little to write, and started by a shell it never hears that it
+/// should stop: the whole time passes.
+fn stop_seconds(kind: OwnKind) -> u32 {
+    match kind {
+        OwnKind::Redis => 30,
+        OwnKind::Database => 180,
+    }
+}
+
+fn longest() -> u32 {
+    stop_seconds(OwnKind::Database)
+}
 
 /// How the container starts again with its new settings.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "how", rename_all = "snake_case")]
 pub enum Start {
-    Restart { container: String },
-    Recreate { container: String, project: String, folder: String, file: String, env_file: Option<String>, service: String },
+    Restart {
+        container: String,
+        #[serde(default = "longest")]
+        stop: u32,
+    },
+    Recreate {
+        container: String,
+        project: String,
+        folder: String,
+        file: String,
+        env_file: Option<String>,
+        service: String,
+        #[serde(default = "longest")]
+        stop: u32,
+    },
 }
 
 impl Start {
     fn container(&self) -> &str {
         match self {
-            Self::Restart { container } | Self::Recreate { container, .. } => container,
+            Self::Restart { container, .. } | Self::Recreate { container, .. } => container,
         }
     }
 
@@ -55,9 +79,9 @@ impl Start {
     /// Starts the service with what its files say now and waits for it.
     pub fn run(&self) -> Result<(), String> {
         let args = match self {
-            Self::Restart { container } => ["restart", "-t", STOP_SECONDS, container].map(String::from).to_vec(),
-            Self::Recreate { service, .. } => self
-                .compose(&["up", "-d", "--no-deps", "--no-build", "--pull", "never", "-t", STOP_SECONDS, service])
+            Self::Restart { container, stop } => ["restart", "-t", &stop.to_string(), container].map(String::from).to_vec(),
+            Self::Recreate { service, stop, .. } => self
+                .compose(&["up", "-d", "--no-deps", "--no-build", "--pull", "never", "-t", &stop.to_string(), service])
                 .ok_or("own-failed")?,
         };
         let out = Run::new(DOCKER, args).timeout(600).run();
@@ -147,28 +171,39 @@ impl Prepared {
     }
 }
 
-/// The user's own container an installation reaches at `used`.
+/// The container an installation reaches at `used`, whoever runs it.
 fn find<'a>(kind: OwnKind, used: &RedisUse, all: &'a [ContainerInfo]) -> Option<&'a ContainerInfo> {
     let list: Vec<&ContainerInfo> = all.iter().filter(|c| if kind == OwnKind::Redis { c.is_redis() } else { c.is_database() }).collect();
     let app = all.iter().find(|c| !used.container.is_empty() && c.name == used.container);
     let port = if kind == OwnKind::Redis { 6379 } else { 3306 };
-    container_of(&resolved(used), app, &list, port).map(|i| list[i]).filter(|c| !c.managed)
+    container_of(&resolved(used), app, &list, port).map(|i| list[i])
 }
 
 fn sha(text: &str) -> String {
     hex::encode(Sha256::digest(text.as_bytes()))
 }
 
-/// A settings file of the NAS: on a volume, no link, and not writable for
-/// everyone (a world-writable file says nothing about who wrote it).
-fn read_settings(path: &Path) -> Result<Option<String>, String> {
+fn find_own<'a>(kind: OwnKind, used: &RedisUse, all: &'a [ContainerInfo]) -> Result<&'a ContainerInfo, String> {
+    find(kind, used, all).filter(|c| !c.managed).ok_or_else(|| "own-problem-missing".into())
+}
+
+/// Whether a file everyone may write is taken. Not a Compose file, which
+/// Compose carries out as root, and not one of MariaDB, which ignores it.
+/// What a `redis.conf` says only concerns Redis in its container.
+fn shared_is_fine(kind: OwnKind, start: &Start) -> bool {
+    kind == OwnKind::Redis && matches!(start, Start::Restart { .. })
+}
+
+/// A settings file of the NAS: on a volume, no link, and, unless `shared`,
+/// not writable for everyone.
+fn read_settings(path: &Path, shared: bool) -> Result<Option<String>, String> {
     let text = path.to_string_lossy();
     if !ncm_core::validate::valid_volume_path(&text) {
         return Err("own-problem-file".into());
     }
     match std::fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Ok(m) if m.file_type().is_file() && m.mode() & 0o002 == 0 && m.len() < 1 << 20 => {
+        Ok(m) if m.file_type().is_file() && (shared || m.mode() & 0o002 == 0) && m.len() < 1 << 20 => {
             std::fs::read_to_string(path).map(Some).map_err(|_| "own-problem-file".into())
         }
         _ => Err("own-problem-file".into()),
@@ -187,7 +222,6 @@ fn prepare(kind: OwnKind, c: &ContainerInfo, values: &Values) -> Result<Prepared
             Ok::<_, std::io::Error>(std::fs::canonicalize(named.parent().unwrap_or(named))?.join(named.file_name().unwrap_or_default()))
         })
         .map_err(|_| "own-problem-file")?;
-    let before = read_settings(&path)?;
     let start = if matches!(place, Place::Command { .. }) {
         let start = Start::Recreate {
             container: c.name.clone(),
@@ -196,6 +230,7 @@ fn prepare(kind: OwnKind, c: &ContainerInfo, values: &Values) -> Result<Prepared
             file: path.to_string_lossy().into_owned(),
             env_file: c.env_file.clone(),
             service: c.own.service.clone(),
+            stop: stop_seconds(kind),
         };
         let out = Run::new(DOCKER, start.compose(&["config", "--hash", &c.own.service]).unwrap_or_default()).timeout(60).run();
         let hash = out.stdout.lines().find_map(|l| l.strip_prefix(&c.own.service)).map(str::trim).unwrap_or_default().to_string();
@@ -208,8 +243,9 @@ fn prepare(kind: OwnKind, c: &ContainerInfo, values: &Values) -> Result<Prepared
         }
         start
     } else {
-        Start::Restart { container: c.name.clone() }
+        Start::Restart { container: c.name.clone(), stop: stop_seconds(kind) }
     };
+    let before = read_settings(&path, shared_is_fine(kind, &start))?;
     if before.is_none() && !matches!(place, Place::Own { .. }) {
         return Err("own-problem-file".into());
     }
@@ -232,12 +268,18 @@ fn prepare(kind: OwnKind, c: &ContainerInfo, values: &Values) -> Result<Prepared
 /// be put in. Reads only.
 pub fn look(o: &ncm_api::Observed, container: &str) -> (Option<OwnServiceInfo>, Option<OwnServiceInfo>) {
     let uses = [OwnKind::Redis, OwnKind::Database].map(|k| own_service::used(k, &o.system_config, "", container));
-    if uses.iter().all(Option::is_none) || !Path::new(DOCKER).exists() {
+    if uses.iter().all(Option::is_none) {
         return (None, None);
     }
-    let all = containers();
+    let all = if Path::new(DOCKER).exists() { containers() } else { Vec::new() };
     let [redis, database] = [(OwnKind::Redis, &uses[0]), (OwnKind::Database, &uses[1])].map(|(kind, used)| {
-        let c = find(kind, used.as_ref()?, &all)?;
+        let Some(c) = find(kind, used.as_ref()?, &all) else {
+            // Said, so that nobody looks for a button that cannot be there.
+            return Some(OwnServiceInfo { problem: Some("own-problem-not-found".into()), ..OwnServiceInfo::default() });
+        };
+        if c.managed {
+            return None;
+        }
         // Any value shows whether the way is open.
         let sample: Values = match kind {
             OwnKind::Redis => vec![("maxmemory".into(), "512mb".into())],
@@ -259,7 +301,7 @@ pub fn look(o: &ncm_api::Observed, container: &str) -> (Option<OwnServiceInfo>, 
 /// The change as a preview.
 pub fn preview(kind: OwnKind, used: &RedisUse, values: &Values) -> Result<Value, String> {
     let all = containers();
-    let p = prepare(kind, find(kind, used, &all).ok_or("own-problem-missing")?, values)?;
+    let p = prepare(kind, find_own(kind, used, &all)?, values)?;
     let before = p.before.clone().unwrap_or_default();
     serde_json::to_value(OwnChange {
         container: p.info.container.clone(),
@@ -290,7 +332,7 @@ fn put(path: &Path, text: Option<&[u8]>) -> Result<(), String> {
 pub fn apply(kind: OwnKind, used: &RedisUse, values: &Values, digest: &str, backup: &str) -> Result<Value, String> {
     use base64::Engine;
     let all = containers();
-    let p = prepare(kind, find(kind, used, &all).ok_or("own-problem-missing")?, values)?;
+    let p = prepare(kind, find_own(kind, used, &all)?, values)?;
     if p.digest() != digest {
         return Err("own-changed".into());
     }
@@ -322,11 +364,27 @@ pub fn apply(kind: OwnKind, used: &RedisUse, values: &Values, digest: &str, back
 pub fn undo(u: &Undo) -> Result<(), String> {
     use base64::Engine;
     let path = Path::new(&u.path);
-    let now = read_settings(path)?.unwrap_or_default();
+    // The same file was taken when it was written.
+    let now = read_settings(path, matches!(u.start, Start::Restart { .. }))?.unwrap_or_default();
     if sha(&now) != u.after {
         return Err("own-changed-since".into());
     }
     let before = u.before.as_ref().map(|b| base64::engine::general_purpose::STANDARD.decode(b)).transpose().map_err(|e| e.to_string())?;
     put(path, before.as_deref())?;
     u.start.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_undo_waits_as_long_as_the_change_did() {
+        let start = Start::Restart { container: "cache".into(), stop: stop_seconds(OwnKind::Redis) };
+        let kept: Start = serde_json::from_value(serde_json::to_value(&start).unwrap()).unwrap();
+        assert_eq!(kept, start);
+        // Written before 0.6.15: without a time, so the longest one.
+        let old: Start = serde_json::from_value(json!({ "how": "restart", "container": "cache" })).unwrap();
+        assert_eq!(old, Start::Restart { container: "cache".into(), stop: 180 });
+    }
 }

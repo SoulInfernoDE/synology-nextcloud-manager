@@ -98,6 +98,20 @@ async fn saved_connection(app: AppHandle, conn: State<'_, Connection>) -> Result
     Ok(Some(info(&saved)))
 }
 
+/// The certificate the user confirmed for an address before.
+fn confirmed(app: &AppHandle, url: &str) -> Option<String> {
+    saved::load(app).filter(|s| s.base.trim_end_matches('/') == url.trim_end_matches('/')).and_then(|s| s.pin)
+}
+
+/// DSM's own certificate: the page shows its fingerprint and the user
+/// confirms it once.
+fn ask_certificate(e: &ncm_client::Error) -> String {
+    match e {
+        ncm_client::Error::UnknownCertificate(fingerprint) => format!("certificate:{fingerprint}"),
+        other => other.key(),
+    }
+}
+
 #[tauri::command]
 async fn connect_account(
     app: AppHandle,
@@ -108,14 +122,7 @@ async fn connect_account(
     otp: Option<String>,
     pair_as: Option<String>,
 ) -> Result<ConnectionInfo, String> {
-    let pin = saved::load(&app).filter(|s| s.base.trim_end_matches('/') == url.trim_end_matches('/')).and_then(|s| s.pin);
-    let client = match Client::sign_in(&url, pin, &user, &password, otp.as_deref()).await {
-        Err(ncm_client::Error::UnknownCertificate(fingerprint)) => {
-            // DSM's own certificate: the user confirms its fingerprint once.
-            return Err(format!("certificate:{fingerprint}"));
-        }
-        other => other.map_err(|e| e.key())?,
-    };
+    let client = Client::sign_in(&url, confirmed(&app, &url), &user, &password, otp.as_deref()).await.map_err(|e| ask_certificate(&e))?;
     // A pairing that fails never costs the sign-in: the devices page offers it again.
     let (client, not_paired) = match pair_as {
         None => (client, None),
@@ -183,9 +190,19 @@ async fn trust_certificate(app: AppHandle, url: String, fingerprint: String) -> 
 }
 
 #[tauri::command]
-async fn connect_pairing(app: AppHandle, conn: State<'_, Connection>, payload: String, name: String) -> Result<ConnectionInfo, String> {
-    let signer = signer(&app).await.map_err(|e| e.to_string())?;
-    let (client, _answer) = Client::pair(&payload, &name, signer).await.map_err(|e| e.key())?;
+async fn connect_pairing(
+    app: AppHandle,
+    conn: State<'_, Connection>,
+    payload: String,
+    name: String,
+    url: Option<String>,
+) -> Result<ConnectionInfo, String> {
+    let signer = signer(&app).await.map_err(|_| "connect-keychain".to_string())?;
+    // The whole text knows the way to the NAS, the short code does not.
+    let (client, _answer) = match url {
+        None => Client::pair(&payload, &name, signer).await.map_err(|e| e.key())?,
+        Some(url) => Client::pair_with_code(&url, confirmed(&app, &url), &payload, &name, signer).await.map_err(|e| ask_certificate(&e))?,
+    };
     keep(&app, &conn, client).await
 }
 

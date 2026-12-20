@@ -32,6 +32,9 @@
     {/if}
     {#if finding.own_choice}<p class="small muted">{t('finding-own-choice')}</p>{/if}
     {#if open}<p class="why">{t(why, finding.args)}</p>{/if}
+    {#if finding.guide?.note && !guided}
+      <p class="small"><strong>{t('own-problem')}</strong> {t(finding.guide.note)}</p>
+    {/if}
     {#if guided && finding.guide}<GuideBox guide={finding.guide} />{/if}
     <div class="row">
       {#if finding.severity !== 'ok'}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Device, PairingOffer } from '../api/types';
+  import { copyText } from '../copy';
   import MessagesCard from '../components/MessagesCard.svelte';
   import Qr from '../components/Qr.svelte';
   import { ago, date, t } from '../i18n.svelte';
@@ -64,6 +65,17 @@
       return [];
     }
   });
+
+  let copied = $state(false);
+  let copyFailed = $state(false);
+  let shown = $state(false);
+  async function copyOffer() {
+    copied = await copyText(offer?.qr ?? '');
+    copyFailed = !copied;
+    // Then it can be marked and copied by hand.
+    shown ||= copyFailed;
+    if (copied) setTimeout(() => (copied = false), 2000);
+  }
 
   async function pair() {
     if (!(await s.ensureStepUp())) return;
@@ -183,23 +195,32 @@
         <div class="row" style="align-items: flex-start">
           <Qr text={offer.qr} label={t('devices-pair')} />
           <div class="stack">
-            <span class="muted small">{t('devices-code')}</span>
-            <code class="code">{offer.code}</code>
+            <div>
+              <button class="btn primary" onclick={copyOffer}
+                >{copied ? t('settings-db-copied') : t('devices-copy')}</button
+              >
+            </div>
+            {#if copyFailed}<p class="small" role="alert">{t('devices-copy-failed')}</p>{/if}
             <span class="muted small">{t('devices-expires', { date: date(offer.expires_at) })}</span
             >
+            <span class="muted small">{t('devices-code')}</span>
+            <code class="code">{offer.code}</code>
             <span class="muted small">{t('devices-ways')}</span>
             <ol class="small ways">
               {#each ways as a, i (i)}<li><code>{a}</code></li>{/each}
             </ol>
           </div>
         </div>
-        <details>
-          <summary>{t('devices-pair-nas')}</summary>
+        <details bind:open={shown}>
+          <summary>{t('devices-text')}</summary>
           <p class="muted small">{t('devices-pair-nas-text')}</p>
-          <textarea class="code" rows="3" readonly value={offer.qr}></textarea>
-          <button class="btn small" onclick={() => navigator.clipboard.writeText(offer?.qr ?? '')}
-            >{t('action-copy')}</button
-          >
+          <textarea
+            class="code"
+            rows="3"
+            readonly
+            aria-label={t('devices-text')}
+            value={offer.qr}
+            onfocus={(e) => e.currentTarget.select()}></textarea>
         </details>
       {:else}
         <div><button class="btn primary" onclick={pair}>{t('devices-pair')}</button></div>

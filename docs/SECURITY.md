@@ -350,6 +350,16 @@ its empty database through the socket that `config.php` names.
   details if the device hides them.
 - The app contains no Google library and no Google project.
 
+## Changes in 0.6.15
+
+- A `redis.conf` that everyone may write is now accepted for "Put in". It is
+  only read by Redis inside its container, and the preview shows the change.
+  Compose files that everyone may write stay refused, as Compose carries them
+  out as root.
+- Pairing with the short code asks for the address. The code holds no
+  fingerprint, so a certificate the device does not know is shown and has to
+  be confirmed before the code is sent.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

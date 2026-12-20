@@ -325,7 +325,9 @@ PHP 8.4 and Container Manager. Scenarios:
     command of the service. Applied, the values are in effect; undo gives the
     same file byte for byte, with the same access list. A value the service
     does not start with ends with the old file and a running service. A
-    Compose file with other changes is refused with the reason.
+    Compose file with other changes is refused with the reason. The reason
+    stands at the finding; after an update of the manager the findings are
+    made anew within a minute.
 45. **Address from the internet:** the pairing code lists the local address
     first and the internet address last. If nobody answers at the first
     address, the app pairs at the next one. A paired app learns a changed

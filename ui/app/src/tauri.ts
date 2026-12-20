@@ -75,8 +75,9 @@ export const connectAccount = (
   otp: string | null,
   pairAs: string | null,
 ) => invoke<Connection>('connect_account', { url, user, password, otp, pairAs });
-export const connectPairing = (payload: string, name: string) =>
-  invoke<Connection>('connect_pairing', { payload, name });
+/** `url`: where the NAS is, for the short code, which does not say it. */
+export const connectPairing = (payload: string, name: string, url: string | null) =>
+  invoke<Connection>('connect_pairing', { payload, name, url });
 export const disconnect = () => invoke<void>('disconnect');
 export const trustCertificate = (url: string, fingerprint: string) =>
   invoke<void>('trust_certificate', { url, fingerprint });

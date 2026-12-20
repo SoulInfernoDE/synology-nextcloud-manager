@@ -23,6 +23,9 @@ use crate::state::InstanceRecord;
 /// How long after the start the first look is taken: containers are up and
 /// the DSM task for background jobs has run by then.
 const FIRST_LOOK: Duration = Duration::from_secs(600);
+/// Seconds before each try to renew the findings after an update of the
+/// manager. The first one soon, as somebody is probably watching.
+const RENEW_LOOKS: [u64; 6] = [3, 10, 30, 60, 120, 300];
 /// Between two looks while something is not ready yet.
 const NEXT_LOOK: Duration = Duration::from_secs(300);
 /// Looks before the regular schedule takes over (about two hours).
@@ -253,7 +256,42 @@ pub fn look(app: &App) -> Look {
     if ready { Look::Check } else { Look::Later }
 }
 
+/// Installations whose findings were made by another version of the manager:
+/// they lack what this one can tell or fix.
+fn outdated(app: &App) -> Vec<String> {
+    let ids = watched(app);
+    app.store.read(|s| {
+        ids.into_iter()
+            .filter(|id| s.instances.get(id).is_some_and(|r| r.checked_at.is_some() && r.checked_with != env!("CARGO_PKG_VERSION")))
+            .collect()
+    })
+}
+
+/// After an update of the manager: the findings are made anew, quietly. A
+/// new problem among them is told by the next regular check. `false` if
+/// something is left to do.
+pub fn renew(app: &App) -> bool {
+    if outdated(app).is_empty() {
+        return true;
+    }
+    if busy(app) {
+        return false;
+    }
+    for id in outdated(app) {
+        if check(app, &id, false).is_err() {
+            return false;
+        }
+    }
+    outdated(app).is_empty()
+}
+
 fn after_start(app: &Arc<App>) {
+    for wait in RENEW_LOOKS {
+        std::thread::sleep(Duration::from_secs(wait));
+        if renew(app) {
+            break;
+        }
+    }
     let mut wait = FIRST_LOOK;
     for _ in 0..LOOKS {
         std::thread::sleep(wait);
