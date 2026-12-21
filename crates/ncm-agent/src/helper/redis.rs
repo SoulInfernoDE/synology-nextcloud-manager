@@ -139,6 +139,8 @@ pub(super) struct ContainerInfo {
     pub(super) image_id: String,
     pub(super) managed: bool,
     pub(super) running: bool,
+    /// `MARIADB_AUTO_UPGRADE` is set: the image upgrades the data at the start.
+    pub(super) auto_upgrade: bool,
     /// Compose's hash of the settings the container was made with.
     pub(super) hash: String,
     /// Folder of the Compose project, and its file of variables if named.
@@ -185,6 +187,10 @@ impl ContainerInfo {
                     .collect(),
             },
             running: text("/State/Status") == "running",
+            auto_upgrade: list("/Config/Env").iter().filter_map(Value::as_str).any(|e| {
+                e.split_once('=')
+                    .is_some_and(|(k, v)| k == "MARIADB_AUTO_UPGRADE" && matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            }),
             project: label("com.docker.compose.project"),
             service: label("com.docker.compose.service"),
             mounts: list("/Mounts").iter().filter_map(|m| m.get("Source").and_then(Value::as_str)).map(real_path).collect(),
@@ -265,6 +271,43 @@ pub(super) fn container_of(u: &RedisUse, app: Option<&ContainerInfo>, redis: &[&
     redis
         .iter()
         .position(|c| c.name == u.host || app.is_some_and(|a| !a.project.is_empty() && a.project == c.project && c.service == u.host))
+}
+
+/// Tags of an official image on Docker Hub, read without an account: the
+/// newest ones and those whose name contains one of `names`.
+pub fn image_tags(repo: ncm_core::images::Repo, names: &[String]) -> Result<Value, String> {
+    let base = format!("https://hub.docker.com/v2/namespaces/library/repositories/{}/tags?page_size=100", repo.name());
+    let mut found: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for (n, url) in std::iter::once(base.clone()).chain(names.iter().map(|name| format!("{base}&name={name}"))).enumerate() {
+        // A page is larger than the output the helper usually keeps: curl
+        // limits it itself, and its time limit ends it.
+        let out = std::process::Command::new("/usr/bin/curl")
+            .args(["-fsS", "--proto", "=https", "--max-time", "15", "--max-filesize", "4000000", url.as_str()])
+            .stdin(std::process::Stdio::null())
+            .output();
+        let Some(out) = out.ok().filter(|o| o.status.success()) else {
+            // Without the first answer the others will not come either.
+            if n == 0 {
+                return Err("hub-unreachable".into());
+            }
+            continue;
+        };
+        let page: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("hub-answer: {e}"))?;
+        for t in page.get("results").and_then(Value::as_array).into_iter().flatten() {
+            let name = t.get("name").and_then(Value::as_str).unwrap_or_default();
+            let digest = t
+                .get("digest")
+                .and_then(Value::as_str)
+                .filter(|d| !d.is_empty())
+                .or_else(|| t.pointer("/images/0/digest").and_then(Value::as_str))
+                .unwrap_or_default();
+            if ncm_core::images::valid_tag(name) && !digest.is_empty() {
+                found.insert(name.to_string(), digest.to_string());
+            }
+        }
+    }
+    let tags: Vec<ncm_core::images::HubTag> = found.into_iter().map(|(name, digest)| ncm_core::images::HubTag { name, digest }).collect();
+    serde_json::to_value(tags).map_err(|e| e.to_string())
 }
 
 /// Keeps the password from `config.php` for a Redis of the user's own.

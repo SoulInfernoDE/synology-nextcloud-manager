@@ -102,6 +102,10 @@ pub struct Nas {
     pub import_fails: Option<ncm_core::protocol::MoveImportPart>,
     /// What the helper has on record of imports.
     pub import_records: Vec<Value>,
+    /// Tags of the official images on Docker Hub, by repository.
+    pub hub: BTreeMap<String, Vec<ncm_core::images::HubTag>>,
+    /// The version each image brings.
+    pub image_versions: BTreeMap<String, String>,
 }
 
 impl Nas {
@@ -599,6 +603,45 @@ impl Nas {
                     "file": file, "offset": offset, "size": bytes.len(),
                     "data": base64::engine::general_purpose::STANDARD.encode(&bytes[start..end]), "eof": end >= bytes.len(),
                 }))
+            }
+            Request::ImageTags { repo, .. } => match self.hub.get(repo.name()) {
+                Some(tags) => ok(serde_json::to_value(tags).unwrap_or_default()),
+                None => Err(HelperError::Failed { code: "hub-unreachable".into(), log: String::new() }),
+            },
+            Request::ServicePreview { kind, image, .. } | Request::ServiceApply { kind, image, .. } => {
+                let service = if *kind == ncm_core::own_service::OwnKind::Redis {
+                    ncm_api::ServiceKind::Cache
+                } else {
+                    ncm_api::ServiceKind::Database
+                };
+                let refused = |e: &str| HelperError::Failed { code: e.into(), log: String::new() };
+                let current = self
+                    .observed
+                    .service_images
+                    .iter()
+                    .find(|i| i.service == service)
+                    .cloned()
+                    .ok_or_else(|| refused("own-problem-missing"))?;
+                let digest = ncm_core::pairing::certificate_pin(format!("{}{image}", current.image).as_bytes());
+                if let Request::ServiceApply { digest: asked, .. } = request {
+                    if *asked != digest {
+                        return Err(refused("own-changed"));
+                    }
+                    let version = self.image_versions.get(image).cloned().ok_or_else(|| refused("service-pull-failed"))?;
+                    for i in self.observed.service_images.iter_mut().filter(|i| i.service == service) {
+                        i.image.clone_from(image);
+                    }
+                    match service {
+                        ncm_api::ServiceKind::Database => {
+                            self.observed.database.as_mut().map(|d| d.version = Some(format!("{version}-MariaDB")))
+                        }
+                        ncm_api::ServiceKind::Cache => self.observed.redis.as_mut().map(|r| r.version = Some(version)),
+                    };
+                    return ok(json!({ "changed": true }));
+                }
+                let diff =
+                    if current.image == *image { String::new() } else { format!("-    image: {}\n+    image: {image}\n", current.image) };
+                ok(json!({ "container": current.container, "file": "/volume1/docker/stack/compose.yaml", "diff": diff, "digest": digest }))
             }
             Request::MovePackageDelete { dir } => match self.move_packages.remove(dir) {
                 Some(_) => {

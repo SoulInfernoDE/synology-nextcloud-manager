@@ -121,10 +121,11 @@ export class Api {
   apply = (id: string, plan: string) =>
     this.call<T.Job>('POST', `/api/v1/instances/${id}/apply`, { plan });
   updateInfo = (id: string) => this.call<T.UpdateInfo>('GET', `/api/v1/instances/${id}/update`);
-  update = (id: string, backupDatabase: boolean) =>
+  update = (id: string, backupDatabase: boolean, services = false) =>
     this.call<T.Job>('POST', `/api/v1/instances/${id}/update`, {
       target_major: null,
       backup_database: backupDatabase,
+      services,
     });
   backups = (id: string) => this.call<T.Backup[]>('GET', `/api/v1/instances/${id}/backups`);
   restore = (id: string, backup: string) =>

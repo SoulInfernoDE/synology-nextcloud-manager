@@ -156,6 +156,7 @@ pub fn check(o: &Observed, p: &Profile, facts: &SystemFacts) -> Vec<Rated> {
     }
     performance(&mut c);
     database(&mut c);
+    services(&mut c);
     security(&mut c);
     logs(&mut c);
     after_update(&mut c);
@@ -493,6 +494,22 @@ fn redis_memory(c: &mut Ctx<'_>, r: &ncm_api::RedisInfo) {
     }
 }
 
+/// Newer images for the database and Redis containers.
+fn services(c: &mut Ctx<'_>) {
+    for u in &c.o.service_updates {
+        let group = if u.service == ncm_api::ServiceKind::Database { Group::Database } else { Group::Performance };
+        c.add(
+            crate::images::finding_id(u.service),
+            group,
+            Severity::Info,
+            Some(u.from.clone()),
+            Some(u.to.clone()),
+            None,
+            &[("container", u.container.clone()), ("image", u.image.clone())],
+        );
+    }
+}
+
 fn database(c: &mut Ctx<'_>) {
     let g = Group::Database;
     if c.o.db_missing.is_empty() {
@@ -507,6 +524,9 @@ fn database(c: &mut Ctx<'_>) {
             Some(Fix::DbIndices),
             &[("count", c.o.db_missing.len().to_string())],
         );
+    }
+    if let Some(error) = &c.o.database_error {
+        c.add("db.unreachable", g, Severity::Warning, Some(error.clone()), None, None, &[]);
     }
     let Some(db) = &c.o.database else { return };
     let managed = matches!(c.p.database.kind, DatabaseKind::MariadbContainer | DatabaseKind::Mariadb10Package);

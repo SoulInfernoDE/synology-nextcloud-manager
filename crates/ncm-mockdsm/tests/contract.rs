@@ -2668,3 +2668,127 @@ async fn api_fuzzing() {
         ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
     }
 }
+
+/// Newer images for the database and Redis: up to what Nextcloud
+/// recommends, with a preview and the password, a backup before a MariaDB
+/// upgrade, and in one step with "Update Nextcloud".
+#[tokio::test(flavor = "multi_thread")]
+async fn service_images_stay_within_the_recommendation() {
+    use ncm_core::images::HubTag;
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let tags = |list: &[(&str, &str)]| list.iter().map(|(n, d)| HubTag { name: (*n).into(), digest: (*d).into() }).collect::<Vec<_>>();
+    {
+        let mut nas = mock.nas.lock().unwrap();
+        nas.hub.insert(
+            "mariadb".into(),
+            tags(&[
+                ("latest", "d13"),
+                ("13.1.2", "d13"),
+                ("12.3", "d12"),
+                ("12.3.4", "d12"),
+                ("11.8", "d118"),
+                ("11.8.10", "d118"),
+                ("11.8.9", "d1189"),
+            ]),
+        );
+        nas.hub.insert("redis".into(), tags(&[("latest", "r812"), ("8.12.2", "r812"), ("8.2.1", "r821")]));
+        nas.image_versions.extend(
+            [("mariadb:11.8.10", "11.8.10"), ("mariadb:12.3", "12.3.4"), ("redis:latest", "8.12.2")].map(|(k, v)| (k.into(), v.into())),
+        );
+        let o = &mut nas.observed;
+        o.system_config.insert("dbhost".into(), json!("localhost:/volume1/docker/stack/sockets/mysqld.sock"));
+        o.system_config.insert("redis".into(), json!({ "host": "/volume1/docker/stack/sockets/redis.sock", "port": 0 }));
+        o.database = Some(ncm_api::DatabaseInfo { kind: "mysql".into(), version: Some("11.8.9-MariaDB".into()), ..Default::default() });
+        o.redis = Some(ncm_api::RedisInfo { version: Some("8.2.1".into()), ..Default::default() });
+        let image = |service, container: &str, image: &str| ncm_api::ServiceImage {
+            service,
+            container: container.into(),
+            image: image.into(),
+            managed: false,
+            auto_upgrade: true,
+            problem: None,
+        };
+        o.service_images = vec![
+            image(ncm_api::ServiceKind::Database, "my-db", "mariadb:11.8.9"),
+            image(ncm_api::ServiceKind::Cache, "my-cache", "redis:latest"),
+        ];
+        // The database does not answer for a moment: said, not hidden.
+        o.database_error = Some("PDOException".into());
+    }
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/adopt"), None).await.unwrap().status, 200);
+    let check = async || {
+        let job = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+        assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+        c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body
+    };
+    let find = |d: &Value, name: &str| d["findings"].as_array().unwrap().iter().find(|f| f["id"] == name && f["severity"] != "ok").cloned();
+    let detail = check().await;
+    conforms("InstanceDetail", &detail);
+    assert_eq!(find(&detail, "db.unreachable").expect("said")["current"], "PDOException");
+    mock.nas.lock().unwrap().observed.database_error = None;
+    let detail = check().await;
+    assert!(find(&detail, "db.unreachable").is_none());
+    // MariaDB within 11.8, as Nextcloud 35 recommends; Redis as its tag goes.
+    let db = find(&detail, "upd.database_image").expect("database");
+    assert_eq!(
+        (db["current"].as_str(), db["wanted"].as_str(), db["fixable"].as_bool()),
+        (Some("11.8.9"), Some("11.8.10"), Some(true)),
+        "{db}"
+    );
+    assert_eq!(find(&detail, "upd.cache_image").expect("redis")["wanted"], "8.12.2");
+    // Docker Hub is asked once for both checks, not each time.
+    let asked = || mock.nas.lock().unwrap().requests.iter().filter(|r| matches!(r, ncm_core::protocol::Request::ImageTags { .. })).count();
+    assert_eq!(asked(), 2);
+
+    let plan =
+        c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({ "findings": ["upd.database_image"] }))).await.unwrap().body;
+    let changes = plan["changes"].as_array().unwrap();
+    assert_eq!(
+        (changes.len(), changes[0]["title"].as_str(), changes[0]["args"]["to"].as_str()),
+        (1, Some("change-service-image"), Some("11.8.10")),
+        "{plan}"
+    );
+    assert_eq!(plan["maintenance"], true);
+    // Asking for everything leaves images alone.
+    let all = c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({ "findings": [] }))).await.unwrap().body;
+    assert!(!all["changes"].as_array().unwrap().iter().any(|x| x["title"] == "change-service-image"), "{all}");
+    c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap();
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/apply"), Some(json!({ "plan": plan["id"] }))).await.unwrap().body;
+    assert_eq!(wait_job(&c, job["id"].as_str().unwrap()).await["state"], "done");
+    let detail = check().await;
+    assert!(find(&detail, "upd.database_image").is_none());
+
+    // Nextcloud 36 recommends MariaDB 12.3: a backup first, and without
+    // automatic upgrades of its files the reason instead of a button.
+    mock.nas.lock().unwrap().observed.nextcloud_version = Some("36.0.1".into());
+    mock.app.store.write(|s| s.image_tags.clear());
+    let detail = check().await;
+    assert_eq!(find(&detail, "upd.database_image").expect("major")["wanted"], "12.3.4");
+    let plan =
+        c.call("POST", &format!("/api/v1/instances/{id}/plan"), Some(json!({ "findings": ["upd.database_image"] }))).await.unwrap().body;
+    let titles: Vec<&str> = plan["changes"].as_array().unwrap().iter().filter_map(|x| x["title"].as_str()).collect();
+    assert_eq!(titles, ["change-service-backup", "change-service-image"], "{plan}");
+    mock.nas.lock().unwrap().observed.service_images[0].auto_upgrade = false;
+    let f = find(&check().await, "upd.database_image").unwrap();
+    assert_eq!((f["fixable"].as_bool(), f["guide"]["note"].as_str()), (Some(false), Some("service-problem-auto-upgrade")), "{f}");
+
+    // With "Update Nextcloud": what is left (Redis) comes along.
+    let info = c.call("GET", &format!("/api/v1/instances/{id}/update"), None).await.unwrap().body;
+    conforms("UpdateInfo", &info);
+    let services: Vec<&str> = info["services"].as_array().unwrap().iter().filter_map(|s| s["container"].as_str()).collect();
+    assert_eq!(services, ["my-db", "my-cache"], "{info}");
+    let body = json!({ "target_major": null, "backup_database": true, "services": true });
+    let job = c.call("POST", &format!("/api/v1/instances/{id}/update"), Some(body)).await.unwrap().body;
+    let done = wait_job(&c, job["id"].as_str().unwrap()).await;
+    let steps: Vec<&str> = done["steps"].as_array().unwrap().iter().filter_map(|s| s["key"].as_str()).collect();
+    assert_eq!(&steps[..3], ["step-maintenance-on", "step-backup-database", "change-service-image"], "{done}");
+    assert_eq!(mock.nas.lock().unwrap().observed.redis.as_ref().unwrap().version.as_deref(), Some("8.12.2"));
+    for r in &mock.nas.lock().unwrap().requests {
+        ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
+    }
+}

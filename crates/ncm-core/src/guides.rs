@@ -134,6 +134,10 @@ fn for_finding(f: &Finding, o: &Observed, p: &Profile, container: &str) -> Guide
         "db.slow_log_noise" => own_database("log_queries_not_using_indexes = 0"),
         "db.slow_counter" => guide("slow-counter").lines("command", restart_database(o, p)),
         "db.slow_queries" => guide("slow-queries").at("instance_settings"),
+        "db.unreachable" => guide("db-unreachable"),
+        "upd.database_image" | "upd.cache_image" => guide("service-image")
+            .lines("in-compose-image", format!("image: {}", arg("image")))
+            .lines("command", format!("sudo docker pull {}", word(&arg("image")))),
         "db.version" => guide("database-version").arg("minimum", arg("minimum")),
         "db.mariadb10_package" => guide("database-package"),
         "perf.memory_budget" => guide("memory-budget").at("instance_settings"),

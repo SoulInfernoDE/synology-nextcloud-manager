@@ -355,4 +355,11 @@ PHP 8.4 and Container Manager. Scenarios:
     becomes an old count after enough queries; after a restart it is gone. The
     read rates are called harmless.
 
+49. **Images of the database and Redis:** a newer patch of MariaDB is offered
+    and applied; the container runs with it, the Compose file differs in the
+    image line only, and undo brings the old image back. `latest` beyond the
+    recommendation becomes the recommended series. A step to another series
+    backs up first and needs `MARIADB_AUTO_UPGRADE`. "Update Nextcloud" takes
+    them along.
+
 Test addresses use `example.test`; no real system is involved.

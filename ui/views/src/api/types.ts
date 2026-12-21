@@ -441,6 +441,19 @@ export interface UpdateInfo {
   php_ok: boolean;
   database_ok: boolean;
   blockers: string[];
+  services?: ServiceUpdate[];
+}
+
+/** A newer image for the database (`database`) or Redis (`cache`). */
+export interface ServiceUpdate {
+  service: 'database' | 'cache';
+  container: string;
+  from: string;
+  to: string;
+  image: string;
+  pull_only: boolean;
+  major: boolean;
+  problem?: string | null;
 }
 
 export interface AuditEntry {

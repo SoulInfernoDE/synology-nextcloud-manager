@@ -419,6 +419,10 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
                 ..DatabaseInfo::default()
             });
         }
+        o.database_error = p
+            .get("db_error")
+            .and_then(Value::as_str)
+            .map(|e| e.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '\\').take(80).collect());
         if let Some(r) = p.get("redis") {
             o.redis = Some(RedisInfo {
                 version: r.get("version").and_then(Value::as_str).map(str::to_string),
@@ -472,7 +476,7 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
     } else {
         o.docker = docker_info(&i.container);
     }
-    (o.own_redis, o.own_database) = super::own::look(&o, if i.kind == InstanceKind::Docker { &i.container } else { "" });
+    (o.own_redis, o.own_database, o.service_images) = super::own::look(&o, if i.kind == InstanceKind::Docker { &i.container } else { "" });
     o.sysctl = sysctl_values();
     let own = std::fs::read_to_string(ncm_core::config::sysctl::FILE).unwrap_or_default();
     o.sysctl_managed = own.contains(blocks::BEGIN);

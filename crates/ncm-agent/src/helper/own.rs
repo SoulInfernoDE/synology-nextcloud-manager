@@ -78,11 +78,22 @@ impl Start {
 
     /// Starts the service with what its files say now and waits for it.
     pub fn run(&self) -> Result<(), String> {
+        self.run_with(false)
+    }
+
+    /// `fresh`: a new container also if only the image's content changed.
+    fn run_with(&self, fresh: bool) -> Result<(), String> {
         let args = match self {
             Self::Restart { container, stop } => ["restart", "-t", &stop.to_string(), container].map(String::from).to_vec(),
-            Self::Recreate { service, stop, .. } => self
-                .compose(&["up", "-d", "--no-deps", "--no-build", "--pull", "never", "-t", &stop.to_string(), service])
-                .ok_or("own-failed")?,
+            Self::Recreate { service, stop, .. } => {
+                let stop = stop.to_string();
+                let mut args = vec!["up", "-d", "--no-deps", "--no-build", "--pull", "never", "-t", stop.as_str()];
+                if fresh {
+                    args.push("--force-recreate");
+                }
+                args.push(service);
+                self.compose(&args).ok_or("own-failed")?
+            }
         };
         let out = Run::new(DOCKER, args).timeout(600).run();
         if !out.ok() {
@@ -150,6 +161,15 @@ pub struct Undo {
     /// SHA-256 of what the manager wrote.
     pub after: String,
     pub start: Start,
+    /// The image the container had, by id, and its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ImageBack>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ImageBack {
+    pub reference: String,
+    pub id: String,
 }
 
 struct Prepared {
@@ -264,14 +284,42 @@ fn prepare(kind: OwnKind, c: &ContainerInfo, values: &Values) -> Result<Prepared
     })
 }
 
-/// The services of an installation the user runs, and whether a value could
-/// be put in. Reads only.
-pub fn look(o: &ncm_api::Observed, container: &str) -> (Option<OwnServiceInfo>, Option<OwnServiceInfo>) {
+/// Why the image of a container cannot be changed.
+fn service_problem(c: &ContainerInfo) -> Option<String> {
+    let problem = if !c.running {
+        "own-problem-stopped"
+    } else if c.own.config_files.is_empty() || c.own.project.is_empty() || c.own.service.is_empty() {
+        "own-problem-no-project"
+    } else if c.own.config_files.len() > 1 {
+        "own-problem-several-files"
+    } else {
+        return None;
+    };
+    Some(problem.into())
+}
+
+/// What an installation's services are, the user's own and the manager's:
+/// whether a value could be put in, and their images. Reads only.
+pub fn look(o: &ncm_api::Observed, container: &str) -> (Option<OwnServiceInfo>, Option<OwnServiceInfo>, Vec<ncm_api::ServiceImage>) {
     let uses = [OwnKind::Redis, OwnKind::Database].map(|k| own_service::used(k, &o.system_config, "", container));
     if uses.iter().all(Option::is_none) {
-        return (None, None);
+        return (None, None, Vec::new());
     }
     let all = if Path::new(DOCKER).exists() { containers() } else { Vec::new() };
+    let images = [(OwnKind::Redis, &uses[0]), (OwnKind::Database, &uses[1])]
+        .iter()
+        .filter_map(|(kind, used)| {
+            let c = find(*kind, used.as_ref()?, &all)?;
+            Some(ncm_api::ServiceImage {
+                service: if *kind == OwnKind::Redis { ncm_api::ServiceKind::Cache } else { ncm_api::ServiceKind::Database },
+                container: c.name.clone(),
+                image: c.image.clone(),
+                managed: c.managed,
+                auto_upgrade: c.auto_upgrade,
+                problem: service_problem(c),
+            })
+        })
+        .collect();
     let [redis, database] = [(OwnKind::Redis, &uses[0]), (OwnKind::Database, &uses[1])].map(|(kind, used)| {
         let Some(c) = find(kind, used.as_ref()?, &all) else {
             // Said, so that nobody looks for a button that cannot be there.
@@ -295,7 +343,126 @@ pub fn look(o: &ncm_api::Observed, container: &str) -> (Option<OwnServiceInfo>, 
             },
         })
     });
-    (redis, database)
+    (redis, database, images)
+}
+
+struct ServicePrepared {
+    container: String,
+    path: PathBuf,
+    before: String,
+    after: String,
+    start: Start,
+    /// The image now: its name and id.
+    current: String,
+    current_id: String,
+    image: String,
+}
+
+impl ServicePrepared {
+    fn digest(&self) -> String {
+        let mut h = Sha256::new();
+        for part in [self.path.to_string_lossy().as_bytes(), self.before.as_bytes(), self.after.as_bytes(), self.image.as_bytes()] {
+            h.update((part.len() as u64).to_le_bytes());
+            h.update(part);
+        }
+        hex::encode(h.finalize())
+    }
+}
+
+/// Another image for the container of an installation's database or Redis,
+/// the user's own or the manager's: the Compose file names it, and Compose
+/// confirms that the file describes the container that runs now.
+fn service_prepare(kind: OwnKind, used: &RedisUse, image: &str) -> Result<ServicePrepared, String> {
+    let all = containers();
+    let c = find(kind, used, &all).ok_or("own-problem-missing")?;
+    if let Some(problem) = service_problem(c) {
+        return Err(problem);
+    }
+    let path = std::fs::canonicalize(&c.own.config_files[0]).map_err(|_| "own-problem-file")?;
+    let before = read_settings(&path, false)?.ok_or("own-problem-file")?;
+    let start = Start::Recreate {
+        container: c.name.clone(),
+        project: c.own.project.clone(),
+        folder: c.folder.clone(),
+        file: path.to_string_lossy().into_owned(),
+        env_file: c.env_file.clone(),
+        service: c.own.service.clone(),
+        stop: stop_seconds(kind),
+    };
+    let out = Run::new(DOCKER, start.compose(&["config", "--hash", &c.own.service]).unwrap_or_default()).timeout(60).run();
+    let hash = out.stdout.lines().find_map(|l| l.strip_prefix(&c.own.service)).map(str::trim).unwrap_or_default().to_string();
+    if !out.ok() || hash.is_empty() || hash != c.hash {
+        return Err("own-problem-differs".into());
+    }
+    let after = if image == c.image { before.clone() } else { own_service::set_image(&before, &c.own.service, &c.image, image)? };
+    Ok(ServicePrepared {
+        container: c.name.clone(),
+        path,
+        before,
+        after,
+        start,
+        current: c.image.clone(),
+        current_id: c.image_id.clone(),
+        image: image.to_string(),
+    })
+}
+
+pub fn service_preview(kind: OwnKind, used: &RedisUse, image: &str) -> Result<Value, String> {
+    let p = service_prepare(kind, used, image)?;
+    let file = p.path.to_string_lossy().into_owned();
+    serde_json::to_value(OwnChange {
+        container: p.container.clone(),
+        diff: if p.before == p.after { String::new() } else { own_service::shown_diff(&p.before, &p.after, &file) },
+        file,
+        digest: p.digest(),
+    })
+    .map_err(|e| e.to_string())
+}
+
+fn image_id(image: &str) -> String {
+    Run::new(DOCKER, ["image", "inspect", "--format", "{{.Id}}", image]).timeout(30).run().stdout.trim().to_string()
+}
+
+/// Loads the image, then starts the container with it. If it does not come
+/// up, the file and the image name go back and it starts as before.
+pub fn service_apply(kind: OwnKind, used: &RedisUse, image: &str, digest: &str, backup: &str, undo: bool) -> Result<Value, String> {
+    use base64::Engine;
+    let p = service_prepare(kind, used, image)?;
+    if p.digest() != digest {
+        return Err("own-changed".into());
+    }
+    // First the image: if it cannot be loaded, nothing has changed.
+    let pull = Run::new(DOCKER, ["pull", image]).timeout(1800).run();
+    if !pull.ok() {
+        return Err(format!("service-pull-failed: {}", ncm_core::secrets::mask_and_tail(&pull.text(), 600)));
+    }
+    if p.before == p.after && image_id(image) == p.current_id {
+        return Ok(json!({ "changed": false }));
+    }
+    let back = ImageBack { reference: p.current.clone(), id: p.current_id.clone() };
+    if undo {
+        files::backup_own(
+            backup,
+            Undo {
+                path: p.path.to_string_lossy().into_owned(),
+                before: Some(base64::engine::general_purpose::STANDARD.encode(&p.before)),
+                after: sha(&p.after),
+                start: p.start.clone(),
+                image: Some(back.clone()),
+            },
+        )?;
+    }
+    let write = if p.before == p.after { Ok(()) } else { put(&p.path, Some(p.after.as_bytes())) };
+    if let Err(e) = write.and_then(|()| p.start.run_with(true)) {
+        put(&p.path, Some(p.before.as_bytes()))?;
+        // The same name may point to the new image by now.
+        let _ = Run::new(DOCKER, ["tag", back.id.as_str(), back.reference.as_str()]).timeout(30).run();
+        return match p.start.run_with(true) {
+            Ok(()) => Err(format!("own-reverted: {}", e.trim_start_matches("own-failed: "))),
+            Err(_) => Err(e),
+        };
+    }
+    Ok(json!({ "changed": true, "container": p.container, "image": image }))
 }
 
 /// The change as a preview.
@@ -346,6 +513,7 @@ pub fn apply(kind: OwnKind, used: &RedisUse, values: &Values, digest: &str, back
             before: p.before.as_ref().map(|b| base64::engine::general_purpose::STANDARD.encode(b)),
             after: sha(&p.after),
             start: p.start.clone(),
+            image: None,
         },
     )?;
     let tried = put(&p.path, Some(p.after.as_bytes())).and_then(|()| p.start.run());
@@ -371,7 +539,10 @@ pub fn undo(u: &Undo) -> Result<(), String> {
     }
     let before = u.before.as_ref().map(|b| base64::engine::general_purpose::STANDARD.decode(b)).transpose().map_err(|e| e.to_string())?;
     put(path, before.as_deref())?;
-    u.start.run()
+    if let Some(back) = &u.image {
+        let _ = Run::new(DOCKER, ["tag", back.id.as_str(), back.reference.as_str()]).timeout(30).run();
+    }
+    u.start.run_with(u.image.is_some())
 }
 
 #[cfg(test)]

@@ -368,6 +368,20 @@ its empty database through the socket that `config.php` names.
   the same as if it had been pasted. The camera stops after that, on cancel and
   in the background.
 
+## Changes in 0.6.18
+
+- The helper reads the tags of the official images `mariadb` and `redis` from
+  `hub.docker.com` with DSM's `curl`, without an account or token. Names are
+  checked, and only these two repositories can be asked for.
+- It loads images only of these two repositories (`docker pull`), for the
+  container an installation reaches at the address in `config.php`. The
+  Compose file may differ in that service's image line only; the file is
+  parsed again to prove it, and Compose's hash must say the file describes the
+  running container. If the container does not start, file and image name go
+  back.
+- A MariaDB upgrade to another series follows a dump of the database and is
+  not undone: its files cannot go back.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

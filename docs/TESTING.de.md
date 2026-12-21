@@ -395,4 +395,11 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     ausgeschaltet, wird daraus nach genügend Abfragen ein alter Stand; nach
     einem Neustart ist er weg. Die Leseraten heißen harmlos.
 
+49. **Images von Datenbank und Redis:** Ein neuerer Patch von MariaDB wird
+    angeboten und eingespielt; der Container läuft damit, die Compose-Datei
+    unterscheidet sich nur in der Image-Zeile, und Rückgängig bringt das alte
+    Image zurück. `latest` über der Empfehlung wird zur empfohlenen Reihe. Ein
+    Schritt in eine andere Reihe sichert vorher und braucht
+    `MARIADB_AUTO_UPGRADE`. „Nextcloud aktualisieren“ nimmt sie mit.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

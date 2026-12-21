@@ -342,6 +342,30 @@ pub enum Request {
         digest: String,
         backup: String,
     },
+    /// Tags of an official image on Docker Hub: the newest ones and those
+    /// whose name contains one of `names`.
+    ImageTags {
+        repo: crate::images::Repo,
+        names: Vec<String>,
+    },
+    /// What another image for an installation's database or Redis container
+    /// would change. `used` is where the installation reaches it.
+    ServicePreview {
+        kind: crate::own_service::OwnKind,
+        used: RedisUse,
+        image: String,
+    },
+    /// Loads the image and starts the container with it: exactly the change
+    /// `digest` names. `undo`: keep what going back needs (not after a
+    /// MariaDB upgrade, whose files cannot go back).
+    ServiceApply {
+        kind: crate::own_service::OwnKind,
+        used: RedisUse,
+        image: String,
+        digest: String,
+        backup: String,
+        undo: bool,
+    },
     /// Keep the Redis password of an installation's `config.php` as the
     /// secret for a Redis of the user's own, unless one is stored. The
     /// value never leaves the helper.
@@ -583,6 +607,18 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
             } else {
                 Err(Refused::Name(values.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(" ")))
             }
+        }
+        Request::ImageTags { names, .. } => {
+            if names.len() <= 6 && names.iter().all(|n| crate::images::valid_tag(n)) {
+                Ok(())
+            } else {
+                Err(Refused::Name(names.join(" ")))
+            }
+        }
+        Request::ServicePreview { kind, image, .. } | Request::ServiceApply { kind, image, .. } => {
+            let wanted =
+                if *kind == crate::own_service::OwnKind::Redis { crate::images::Repo::Redis } else { crate::images::Repo::Mariadb };
+            if crate::images::parse_ref(image).is_some_and(|(repo, _)| repo == wanted) { Ok(()) } else { Err(Refused::Name(image.clone())) }
         }
         Request::EnsureSecret { name } => {
             if crate::config::secret::ALL.contains(&name.as_str()) {

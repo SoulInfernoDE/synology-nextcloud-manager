@@ -1463,3 +1463,24 @@ advice-slow = Wirklich langsam
 advice-slow-why = Abfragen dauern länger, als sie sollten. Der Befund auf dieser Seite sagt, wie Sie sie finden.
 advice-waiting = Zählt noch
 advice-waiting-why = Unter den jetzigen Einstellungen wurden noch zu wenige Abfragen gezählt. Eine spätere Prüfung zeigt, ob Abfragen wirklich langsam sind.
+
+# Newer images for the database and Redis (0.6.18)
+finding-upd-database-image = Eine neuere MariaDB ist verfügbar
+finding-upd-database-image-why = Für das Image des Datenbank-Containers „{ $container }“ gibt es eine neuere Version in der Reihe, die { -nc } empfiehlt: Fehlerbehebungen, auch für die Sicherheit. Das Update lädt das Image und startet den Container neu; { -nc } ist kurz nicht erreichbar. Ein Schritt in eine andere Reihe sichert vorher die Datenbank und lässt sich nicht rückgängig machen.
+finding-upd-cache-image = Ein neueres Redis ist verfügbar
+finding-upd-cache-image-why = Für das Image des Redis-Containers „{ $container }“ gibt es eine neuere Version zum verwendeten Tag. Das Update lädt das Image und startet den Container neu; Nutzer müssen sich eventuell neu anmelden.
+finding-db-unreachable = Die Datenbank hat nicht geantwortet
+finding-db-unreachable-why = Während dieser Prüfung hat { -nc } seine Datenbank nicht erreicht ({ $current }), ihre Werte ließen sich also nicht lesen. Meist startete sie gerade, etwa nach einer Änderung an ihrem Container.
+guide-service-image = Der Manager lädt das Image und startet den Container damit. Von Hand: Tragen Sie dieses Image in Ihre Compose-Datei ein, laden Sie es und erstellen Sie den Container im Container Manager neu (Projekt › Aktion › Erstellen).
+guide-in-compose-image = In Ihrer Compose-Datei beim Dienst
+guide-db-unreachable = Warten Sie eine Minute und starten Sie erneut eine Prüfung. Bleibt es so, sehen Sie im Container Manager nach Zustand und Protokoll des Datenbank-Containers.
+service-problem-auto-upgrade = Dieser Schritt geht in eine andere MariaDB-Reihe, deren Dateien beim Start aktualisiert werden müssen. Tragen Sie MARIADB_AUTO_UPGRADE: "1" in die Umgebung des Datenbankdienstes ein und starten Sie dann eine Prüfung.
+own-problem-image-line = Das Image des Dienstes steht nicht als einfacher Wert in der Compose-Datei (zum Beispiel als Variable).
+error-own-problem-image-line = Das Image des Dienstes steht nicht als einfacher Wert in der Compose-Datei. Es wurde nichts geändert.
+error-service-pull-failed = Das Image ließ sich nicht von Docker Hub laden. Es wurde nichts geändert; prüfen Sie die Internetverbindung des NAS.
+change-service-image = { $container }: { $from } → { $to }, Image { $image }, danach Neustart
+change-service-backup = Datenbank sichern vor dem Upgrade von { $container }
+update-services = Datenbank und Redis vor { -nc } mit aktualisieren:
+update-service-database = MariaDB { $from } → { $to }
+update-service-cache = Redis { $from } → { $to }
+update-service-major = Andere Reihe: Die Datenbank wird vorher gesichert; danach führt nur diese Sicherung zurück.

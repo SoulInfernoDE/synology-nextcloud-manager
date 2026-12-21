@@ -534,6 +534,40 @@ fn edit_command(kind: OwnKind, text: &str, service: &str, running: &[String], va
     Ok(out)
 }
 
+/// `text` with `image` as the image of `service`, whose line says `before`
+/// now. Only that value changes; the file is parsed again to prove it.
+pub fn set_image(text: &str, service: &str, before: &str, image: &str) -> Result<String, Reason> {
+    const YAML: Reason = "own-problem-yaml";
+    let e = events(text)?;
+    let bytes: Vec<usize> = text.char_indices().map(|(i, _)| i).chain([text.len()]).collect();
+    let byte = |m: &Marker| bytes.get(m.index()).copied().ok_or(YAML);
+    let (_, services) = value_of(&e, 2, "services").ok_or(YAML)?;
+    let (_, at) = value_of(&e, services, service).ok_or(YAML)?;
+    let (_, v) = value_of(&e, at, "image").ok_or("own-problem-image-line")?;
+    let Event::Scalar(old, style, 0, None) = &e[v].0 else { return Err(YAML) };
+    // A variable (`mariadb:${TAG}`) is set elsewhere.
+    if old != before {
+        return Err("own-problem-image-line");
+    }
+    let from = byte(&e[v].1)?;
+    let to = scalar_end(text, from, old, *style).ok_or(YAML)?;
+    let written = match style {
+        TScalarStyle::Plain => image.to_string(),
+        TScalarStyle::SingleQuoted => format!("'{image}'"),
+        TScalarStyle::DoubleQuoted => format!("\"{image}\""),
+        _ => return Err(YAML),
+    };
+    let mut out = text.to_string();
+    out.replace_range(from..to, &written);
+    let n = events(&out)?;
+    let same = n.len() == e.len()
+        && e.iter()
+            .zip(&n)
+            .enumerate()
+            .all(|(i, (a, b))| if i == v { matches!(&b.0, Event::Scalar(x, ..) if x == image) } else { a.0 == b.0 });
+    if same { Ok(out) } else { Err(YAML) }
+}
+
 /// The change as lines to show: only what differs, without passwords that
 /// happen to stand on the same line.
 pub fn shown_diff(before: &str, after: &str, file: &str) -> String {
@@ -910,6 +944,22 @@ mod tests {
             let redis: BTreeMap<String, serde_json::Value> = [("redis".to_string(), serde_json::json!({ "host": host }))].into();
             assert_eq!(used(OwnKind::Redis, &redis, "x", "").map(|u| (u.host, u.port)), Some(("/run/x/redis.sock".into(), 0)));
         }
+    }
+
+    #[test]
+    fn only_the_image_changes() {
+        let text = format!("{HEAD}{TAIL}");
+        let out = set_image(&text, "cache", "redis:latest", "redis:8.2").unwrap();
+        assert_eq!(changed(&text, &out), (vec!["    image: redis:latest".into()], vec!["    image: redis:8.2".into()]));
+        let quoted = "services:\n  db:\n    image: \"mariadb:11.8.9\" # pinned\n";
+        assert_eq!(set_image(quoted, "db", "mariadb:11.8.9", "mariadb:11.8.10").unwrap(), quoted.replace("11.8.9", "11.8.10"));
+        // A variable, another service, or no image line: not touched.
+        assert_eq!(
+            set_image("services:\n  db:\n    image: mariadb:${TAG}\n", "db", "mariadb:11.8", "mariadb:11.8.10"),
+            Err("own-problem-image-line")
+        );
+        assert!(set_image(&text, "other", "redis:latest", "redis:8").is_err());
+        assert_eq!(set_image("services:\n  db:\n    build: .\n", "db", "x", "mariadb:11.8"), Err("own-problem-image-line"));
     }
 
     #[test]

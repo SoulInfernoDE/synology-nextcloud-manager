@@ -222,7 +222,7 @@ pub enum Item {
     /// A Web Station PHP profile before (masked by nothing: root only).
     PhpProfile { profile: serde_json::Value },
     /// Settings of a service the user runs; undone by `own::undo`.
-    OwnService(super::own::Undo),
+    OwnService(Box<super::own::Undo>),
 }
 
 fn valid_backup_id(id: &str) -> bool {
@@ -289,7 +289,7 @@ pub fn backup_file(id: &str, path: &Path) -> Result<(), String> {
 }
 
 pub fn backup_own(id: &str, undo: super::own::Undo) -> Result<(), String> {
-    add_item(id, Item::OwnService(undo))
+    add_item(id, Item::OwnService(Box::new(undo)))
 }
 
 pub fn backup_profile(id: &str, profile: serde_json::Value) -> Result<(), String> {

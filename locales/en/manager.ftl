@@ -1463,3 +1463,24 @@ advice-slow = Really slow
 advice-slow-why = Queries take longer than they should. The finding on this page says how to find them.
 advice-waiting = Still counting
 advice-waiting-why = Too few queries have been counted under the current settings. A later check tells whether queries really are slow.
+
+# Newer images for the database and Redis (0.6.18)
+finding-upd-database-image = A newer MariaDB is available
+finding-upd-database-image-why = The image of the database container "{ $container }" has a newer version within the series { -nc } recommends: fixes, also for security. The update loads the image and starts the container again; { -nc } cannot be reached for a moment. A step to another series backs up the database first and cannot be undone.
+finding-upd-cache-image = A newer Redis is available
+finding-upd-cache-image-why = The image of the Redis container "{ $container }" has a newer version for the tag in use. The update loads the image and starts the container again; users may have to sign in again.
+finding-db-unreachable = The database did not answer
+finding-db-unreachable-why = During this check { -nc } could not reach its database ({ $current }), so its values could not be read. Usually it was just starting, for example after a change of its container.
+guide-service-image = The manager loads the image and starts the container with it. By hand: set this image in your Compose file, load it and create the container again in Container Manager (project › action › build).
+guide-in-compose-image = In your Compose file, at the service
+guide-db-unreachable = Wait a minute and start a check again. If it stays so, look at the state and the log of the database container in Container Manager.
+service-problem-auto-upgrade = This step goes to another MariaDB series, whose files have to be upgraded at the start. Add MARIADB_AUTO_UPGRADE: "1" to the environment of the database service, then start a check.
+own-problem-image-line = The image of the service is not written as a plain value in the Compose file (for example as a variable).
+error-own-problem-image-line = The image of the service is not written as a plain value in the Compose file. Nothing was changed.
+error-service-pull-failed = The image could not be loaded from Docker Hub. Nothing was changed; check the internet connection of the NAS.
+change-service-image = { $container }: { $from } → { $to }, image { $image }, then start again
+change-service-backup = Back up the database before the upgrade of { $container }
+update-services = Update the database and Redis as well, before { -nc }:
+update-service-database = MariaDB { $from } → { $to }
+update-service-cache = Redis { $from } → { $to }
+update-service-major = Another series: the database is backed up first; afterwards only that backup leads back.

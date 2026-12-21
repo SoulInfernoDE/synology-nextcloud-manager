@@ -4,6 +4,27 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.18
+
+- Neu: **Der Manager aktualisiert die Container von Datenbank und Redis.** Ein
+  Befund auf den Seiten Datenbank und Leistung nennt ein neueres Image, mit
+  Knopf: Vorschau, Passwort, das Image wird geladen und der Container damit
+  neu gestartet. Startet er nicht, kommen altes Image und alte Datei zurück.
+- **MariaDB geht höchstens bis zu der Reihe, die Nextcloud** für die
+  installierte Version empfiehlt (11.8 für Nextcloud 33 bis 35, 12.3 für 36),
+  nur auf Langzeitversionen und nie zurück. Ein Tag wie `latest`, der weiter
+  ist, wird durch die empfohlene Reihe ersetzt. Ein Schritt in eine andere
+  Reihe sichert vorher die Datenbank und braucht `MARIADB_AUTO_UPGRADE`; er
+  lässt sich nicht rückgängig machen. Redis folgt dem verwendeten Tag.
+- **„Nextcloud aktualisieren“ kann beides im selben Lauf aktualisieren**, vor
+  Nextcloud.
+- Das gilt für die Container des Managers und für ein eigenes Compose-Projekt;
+  in der Compose-Datei ändert sich nur die Image-Zeile. Die Versionen kommen
+  von Docker Hub, ohne Konto gelesen, höchstens zweimal am Tag.
+- Behoben: Antwortete die Datenbank während einer Prüfung nicht (etwa direkt
+  nach dem Neuaufbau ihres Containers), fehlten ihre Befunde ohne Hinweis.
+  Die Prüfung sagt das jetzt.
+
 ## 0.6.17
 
 - Neu: **Die Datenbankseite erklärt die Ergebnisse der Datenbankprüfungen von

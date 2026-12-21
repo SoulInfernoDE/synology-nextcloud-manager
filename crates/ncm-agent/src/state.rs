@@ -157,6 +157,9 @@ pub fn instance_id(kind: InstanceKind, path: &str) -> String {
 pub struct State {
     #[serde(default)]
     pub settings: Settings,
+    /// What Docker Hub said about the official images, by repository.
+    #[serde(default)]
+    pub image_tags: BTreeMap<String, StoredTags>,
     #[serde(default)]
     pub instances: BTreeMap<String, InstanceRecord>,
     #[serde(default)]
@@ -216,6 +219,15 @@ pub struct StoredMovePackage {
 }
 
 /// The state behind a lock, saved after each change.
+/// Tags of an official image and when they were asked for.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct StoredTags {
+    pub fetched_at: u64,
+    /// The names asked for besides the newest tags.
+    pub names: Vec<String>,
+    pub tags: Vec<ncm_core::images::HubTag>,
+}
+
 #[derive(Debug)]
 pub struct Store {
     path: PathBuf,

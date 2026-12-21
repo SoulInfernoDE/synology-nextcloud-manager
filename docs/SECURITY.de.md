@@ -390,6 +390,21 @@ Socket, den `config.php` nennt.
   ein Text in der Form eines Kopplungscodes, genau wie ein eingefügter. Danach,
   beim Abbrechen und im Hintergrund geht die Kamera aus.
 
+## Änderungen in 0.6.18
+
+- Der Helfer liest die Tags der offiziellen Images `mariadb` und `redis` mit
+  DSMs `curl` von `hub.docker.com`, ohne Konto und ohne Token. Die Namen
+  werden geprüft, und nur diese beiden Repositories lassen sich abfragen.
+- Er lädt nur Images dieser beiden Repositories (`docker pull`), für den
+  Container, den eine Installation unter der Adresse aus der `config.php`
+  erreicht. Die Compose-Datei darf sich nur in der Image-Zeile dieses Dienstes
+  unterscheiden; die Datei wird zum Nachweis neu gelesen, und Composes Hash
+  muss bestätigen, dass sie den laufenden Container beschreibt. Startet der
+  Container nicht, gehen Datei und Image-Name zurück.
+- Ein MariaDB-Upgrade in eine andere Reihe folgt auf eine Sicherung der
+  Datenbank und wird nicht rückgängig gemacht: Ihre Dateien können nicht
+  zurück.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

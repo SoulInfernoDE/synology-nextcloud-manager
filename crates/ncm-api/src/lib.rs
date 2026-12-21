@@ -424,6 +424,58 @@ pub struct Observed {
     /// The same for its database.
     #[serde(default)]
     pub own_database: Option<OwnServiceInfo>,
+    /// The containers of its database and Redis and their images.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub service_images: Vec<ServiceImage>,
+    /// Newer images for them, within what Nextcloud recommends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub service_updates: Vec<ServiceUpdate>,
+    /// The database did not answer during the check: the kind of error.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database_error: Option<String>,
+}
+
+/// Which service of an installation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceKind {
+    Database,
+    Cache,
+}
+
+/// The container of an installation's database or Redis, and its image.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceImage {
+    pub service: ServiceKind,
+    pub container: String,
+    /// As the container was made with it, e.g. `mariadb:11.8`.
+    pub image: String,
+    /// A container of the manager's project.
+    pub managed: bool,
+    /// The MariaDB image upgrades its files at the start
+    /// (`MARIADB_AUTO_UPGRADE`).
+    pub auto_upgrade: bool,
+    /// Locale key: why the manager cannot change its image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
+/// A newer image for an installation's database or Redis.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceUpdate {
+    pub service: ServiceKind,
+    pub container: String,
+    /// Versions, e.g. `11.8.9` and `11.8.10`.
+    pub from: String,
+    pub to: String,
+    /// The image afterwards; the same text if only its content is newer.
+    pub image: String,
+    pub pull_only: bool,
+    /// Another MariaDB series: a backup comes first, and there is no undo.
+    pub major: bool,
+    /// Locale key: why the manager cannot do it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// A container the user runs, whose settings the manager changes only when
@@ -708,6 +760,9 @@ pub struct UpdateRequest {
     /// never skipped.
     pub target_major: Option<u32>,
     pub backup_database: bool,
+    /// Update the images of the database and Redis as well.
+    #[serde(default)]
+    pub services: bool,
 }
 
 /// Information about available updates.
@@ -718,6 +773,9 @@ pub struct UpdateInfo {
     pub php_ok: bool,
     pub database_ok: bool,
     pub blockers: Vec<String>,
+    /// Newer images for the database and Redis.
+    #[serde(default)]
+    pub services: Vec<ServiceUpdate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -597,7 +597,11 @@ async fn apply(
 }
 
 async fn update_info(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<ncm_api::UpdateInfo> {
-    Ok(Json(crate::engine::update_info(&known(&app, &id)?)))
+    let record = known(&app, &id)?;
+    let info = tokio::task::spawn_blocking(move || crate::engine::update_info(&app, &record))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    Ok(Json(info))
 }
 
 async fn update(

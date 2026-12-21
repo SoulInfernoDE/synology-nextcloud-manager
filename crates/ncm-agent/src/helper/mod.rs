@@ -348,6 +348,11 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::TakeRedisPassword { instance } => result(redis::take_password(&instance)),
         Request::OwnServicePreview { kind, used, values } => result(own::preview(kind, &used, &values)),
         Request::OwnServiceApply { kind, used, values, digest, backup } => result(own::apply(kind, &used, &values, &digest, &backup)),
+        Request::ImageTags { repo, names } => result(redis::image_tags(repo, &names)),
+        Request::ServicePreview { kind, used, image } => result(own::service_preview(kind, &used, &image)),
+        Request::ServiceApply { kind, used, image, digest, backup, undo } => {
+            result(own::service_apply(kind, &used, &image, &digest, &backup, undo))
+        }
         Request::AddSynoCommunity => result(feeds::add_synocommunity()),
         Request::RedisCheck { instance, host, port, secret, dbindex } => {
             result(redis::check(&instance, &host, port, secret.as_deref(), dbindex))

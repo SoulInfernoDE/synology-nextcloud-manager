@@ -4,6 +4,26 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.18
+
+- New: **the manager updates the database and Redis containers.** A finding
+  on the database and performance pages names a newer image, with a button:
+  preview, password, the image is loaded, and the container starts again with
+  it. If it does not come up, the old image and file come back.
+- **MariaDB goes at most to the series Nextcloud recommends** for the
+  installed version (11.8 for Nextcloud 33 to 35, 12.3 for 36), only to
+  long-term releases, and never down. A tag like `latest` that went further is
+  replaced by the recommended series. A step to another series backs up the
+  database first and needs `MARIADB_AUTO_UPGRADE`; it cannot be undone.
+  Redis follows the tag in use.
+- **"Update Nextcloud" can update both in the same run**, before Nextcloud.
+- This works for the manager's own containers and for a Compose project of
+  your own; the Compose file changes in the image line only. The versions come
+  from Docker Hub, read without an account, at most twice a day.
+- Fixed: when the database did not answer during a check (for example right
+  after its container was recreated), its findings were missing without a
+  word. The check now says so.
+
 ## 0.6.17
 
 - New: **the database page explains the results of Nextcloud's own database

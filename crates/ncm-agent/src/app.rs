@@ -118,7 +118,9 @@ impl App {
             | Request::MoveImport { .. }
             | Request::MoveDiscard { .. }
             | Request::MoveInspect { .. } => ncm_core::protocol::LONG_WORK_SECONDS + 600,
-            Request::FetchNextcloud { .. } | Request::Compose { .. } => 3900,
+            Request::FetchNextcloud { .. } | Request::Compose { .. } | Request::ServiceApply { .. } => 3900,
+            // Several questions to Docker Hub, each with a limit of its own.
+            Request::ImageTags { .. } => 200,
             Request::Diagnostics | Request::Observe { deep: true, .. } => 1200,
             _ => 600,
         };

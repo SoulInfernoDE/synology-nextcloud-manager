@@ -25,7 +25,9 @@ pub fn helper_error(e: &crate::helper_client::HelperError) -> ApiError {
     let code = e.code();
     // Move package errors have texts of their own (a wrong passphrase, a
     // damaged part), and so do the user's own services; the clients fall back to the general text.
-    let message = if (code.starts_with("move-") || code.starts_with("own-")) && code.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+    let message = if (code.starts_with("move-") || code.starts_with("own-") || code.starts_with("service-"))
+        && code.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+    {
         format!("error-{code}")
     } else {
         "error-helper".to_string()
@@ -163,6 +165,8 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     if let Some(db) = &mut observed.database {
         ncm_core::advisor::judge(db, record.observed.as_ref().and_then(|o| o.database.as_ref()));
     }
+    let nextcloud_major = observed.nextcloud_version.as_deref().and_then(ncm_core::versions::major);
+    observed.service_updates = service_updates(app, &observed, nextcloud_major);
     // Keep deep results when a quick check does not read them.
     if !deep && let Some(old) = &record.observed {
         if observed.setup_checks.is_empty() {
@@ -189,6 +193,20 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     {
         profile.runtime.php_profile = name;
         corrected = true;
+    }
+    // The manager's own containers: the target has the image they run, also
+    // after an update or a change by hand.
+    if record.profile.is_some() {
+        for image in observed.service_images.iter().filter(|i| i.managed) {
+            let wanted = match image.service {
+                ncm_api::ServiceKind::Database => &mut profile.database.image,
+                ncm_api::ServiceKind::Cache => &mut profile.cache.image,
+            };
+            if *wanted != image.image {
+                wanted.clone_from(&image.image);
+                corrected = true;
+            }
+        }
     }
     // A PHP value the Web Station profile does not set, where PHP's default
     // already equals the target (such as the package's time zone): it stays
@@ -307,6 +325,7 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     ncm_core::guides::add(&mut findings, &observed, &profile, &record.container);
     if record.adopted {
         own_service::offer(&mut findings, &observed);
+        ncm_core::images::offer(&mut findings, &observed);
     }
     app.store.write(|s| {
         if let Some(r) = s.instances.get_mut(id) {
@@ -676,6 +695,16 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
             steps.push(step);
         }
     }
+    // A newer image only when asked for by name: it restarts the service.
+    for (service, finding) in [(ncm_api::ServiceKind::Database, "upd.database_image"), (ncm_api::ServiceKind::Cache, "upd.cache_image")] {
+        if !request.findings.iter().any(|f| f == finding) {
+            continue;
+        }
+        if let Some(update) = observed.service_updates.iter().find(|u| u.service == service && u.problem.is_none()) {
+            let new = service_steps(app, &record, &observed, &profile, update, &plan_id, steps.len())?;
+            steps.extend(new);
+        }
+    }
     // Every change goes through the root helper: always ask for the password.
     let needs_step_up = true;
     let maintenance = steps.iter().any(|s| {
@@ -685,6 +714,7 @@ pub fn plan(app: &App, id: &str, request: &PlanRequest, user: &str) -> Result<Pl
         ) || s.change.title == "change-db-restart"
             || s.change.title == "change-redis-restart"
             || s.change.title.starts_with("change-own-")
+            || s.change.title == "change-service-image"
             || s.change.title.starts_with("change-nc-cache")
     });
     let result = Plan {
@@ -733,6 +763,130 @@ fn own_step(
         },
         request: Request::OwnServiceApply { kind, used, values, digest: change.digest, backup: plan_id.to_string() },
     }))
+}
+
+/// What Docker Hub says about an official image, asked again after half a
+/// day, or sooner for names not asked for yet. Without an answer the old
+/// one stays, and the next try waits.
+fn hub_tags(app: &App, repo: ncm_core::images::Repo, names: Vec<String>) -> Vec<ncm_core::images::HubTag> {
+    let now = ncm_core::now();
+    let stored = app.store.read(|s| s.image_tags.get(repo.name()).cloned()).unwrap_or_default();
+    let missing = names.iter().any(|n| !stored.names.contains(n));
+    let age = now.saturating_sub(stored.fetched_at);
+    if age < 12 * 3600 && !(missing && age > 600) {
+        return stored.tags;
+    }
+    let mut asked = stored.names.clone();
+    asked.extend(names.into_iter().filter(|n| !stored.names.contains(n)));
+    // Only the newest names; old ones drop out.
+    let keep = asked.len().saturating_sub(6);
+    asked.drain(..keep);
+    let answer = app.ask(&Request::ImageTags { repo, names: asked.clone() });
+    let fresh = answer.ok().and_then(|v| serde_json::from_value::<Vec<ncm_core::images::HubTag>>(v).ok());
+    let entry = match fresh {
+        Some(tags) => crate::state::StoredTags { fetched_at: now, names: asked, tags },
+        None => crate::state::StoredTags { fetched_at: now, ..stored },
+    };
+    let tags = entry.tags.clone();
+    app.store.write(|s| {
+        s.image_tags.insert(repo.name().into(), entry);
+    });
+    tags
+}
+
+/// Newer images for an installation's database and Redis, up to what the
+/// given Nextcloud version recommends.
+pub fn service_updates(app: &App, o: &Observed, nextcloud_major: Option<u32>) -> Vec<ncm_api::ServiceUpdate> {
+    use ncm_core::images;
+    let mut out = Vec::new();
+    for image in &o.service_images {
+        let version = match image.service {
+            ncm_api::ServiceKind::Database => o.database.as_ref().and_then(|d| d.version.clone()),
+            ncm_api::ServiceKind::Cache => o.redis.as_ref().and_then(|r| r.version.clone()),
+        };
+        let Some(running) = version.as_deref().and_then(images::version) else { continue };
+        let Some((repo, tag)) = images::parse_ref(&image.image) else { continue };
+        let fits = matches!(
+            (image.service, repo),
+            (ncm_api::ServiceKind::Database, images::Repo::Mariadb) | (ncm_api::ServiceKind::Cache, images::Repo::Redis)
+        );
+        if !fits {
+            continue;
+        }
+        let tags = hub_tags(app, repo, images::wanted_names(repo, &tag, running, nextcloud_major));
+        let Some(t) = images::target(&image.image, running, nextcloud_major, &tags) else { continue };
+        let problem =
+            image.problem.clone().or_else(|| (t.major && !image.auto_upgrade).then(|| "service-problem-auto-upgrade".to_string()));
+        out.push(ncm_api::ServiceUpdate {
+            service: image.service,
+            container: image.container.clone(),
+            from: images::show(running),
+            to: images::show(t.to),
+            image: t.image,
+            pull_only: t.pull_only,
+            major: t.major,
+            problem,
+        });
+    }
+    out
+}
+
+/// The steps for a newer image: a backup of the database first where its
+/// files are upgraded, then the image. The helper says what changes.
+fn service_steps(
+    app: &App,
+    record: &InstanceRecord,
+    o: &Observed,
+    profile: &Profile,
+    update: &ncm_api::ServiceUpdate,
+    plan_id: &str,
+    index: usize,
+) -> Result<Vec<Step>, ApiError> {
+    let kind = if update.service == ncm_api::ServiceKind::Cache { OwnKind::Redis } else { OwnKind::Database };
+    let used = own_service::used(kind, &o.system_config, &record.name, &record.container)
+        .ok_or_else(|| ApiError::new("own-problem-missing", "error-own-problem-missing"))?;
+    let answer =
+        app.ask(&Request::ServicePreview { kind, used: used.clone(), image: update.image.clone() }).map_err(|e| helper_error(&e))?;
+    let change: ncm_core::protocol::OwnChange = serde_json::from_value(answer).map_err(|_| ApiError::new("helper", "error-helper"))?;
+    let mut steps = Vec::new();
+    if update.major {
+        steps.push(Step {
+            change: ncm_api::Change {
+                id: format!("{plan_id}-{}", index + 1),
+                title: "change-service-backup".into(),
+                args: [("container".to_string(), change.container.clone())].into(),
+                target: profile.paths.backups.clone(),
+                diff: String::new(),
+                values: Vec::new(),
+            },
+            request: Request::DumpDatabase { instance: record.reference(), target_dir: profile.paths.backups.clone() },
+        });
+    }
+    let args = [
+        ("container", change.container.clone()),
+        ("from", update.from.clone()),
+        ("to", update.to.clone()),
+        ("image", update.image.clone()),
+    ];
+    steps.push(Step {
+        change: ncm_api::Change {
+            id: format!("{plan_id}-{}", index + steps.len() + 1),
+            title: "change-service-image".into(),
+            args: args.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect(),
+            target: change.file,
+            diff: change.diff,
+            values: Vec::new(),
+        },
+        request: Request::ServiceApply {
+            kind,
+            used,
+            image: update.image.clone(),
+            digest: change.digest,
+            backup: plan_id.to_string(),
+            undo: !update.major,
+        },
+    });
+    Ok(steps)
 }
 
 /// Name of a PHP profile of its own for an installation: `NC-` and its
@@ -1793,11 +1947,38 @@ fn update(run: &Run, instance: &str, request: &UpdateRequest) -> Outcome {
     }
     let i = record.reference();
     let profile = record.profile.clone().unwrap_or_default();
+    // The database and Redis first, with what this version recommends; the
+    // next check offers what the new version recommends.
+    let services = match (&record.observed, request.services) {
+        (Some(o), true) => {
+            let major = o.nextcloud_version.as_deref().and_then(ncm_core::versions::major);
+            let mut list = Vec::new();
+            for u in service_updates(&run.app, o, major).iter().filter(|u| u.problem.is_none()) {
+                list.extend(service_steps(
+                    &run.app,
+                    &record,
+                    o,
+                    &profile,
+                    u,
+                    &format!("{}-svc", run.job().map(|j| j.id).unwrap_or_default()),
+                    list.len(),
+                )?);
+            }
+            list
+        }
+        _ => Vec::new(),
+    };
     let mut keys = vec![step("step-maintenance-on")];
     let mut requests = vec![occ(&i, &["maintenance:mode", "--on"])];
     if request.backup_database {
         keys.push(step("step-backup-database"));
         requests.push(Request::DumpDatabase { instance: i.clone(), target_dir: profile.paths.backups.clone() });
+    }
+    for s in services.iter().filter(|s| !(request.backup_database && s.change.title == "change-service-backup")) {
+        let mut k = step(&s.change.title);
+        k.args.extend(s.change.args.clone());
+        keys.push(k);
+        requests.push(s.request.clone());
     }
     for (key, r) in [
         ("step-permissions-updater", Request::Permissions { instance: i.clone(), mode: PermissionMode::Updater }),
@@ -2413,7 +2594,7 @@ pub fn adopt(app: &App, id: &str, template: Option<ncm_api::TemplateId>) -> Resu
 }
 
 /// Update information for an installation.
-pub fn update_info(record: &InstanceRecord) -> ncm_api::UpdateInfo {
+pub fn update_info(app: &App, record: &InstanceRecord) -> ncm_api::UpdateInfo {
     let current = record.observed.as_ref().and_then(|o| o.nextcloud_version.clone());
     let major = current.as_deref().and_then(ncm_core::versions::major);
     let next = major.map(|m| m + 1);
@@ -2434,7 +2615,8 @@ pub fn update_info(record: &InstanceRecord) -> ncm_api::UpdateInfo {
     if record.kind != InstanceKind::Native {
         blockers.push("update-blocker-docker".into());
     }
-    ncm_api::UpdateInfo { current, next_major: next, php_ok, database_ok, blockers }
+    let services = record.observed.as_ref().map(|o| service_updates(app, o, major)).unwrap_or_default();
+    ncm_api::UpdateInfo { current, next_major: next, php_ok, database_ok, blockers, services }
 }
 
 #[cfg(test)]

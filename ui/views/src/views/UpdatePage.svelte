@@ -7,6 +7,8 @@
   const s = useState();
   let info = $state<UpdateInfo | null>(null);
   let backup = $state(true);
+  let services = $state(true);
+  const possible = $derived((info?.services ?? []).filter((u) => !u.problem));
   let job = $state<Job | null>(null);
   let error = $state<string | null>(null);
 
@@ -21,7 +23,7 @@
   async function start() {
     if (!s.selected || !(await s.ensureStepUp())) return;
     try {
-      job = await s.api.update(s.selected, backup);
+      job = await s.api.update(s.selected, backup, services && possible.length > 0);
     } catch (e) {
       error = s.message(e);
     }
@@ -44,6 +46,26 @@
       {#each info.blockers as b, i (i)}<p class="notice bad">{t(b)}</p>{/each}
       <label class="row"><input type="checkbox" bind:checked={backup} /> {t('update-backup')}</label
       >
+      {#if info.services?.length}
+        <div class="stack services">
+          <label class="row"
+            ><input type="checkbox" bind:checked={services} disabled={possible.length === 0} />
+            {t('update-services')}</label
+          >
+          <ul>
+            {#each info.services as u (u.container)}
+              <li>
+                {t(`update-service-${u.service}`, { from: u.from, to: u.to })}
+                <span class="muted small">({u.container})</span>
+                {#if u.problem}<br /><span class="small"
+                    ><strong>{t('own-problem')}</strong> {t(u.problem)}</span
+                  >{:else if u.major}<br /><span class="small">{t('update-service-major')}</span
+                  >{/if}
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
       <div>
         <button
           class="btn primary"
@@ -65,6 +87,10 @@
   }
   .facts dt {
     color: var(--ncm-muted);
+  }
+  .services ul {
+    margin: 0;
+    padding-left: 22px;
   }
   .facts dd {
     margin: 0;

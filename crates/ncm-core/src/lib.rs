@@ -8,6 +8,7 @@ pub mod adopt;
 pub mod advisor;
 pub mod config;
 pub mod guides;
+pub mod images;
 pub mod logs;
 pub mod movepkg;
 pub mod own_service;

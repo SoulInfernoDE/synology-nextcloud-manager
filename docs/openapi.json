@@ -2430,6 +2430,13 @@
               }
             ]
           },
+          "database_error": {
+            "description": "The database did not answer during the check: the kind of error.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "datadirectory": {
             "type": [
               "string",
@@ -2642,6 +2649,20 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "service_images": {
+            "description": "The containers of its database and Redis and their images.",
+            "items": {
+              "$ref": "#/components/schemas/ServiceImage"
+            },
+            "type": "array"
+          },
+          "service_updates": {
+            "description": "Newer images for them, within what Nextcloud recommends.",
+            "items": {
+              "$ref": "#/components/schemas/ServiceUpdate"
+            },
+            "type": "array"
           },
           "setup_checks": {
             "items": {
@@ -3815,6 +3836,98 @@
         },
         "type": "object"
       },
+      "ServiceImage": {
+        "description": "The container of an installation's database or Redis, and its image.",
+        "properties": {
+          "auto_upgrade": {
+            "description": "The MariaDB image upgrades its files at the start\n(`MARIADB_AUTO_UPGRADE`).",
+            "type": "boolean"
+          },
+          "container": {
+            "type": "string"
+          },
+          "image": {
+            "description": "As the container was made with it, e.g. `mariadb:11.8`.",
+            "type": "string"
+          },
+          "managed": {
+            "description": "A container of the manager's project.",
+            "type": "boolean"
+          },
+          "problem": {
+            "description": "Locale key: why the manager cannot change its image.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service": {
+            "$ref": "#/components/schemas/ServiceKind"
+          }
+        },
+        "required": [
+          "service",
+          "container",
+          "image",
+          "managed",
+          "auto_upgrade"
+        ],
+        "type": "object"
+      },
+      "ServiceKind": {
+        "description": "Which service of an installation.",
+        "enum": [
+          "database",
+          "cache"
+        ],
+        "type": "string"
+      },
+      "ServiceUpdate": {
+        "description": "A newer image for an installation's database or Redis.",
+        "properties": {
+          "container": {
+            "type": "string"
+          },
+          "from": {
+            "description": "Versions, e.g. `11.8.9` and `11.8.10`.",
+            "type": "string"
+          },
+          "image": {
+            "description": "The image afterwards; the same text if only its content is newer.",
+            "type": "string"
+          },
+          "major": {
+            "description": "Another MariaDB series: a backup comes first, and there is no undo.",
+            "type": "boolean"
+          },
+          "problem": {
+            "description": "Locale key: why the manager cannot do it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pull_only": {
+            "type": "boolean"
+          },
+          "service": {
+            "$ref": "#/components/schemas/ServiceKind"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "container",
+          "from",
+          "to",
+          "image",
+          "pull_only",
+          "major"
+        ],
+        "type": "object"
+      },
       "SessionInfo": {
         "properties": {
           "language": {
@@ -4333,6 +4446,13 @@
           },
           "php_ok": {
             "type": "boolean"
+          },
+          "services": {
+            "description": "Newer images for the database and Redis.",
+            "items": {
+              "$ref": "#/components/schemas/ServiceUpdate"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -4346,6 +4466,10 @@
         "description": "Request to update Nextcloud.",
         "properties": {
           "backup_database": {
+            "type": "boolean"
+          },
+          "services": {
+            "description": "Update the images of the database and Redis as well.",
             "type": "boolean"
           },
           "target_major": {
