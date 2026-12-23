@@ -648,6 +648,78 @@ pub struct LogGroup {
     pub old: bool,
 }
 
+/// The logs the viewer can open.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogFiles {
+    pub files: Vec<LogFile>,
+    /// Why Nextcloud's own log is not there (e.g. `log-missing`), or empty.
+    #[serde(default)]
+    pub problem: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogFile {
+    /// `nextcloud`, `nginx`, `apache`, `php-fpm` or `copy:<file name>`.
+    pub id: String,
+    /// `nextcloud`, `rotated` (Nextcloud's own second file), `copy`,
+    /// `nginx`, `apache`, `php-fpm`.
+    pub kind: String,
+    pub size: u64,
+    pub modified: u64,
+}
+
+/// Body of `POST /api/v1/instances/{id}/logs/read`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogReadRequest {
+    pub file: String,
+    /// `next` of the page before; empty for the newest entries.
+    #[serde(default)]
+    pub before: Option<u64>,
+    /// Lowest level: 0 debug to 4 fatal.
+    #[serde(default)]
+    pub level: u8,
+    #[serde(default)]
+    pub search: String,
+    /// Names, addresses and paths as they are (needs the password again).
+    #[serde(default)]
+    pub names: bool,
+}
+
+/// A page of a log, the newest entry first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogPage {
+    pub entries: Vec<LogLine>,
+    /// Where older entries go on; empty at the start of the log.
+    #[serde(default)]
+    pub next: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogLine {
+    #[serde(default)]
+    pub time: Option<u64>,
+    /// `debug`, `info`, `warning`, `error`, `fatal`; empty if the line is no entry.
+    pub level: String,
+    /// The app of Nextcloud that wrote it.
+    pub app: String,
+    pub message: String,
+    pub details: Vec<LogDetail>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogDetail {
+    /// `user`, `address`, `request`, `agent`, `place`, `trace`, `version`.
+    pub name: String,
+    pub value: String,
+}
+
+/// Body of `POST /api/v1/instances/{id}/logs/clear`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogClearRequest {
+    /// Make a packed copy next to the log first.
+    pub backup: bool,
+}
+
 /// Body of `POST /api/v1/instances/{id}/logs/seen`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogSeenRequest {

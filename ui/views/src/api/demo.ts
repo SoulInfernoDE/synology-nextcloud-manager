@@ -118,6 +118,42 @@ function counts(list: T.Finding[]): T.FindingCounts {
   return c;
 }
 
+/** Entries over some days, the newest first. */
+function demoLog(): T.LogLine[] {
+  const kinds: [string, string, string][] = [
+    ['error', 'files', 'OCP\\Files\\NotFoundException: /<user>/files/Notes'],
+    ['warning', 'core', "Login failed: '<user>' (Remote IP: <ip>)"],
+    ['warning', 'PHP', 'Undefined array key "size" at apps/photos/lib/Album.php#88'],
+    ['info', 'updater', 'Checked for updates'],
+    ['error', 'webdav', 'Sabre\\DAV\\Exception\\Locked: The file is locked'],
+  ];
+  return Array.from({ length: 230 }, (_, i) => {
+    const [level, app, message] = kinds[i % kinds.length];
+    return {
+      time: now() - 600 - i * 2900,
+      level,
+      app,
+      message,
+      details: [
+        { name: 'user', value: '<user>' },
+        { name: 'address', value: '<ip>' },
+        { name: 'request', value: 'GET /remote.php/dav/files/…' },
+        ...(level === 'error'
+          ? [
+              { name: 'place', value: 'lib/private/Files/View.php:1180' },
+              {
+                name: 'trace',
+                value:
+                  'apps/dav/lib/Connector/Sabre/File.php:214 OC\\Files\\View->fopen\n3rdparty/sabre/dav/lib/DAV/Server.php:1098 OCA\\DAV\\Connector\\Sabre\\File->get',
+              },
+            ]
+          : []),
+        { name: 'version', value: '35.0.4' },
+      ],
+    };
+  });
+}
+
 export class DemoTransport implements Transport {
   readonly kind = 'demo' as const;
   private findings = [...FINDINGS];
@@ -308,6 +344,48 @@ export class DemoTransport implements Transport {
     };
     this.jobs.set(job.id, { job, started: Date.now() });
     return job;
+  }
+
+  private logCopies: Record<string, T.LogLine[]> = {};
+  private logLines: T.LogLine[] = demoLog();
+
+  private logs(what: string, body: unknown): RawResponse {
+    const ok = (b: unknown): RawResponse => ({ status: 200, body: b });
+    const file = (id: string, kind: T.LogFile['kind'], lines: number): T.LogFile => ({
+      id,
+      kind,
+      size: lines * 1180,
+      modified: now() - 60,
+    });
+    if (what === 'files')
+      return ok({
+        files: [
+          file('nextcloud', 'nextcloud', this.logLines.length),
+          ...Object.entries(this.logCopies).map(([n, l]) => file(`copy:${n}`, 'copy', l.length)),
+        ],
+        problem: '',
+      });
+    if (what === 'read') {
+      const r = body as T.LogReadRequest;
+      const lines =
+        r.file === 'nextcloud' ? this.logLines : (this.logCopies[r.file.slice(5)] ?? []);
+      const rank = ['debug', 'info', 'warning', 'error', 'fatal'];
+      const q = (r.search ?? '').toLowerCase();
+      const hits = lines
+        .filter((l) => rank.indexOf(l.level) >= (r.level ?? 0))
+        .filter((l) => `${l.app} ${l.message}`.toLowerCase().includes(q));
+      const from = r.before ? hits.length - r.before : 0;
+      const left = hits.length - from - 100;
+      return ok({ entries: hits.slice(from, from + 100), next: left > 0 ? left : null });
+    }
+    if (what === 'clear') {
+      if ((body as { backup: boolean }).backup)
+        this.logCopies[`nextcloud.log-${now()}.gz`] = this.logLines;
+      this.logLines = [];
+      return ok(this.startJob('log-clear', ['step-log-clear', 'step-check'], 'demo'));
+    }
+    delete this.logCopies[decodeURIComponent(what.replace('copies/', ''))];
+    return ok({ removed: true });
   }
 
   private progress(id: string): T.Job | undefined {
@@ -565,6 +643,7 @@ export class DemoTransport implements Transport {
       }
       if (action === 'profile')
         return ok(method === 'PUT' ? { ok: true, issues: [] } : this.profile());
+      if (action === 'logs') return this.logs(path.split('/logs/')[1], body);
       if (action === 'keep') return ok({ kept: (body as { key: string }).key });
       if (action === 'settings') {
         const st = (

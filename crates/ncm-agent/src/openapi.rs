@@ -62,6 +62,13 @@ fn schemas() -> Map<String, Value> {
     collect::<PlanRequest>(&mut list);
     collect::<KeepRequest>(&mut list);
     collect::<LogSeenRequest>(&mut list);
+    collect::<LogFiles>(&mut list);
+    collect::<LogFile>(&mut list);
+    collect::<LogReadRequest>(&mut list);
+    collect::<LogPage>(&mut list);
+    collect::<LogLine>(&mut list);
+    collect::<LogDetail>(&mut list);
+    collect::<LogClearRequest>(&mut list);
     collect::<DiscoverRequest>(&mut list);
     collect::<ApplyRequest>(&mut list);
     collect::<Validation>(&mut list);
@@ -169,6 +176,31 @@ const ROUTES: &[Route] = &[
         "object",
         false,
     ),
+    (
+        "get",
+        "/api/v1/instances/{id}/logs/files",
+        "The logs the viewer can open: Nextcloud's, its copies and the web server's",
+        None,
+        "LogFiles",
+        false,
+    ),
+    (
+        "post",
+        "/api/v1/instances/{id}/logs/read",
+        "One page of a log, the newest entry first; `names` shows names and addresses and needs the password again",
+        Some("LogReadRequest"),
+        "LogPage",
+        false,
+    ),
+    (
+        "post",
+        "/api/v1/instances/{id}/logs/clear",
+        "Empty Nextcloud's log, with `backup` after a packed copy next to it (job)",
+        Some("LogClearRequest"),
+        "Job",
+        true,
+    ),
+    ("delete", "/api/v1/instances/{id}/logs/copies/{name}", "Delete a copy of Nextcloud's log", None, "object", true),
     ("get", "/api/v1/instances/{id}/settings", "Current value, target and recommendation of each setting", None, "SettingsReport", false),
     ("put", "/api/v1/instances/{id}/profile", "Save the wanted state (validated)", Some("Profile"), "Validation", false),
     ("post", "/api/v1/instances/{id}/plan", "Compute the changes for findings or a profile", Some("PlanRequest"), "Plan", false),

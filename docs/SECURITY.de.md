@@ -405,6 +405,18 @@ Socket, den `config.php` nennt.
   Datenbank und wird nicht rückgängig gemacht: Ihre Dateien können nicht
   zurück.
 
+## Änderungen in 0.6.21
+
+| Anfrage an den Helfer | Was sie tut | Was abgelehnt bleibt |
+|---|---|---|
+| `LogFiles`, `LogRead` | listen auf und lesen seitenweise das Protokoll von Nextcloud, Dateien daneben, deren Name mit dem des Protokolls beginnt, und die festen Protokolle von nginx, Apache und PHP-FPM; maskiert, außer der Agent verlangt nach der Passwortbestätigung Namen (steht im Audit-Log) | jeder andere Pfad; Verknüpfungen, Dateien mit einem zweiten Namen (Hardlinks) und Dateien anderer Konten als des Webservers oder von root; Argumente von Funktionen in Aufrufketten werden nie zurückgegeben |
+| `LogClear` | leert das Protokoll von Nextcloud über die geöffnete Datei, normalerweise nach einer gepackten Kopie (0600, gleicher Besitzer) im selben Ordner; braucht das Passwort | Dateien, die nicht dem Konto des Webservers gehören; die Protokolle von DSM; Leeren nach einer misslungenen Kopie |
+| `LogDelete` | löscht eine Kopie neben dem Protokoll; braucht das Passwort | das Protokoll selbst, jede andere Datei |
+
+Der Ordner des Protokolls gehört dem Konto des Webservers. All das arbeitet am
+geöffneten Ordner, ohne Verknüpfungen zu folgen, sodass dieses Konto den Helfer
+nicht auf eine Datei anderer lenken kann.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

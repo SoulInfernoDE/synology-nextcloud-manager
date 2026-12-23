@@ -109,11 +109,11 @@ impl Source {
 
 /// One parsed line.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Entry {
-    level: String,
-    message: String,
+pub(crate) struct Entry {
+    pub(crate) level: String,
+    pub(crate) message: String,
     /// Seconds since 1970; local time except for Nextcloud.
-    time: Option<i64>,
+    pub(crate) time: Option<i64>,
 }
 
 /// Known meanings of messages.
@@ -230,6 +230,15 @@ fn parse_fpm(line: &str) -> Option<Entry> {
     Some(Entry { level: level.to_ascii_lowercase(), message: message.to_string(), time: fpm_time(line[..end].trim_start_matches('[')) })
 }
 
+pub(crate) fn parse(source: Source, line: &str) -> Option<Entry> {
+    match source {
+        Source::Nextcloud => parse_nextcloud(line),
+        Source::Nginx => parse_nginx(line),
+        Source::Apache => parse_apache(line),
+        Source::PhpFpm => parse_fpm(line),
+    }
+}
+
 /// The website an nginx line is about.
 fn site(message: &str, hosts: &[String]) -> &'static str {
     let part = |from: &str, to: &[char]| {
@@ -252,13 +261,7 @@ fn key_of(parts: [&str; 4]) -> String {
 /// Groups the lines of one log. Lines are masked first.
 pub fn summarize(source: Source, lines: &[&str], how: &Reading, into: &mut HashMap<String, LogGroup>) {
     for line in lines {
-        let entry = match source {
-            Source::Nextcloud => parse_nextcloud(line),
-            Source::Nginx => parse_nginx(line),
-            Source::Apache => parse_apache(line),
-            Source::PhpFpm => parse_fpm(line),
-        };
-        let Some(entry) = entry else { continue };
+        let Some(entry) = parse(source, line) else { continue };
         if matches!(entry.level.as_str(), "debug" | "info" | "notice") && source == Source::Nextcloud {
             continue;
         }

@@ -41,7 +41,10 @@
   });
 
   async function resume() {
-    if (['apply', 'update', 'install', 'restore'].includes(job.kind) && !(await s.ensureStepUp()))
+    if (
+      ['apply', 'update', 'install', 'restore', 'log-clear'].includes(job.kind) &&
+      !(await s.ensureStepUp())
+    )
       return;
     try {
       await s.api.resume(job.id);

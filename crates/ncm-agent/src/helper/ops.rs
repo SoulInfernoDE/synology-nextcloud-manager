@@ -102,10 +102,9 @@ fn tail_lines(path: &Path, max_bytes: u64) -> Vec<String> {
     lines
 }
 
-/// Errors of all logs around one installation, grouped and masked.
 /// Seconds the clock of the NAS is ahead of UTC now. An entry from the
 /// other side of a clock change is an hour off, which does no harm here.
-fn clock_offset() -> i64 {
+pub(crate) fn clock_offset() -> i64 {
     let out = Run::new("/bin/date", ["+%z"]).timeout(5).run();
     let text = out.stdout.trim();
     let (Some(h), Some(m)) = (text.get(1..3).and_then(|t| t.parse::<i64>().ok()), text.get(3..5).and_then(|t| t.parse::<i64>().ok()))
@@ -116,6 +115,7 @@ fn clock_offset() -> i64 {
     if text.starts_with('-') { -seconds } else { seconds }
 }
 
+/// Errors of all logs around one installation, grouped and masked.
 pub fn logs(i: &InstanceRef, seen: std::collections::BTreeMap<String, u64>) -> Result<Value, String> {
     let mut groups = HashMap::new();
     let mut how = Reading { offset: clock_offset(), now: ncm_core::now(), seen, hosts: Vec::new() };

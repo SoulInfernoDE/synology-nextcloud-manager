@@ -104,6 +104,8 @@ pub struct Nas {
     pub import_records: Vec<Value>,
     /// What the logs hold.
     pub log: Vec<ncm_api::LogGroup>,
+    /// Nextcloud's log and its copies, by file name: one entry a line.
+    pub log_files: BTreeMap<String, Vec<String>>,
     /// Tags of the official images on Docker Hub, by repository.
     pub hub: BTreeMap<String, Vec<ncm_core::images::HubTag>>,
     /// The version each image brings.
@@ -236,6 +238,42 @@ impl Nas {
                     self.log.iter().filter(|g| seen.get(&g.key).is_none_or(|t| g.last.is_some_and(|l| l > *t))).collect();
                 ok(json!({ "groups": groups }))
             }
+            Request::LogFiles { .. } => {
+                let file = |(name, lines): (&String, &Vec<String>)| {
+                    let own = name == "nextcloud.log";
+                    json!({
+                        "id": if own { "nextcloud".into() } else { format!("copy:{name}") },
+                        "kind": if own { "nextcloud" } else { "copy" },
+                        "size": lines.iter().map(|l| l.len() + 1).sum::<usize>(),
+                        "modified": 1,
+                    })
+                };
+                ok(json!({ "files": self.log_files.iter().map(file).collect::<Vec<_>>(), "problem": "" }))
+            }
+            Request::LogRead { file, before, level, search, names, .. } => {
+                use ncm_core::{logs::Source, logview};
+                let name = file.strip_prefix("copy:").unwrap_or("nextcloud.log");
+                let lines =
+                    self.log_files.get(name).ok_or_else(|| HelperError::Failed { code: "log-missing".into(), log: String::new() })?;
+                let f = logview::Filter { level: *level, search: search.to_lowercase(), names: *names, offset: 0 };
+                let end = before.map_or(lines.len(), |b| usize::try_from(b).unwrap_or(0).min(lines.len()));
+                let hits: Vec<usize> = (0..end).rev().filter(|n| logview::matches(Source::Nextcloud, &lines[*n], &f)).collect();
+                let page: Vec<_> = hits.iter().take(logview::PAGE).map(|n| logview::render(Source::Nextcloud, &lines[*n], &f)).collect();
+                ok(json!({ "entries": page, "next": (hits.len() > logview::PAGE).then(|| hits[logview::PAGE - 1]) }))
+            }
+            Request::LogClear { backup, .. } => {
+                let old = self.log_files.insert("nextcloud.log".into(), Vec::new()).unwrap_or_default();
+                let size: usize = old.iter().map(|l| l.len() + 1).sum();
+                self.log.retain(|g| g.source != "nextcloud");
+                if *backup {
+                    self.log_files.insert("nextcloud.log-1766000000.gz".into(), old);
+                }
+                ok(json!({ "size": size, "copy": if *backup { "nextcloud.log-1766000000.gz" } else { "" } }))
+            }
+            Request::LogDelete { name, .. } => match self.log_files.remove(name) {
+                Some(_) => ok(json!({ "removed": name })),
+                None => Err(HelperError::Failed { code: "log-missing".into(), log: String::new() }),
+            },
             Request::ReadFile { file } => ok(
                 json!({ "content": self.files.get(&ncm_core::plan::file_key(file)).cloned().unwrap_or_default(), "exists": true, "managed": false }),
             ),

@@ -84,6 +84,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/instances/{id}/adopt", post(adopt))
         .route("/api/v1/instances/{id}/keep", post(keep))
         .route("/api/v1/instances/{id}/logs/seen", post(logs_seen))
+        .route("/api/v1/instances/{id}/logs/files", get(log_files))
+        .route("/api/v1/instances/{id}/logs/read", post(log_read))
+        .route("/api/v1/instances/{id}/logs/clear", post(log_clear))
+        .route("/api/v1/instances/{id}/logs/copies/{name}", axum::routing::delete(log_delete))
         .route("/api/v1/instances/{id}/profile", get(get_profile).put(put_profile))
         .route("/api/v1/instances/{id}/settings", get(instance_settings))
         .route("/api/v1/instances/{id}/plan", post(plan))
@@ -545,6 +549,68 @@ async fn logs_seen(
     crate::engine::mark_logs(&app, &id, &req);
     record(&app, &caller, "logs-seen", &id, if req.seen { "done" } else { "shown again" });
     Ok(Json(json!({ "seen": req.seen })))
+}
+
+/// Asks the helper off the async threads.
+async fn ask_helper(app: &Arc<App>, request: ncm_core::protocol::Request) -> Result<Value, Failure> {
+    let app = Arc::clone(app);
+    tokio::task::spawn_blocking(move || app.ask(&request))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
+        .map_err(|e| Failure::from(crate::engine::helper_error(&e)))
+}
+
+async fn log_files(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<ncm_api::LogFiles> {
+    let instance = known(&app, &id)?.reference();
+    let v = ask_helper(&app, ncm_core::protocol::Request::LogFiles { instance }).await?;
+    serde_json::from_value(v).map(Json).map_err(|_| fail(StatusCode::BAD_GATEWAY, "helper-protocol"))
+}
+
+async fn log_read(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(req): Json<ncm_api::LogReadRequest>,
+) -> R<ncm_api::LogPage> {
+    let instance = known(&app, &id)?.reference();
+    if !ncm_core::logview::valid_file(&req.file) || req.level > 4 || req.search.len() > 200 {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    if req.names {
+        require_step_up(&app, &caller)?;
+        if req.before.is_none() {
+            record(&app, &caller, "log-names", &format!("{id} {}", req.file), "ok");
+        }
+    }
+    let ncm_api::LogReadRequest { file, before, level, search, names } = req;
+    let v = ask_helper(&app, ncm_core::protocol::Request::LogRead { instance, file, before, level, search, names }).await?;
+    serde_json::from_value(v).map(Json).map_err(|_| fail(StatusCode::BAD_GATEWAY, "helper-protocol"))
+}
+
+async fn log_clear(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(req): Json<ncm_api::LogClearRequest>,
+) -> R<ncm_api::Job> {
+    known(&app, &id)?;
+    require_step_up(&app, &caller)?;
+    start(&app, &caller, Spec::LogClear { instance: id.clone(), backup: req.backup }, "log-clear", &id)
+}
+
+async fn log_delete(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path((id, name)): Path<(String, String)>,
+) -> R<Value> {
+    let instance = known(&app, &id)?.reference();
+    require_step_up(&app, &caller)?;
+    if !ncm_core::logview::valid_copy(&name) {
+        return Err(fail(StatusCode::BAD_REQUEST, "invalid"));
+    }
+    let answer = ask_helper(&app, ncm_core::protocol::Request::LogDelete { instance, name: name.clone() }).await;
+    record(&app, &caller, "log-delete", &format!("{id} {name}"), if answer.is_ok() { "ok" } else { "failed" });
+    answer.map(Json)
 }
 
 async fn get_profile(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<Option<Profile>> {
@@ -1201,6 +1267,7 @@ async fn job_resume(State(app): State<Arc<App>>, Extension(caller): Extension<Ca
             | Spec::MoveExport { .. }
             | Spec::ConfigBackup { .. }
             | Spec::MoveDiscard { .. }
+            | Spec::LogClear { .. }
             | Spec::MoveDiscardUnfinished { .. }
             | Spec::MoveFetch { .. }
             | Spec::MoveImport { .. }

@@ -382,6 +382,18 @@ its empty database through the socket that `config.php` names.
 - A MariaDB upgrade to another series follows a dump of the database and is
   not undone: its files cannot go back.
 
+## Changes in 0.6.21
+
+| Helper request | What it does | What stays refused |
+|---|---|---|
+| `LogFiles`, `LogRead` | list and read, page by page, Nextcloud's log, files next to it whose name starts with the log's, and the fixed logs of nginx, Apache and PHP-FPM; masked, unless the agent asks for names after the password confirmation (in the audit log) | any other path; links, files with a second name (hard links) and files of other accounts than the web server's or root; arguments of functions in stack traces are never returned |
+| `LogClear` | empties Nextcloud's log through the open file, by default after a packed copy (0600, same owner) in the same folder; needs the password | files that do not belong to the web server's account; the logs of DSM; emptying when the copy failed |
+| `LogDelete` | deletes one copy next to the log; needs the password | the log itself, any other file |
+
+The folder of the log belongs to the web server's account. All of this works
+on the open folder without following links, so that account cannot point the
+helper at a file of someone else.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

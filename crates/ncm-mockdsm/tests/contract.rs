@@ -2862,3 +2862,59 @@ async fn log_messages_can_be_marked_as_done() {
     check().await;
     assert_eq!(keys(&detail().await).len(), 2);
 }
+
+/// The log viewer shows entries masked, needs the password for names, and
+/// empties Nextcloud's log after a copy that can be read and deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_log_is_read_copied_and_emptied() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let entry = |n: u32| {
+        json!({ "level": n % 4, "time": "2026-12-10T10:00:00+00:00", "user": "alice", "remoteAddr": "203.0.113.9", "app": "files",
+                "method": "GET", "url": "/remote.php/dav/files/alice/a.txt", "message": format!("entry {n}") })
+        .to_string()
+    };
+    mock.nas.lock().unwrap().log_files.insert("nextcloud.log".into(), (0..150).map(entry).collect());
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    let call = async |method: &str, path: &str, body: Option<Value>| {
+        c.call(method, &format!("/api/v1/instances/{id}/logs/{path}"), body).await.unwrap()
+    };
+
+    let files = call("GET", "files", None).await.body;
+    conforms("LogFiles", &files);
+    assert_eq!(files["files"][0]["id"], "nextcloud");
+    let page = call("POST", "read", Some(json!({ "file": "nextcloud" }))).await.body;
+    conforms("LogPage", &page);
+    assert_eq!((page["entries"].as_array().unwrap().len(), page["entries"][0]["message"].as_str()), (100, Some("entry 149")));
+    assert!(!page.to_string().contains("alice") && !page.to_string().contains("203.0.113.9"), "masked");
+    let older = call("POST", "read", Some(json!({ "file": "nextcloud", "before": page["next"] }))).await.body;
+    assert_eq!((older["entries"].as_array().unwrap().len(), &older["next"]), (50, &Value::Null));
+    assert_eq!(older["entries"][0]["message"], "entry 49");
+    for bad in [json!({ "file": "/etc/passwd" }), json!({ "file": "copy:../config.php" }), json!({ "file": "nextcloud", "level": 9 })] {
+        assert_eq!(call("POST", "read", Some(bad)).await.status, 400);
+    }
+
+    // Names, emptying and deleting need the password.
+    let names = json!({ "file": "nextcloud", "names": true });
+    assert_eq!(call("POST", "read", Some(names.clone())).await.status, 403);
+    assert_eq!(call("POST", "clear", Some(json!({ "backup": true }))).await.status, 403);
+    assert_eq!(call("DELETE", "copies/nextcloud.log-1766000000.gz", None).await.status, 403);
+    assert_eq!(c.call("POST", "/api/v1/auth/step-up", Some(json!({ "password": ADMIN_PASSWORD }))).await.unwrap().status, 200);
+    assert!(call("POST", "read", Some(names)).await.body.to_string().contains("alice"));
+
+    let job = call("POST", "clear", Some(json!({ "backup": true }))).await;
+    let done = wait_job(&c, job.body["id"].as_str().unwrap()).await;
+    assert_eq!((done["state"].as_str(), done["result"]["copy"].as_str()), (Some("done"), Some("nextcloud.log-1766000000.gz")));
+    let page = call("POST", "read", Some(json!({ "file": "nextcloud" }))).await.body;
+    assert_eq!(page["entries"], json!([]));
+    let copy =
+        call("POST", "read", Some(json!({ "file": "copy:nextcloud.log-1766000000.gz", "search": "entry 14", "level": 3 }))).await.body;
+    assert_eq!(copy["entries"].as_array().unwrap().len(), 2, "143 and 147: {copy}");
+    assert_eq!(call("DELETE", "copies/nextcloud.log-1766000000.gz", None).await.status, 200);
+    let gone = call("DELETE", "copies/nextcloud.log-1766000000.gz", None).await;
+    assert_eq!(gone.body["message"], "error-log-missing");
+    assert_eq!(call("DELETE", "copies/..%2Fconfig.php", None).await.status, 400);
+}

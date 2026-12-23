@@ -402,4 +402,10 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     Schritt in eine andere Reihe sichert vorher und braucht
     `MARIADB_AUTO_UPGRADE`. „Nextcloud aktualisieren“ nimmt sie mit.
 
+50. **Log-Viewer:** Er listet das Protokoll von Nextcloud und die des
+    Webservers auf und liest sie. Leeren legt eine gepackte Kopie an, die dem
+    alten Protokoll gleicht, Besitzer und Inode bleiben, und Nextcloud schreibt
+    weiter. Die Kopie lässt sich lesen, durchsuchen und löschen; eine
+    Verknüpfung neben dem Protokoll wird abgelehnt.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

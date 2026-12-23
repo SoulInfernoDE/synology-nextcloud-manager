@@ -36,6 +36,51 @@ pub fn open_dir_nofollow(path: &Path) -> io::Result<OwnedFd> {
     Ok(rustix::fs::open(path, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())?)
 }
 
+/// Opens the folder `rest` below the open folder `root`, no part of it a link.
+pub fn open_dir_beneath(root: OwnedFd, rest: &Path) -> io::Result<OwnedFd> {
+    let mut dir = root;
+    for part in rest.components() {
+        let std::path::Component::Normal(name) = part else { return Err(refused("path")) };
+        dir = rustix::fs::openat(&dir, name, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())?;
+    }
+    Ok(dir)
+}
+
+/// Opens the regular file `name` in an open folder, never through a link.
+pub fn open_file_at(dir: BorrowedFd<'_>, name: &OsStr, write: bool) -> io::Result<std::fs::File> {
+    let access = if write { OFlags::RDWR } else { OFlags::RDONLY };
+    let flags = access | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
+    let fd = rustix::fs::openat(dir, name, flags, Mode::empty())?;
+    if FileType::from_raw_mode(rustix::fs::fstat(&fd)?.st_mode) != FileType::RegularFile {
+        return Err(refused("not a file"));
+    }
+    Ok(std::fs::File::from(fd))
+}
+
+/// Names in an open folder, at most `limit`.
+pub fn names_in(dir: BorrowedFd<'_>, limit: usize) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for e in Dir::read_from(dir)?.take(limit) {
+        if let Ok(name) = e?.file_name().to_str() {
+            names.push(name.to_string());
+        }
+    }
+    Ok(names)
+}
+
+/// Renames within an open folder; fails if the new name is taken.
+pub fn rename_new_at(dir: BorrowedFd<'_>, from: &OsStr, to: &OsStr) -> io::Result<()> {
+    if rustix::fs::statat(dir, to, AtFlags::SYMLINK_NOFOLLOW).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    Ok(rustix::fs::renameat(dir, from, dir, to)?)
+}
+
+/// Removes a file (never a folder) in an open folder.
+pub fn unlink_at(dir: BorrowedFd<'_>, name: &OsStr) -> io::Result<()> {
+    Ok(rustix::fs::unlinkat(dir, name, AtFlags::empty())?)
+}
+
 /// Sets owner (if given) and mode on an open file. The owner comes first,
 /// because `chown` clears set-id bits.
 pub fn set_owner_mode(fd: BorrowedFd<'_>, owner: Option<(u32, u32)>, mode: u32) -> io::Result<()> {

@@ -4,6 +4,21 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.21
+
+- New: **a log viewer** on the "Logs" page. It shows the log of Nextcloud and
+  those of nginx, Apache and PHP by day, the newest entry first, with level,
+  app and message; an entry opens for the request, the place in the code and
+  the calls before it. You can search and show only warnings or errors.
+- Names, addresses and paths are hidden until you ask for them with your
+  password.
+- New: **empty the log of Nextcloud** with one button, by default after a packed
+  copy next to it. The file stays the same one, so Nextcloud goes on writing.
+  If the copy cannot be made, nothing is emptied.
+- The viewer also opens the copies, those made by hand
+  (`nextcloud.log.old`, `.gz`) and Nextcloud's own older file, and deletes them
+  on request.
+
 ## 0.6.20
 
 - New: **logos next to the headings of the expert page,** in their original

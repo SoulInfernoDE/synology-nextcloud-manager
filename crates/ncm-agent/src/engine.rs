@@ -25,7 +25,7 @@ pub fn helper_error(e: &crate::helper_client::HelperError) -> ApiError {
     let code = e.code();
     // Move package errors have texts of their own (a wrong passphrase, a
     // damaged part), and so do the user's own services; the clients fall back to the general text.
-    let message = if (code.starts_with("move-") || code.starts_with("own-") || code.starts_with("service-"))
+    let message = if (code.starts_with("move-") || code.starts_with("own-") || code.starts_with("service-") || code.starts_with("log-"))
         && code.chars().all(|c| c.is_ascii_lowercase() || c == '-')
     {
         format!("error-{code}")
@@ -984,6 +984,14 @@ pub fn run_job(run: &Run) -> Outcome {
             move_export(run, &instance, &target_dir, &passphrase, final_state)
         }
         Spec::ConfigBackup { instance } => config_backup(run, &instance),
+        Spec::LogClear { instance, backup } => {
+            run.set_steps(vec![step("step-log-clear"), step("step-check")]);
+            let record =
+                run.app.store.read(|s| s.instances.get(&instance).cloned()).ok_or_else(|| ApiError::new("not-found", "error-not-found"))?;
+            let done = exec_steps(run, &[Request::LogClear { instance: record.reference(), backup }], 0)?.pop();
+            recheck(run, &instance, 1);
+            Ok(done)
+        }
         Spec::MoveDiscard { instance } => move_discard(run, &instance),
         Spec::MoveDiscardUnfinished { import } => move_discard_unfinished(run, &import),
         Spec::MoveInspect { dir, passphrase, path_map } => move_inspect(run, &dir, &passphrase, &path_map),

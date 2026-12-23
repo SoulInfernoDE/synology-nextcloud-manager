@@ -3,6 +3,7 @@
   import DatabaseAdvice from '../components/DatabaseAdvice.svelte';
   import FindingCard from '../components/FindingCard.svelte';
   import LogEntry from '../components/LogEntry.svelte';
+  import LogViewer from '../components/LogViewer.svelte';
   import ImproveDialog from '../components/ImproveDialog.svelte';
   import PlanDialog from '../components/PlanDialog.svelte';
   import { ago, bytes, t } from '../i18n.svelte';
@@ -151,6 +152,8 @@
       </div>
     </section>
   {/if}
+
+  {#if group === 'logs'}<LogViewer />{/if}
 
   {#if fine.length > 0}
     <button class="btn ghost" aria-expanded={showOk} onclick={() => (showOk = !showOk)}

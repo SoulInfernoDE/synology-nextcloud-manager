@@ -60,6 +60,11 @@ pub enum Spec {
     MoveDiscardUnfinished {
         import: ncm_api::MoveUnfinished,
     },
+    /// Empty Nextcloud's log.
+    LogClear {
+        instance: String,
+        backup: bool,
+    },
     /// One regular configuration backup by the installation's plan.
     ConfigBackup {
         instance: String,
@@ -107,6 +112,7 @@ impl Spec {
             Self::Drift => "drift",
             Self::MoveExport { .. } => "move-export",
             Self::ConfigBackup { .. } => "config-backup",
+            Self::LogClear { .. } => "log-clear",
             Self::MoveDiscard { .. } | Self::MoveDiscardUnfinished { .. } => "move-discard",
             Self::MoveInspect { .. } => "move-inspect",
             Self::MoveFetch { .. } => "move-fetch",
@@ -121,6 +127,7 @@ impl Spec {
             | Self::Restore { instance, .. }
             | Self::Update { instance, .. }
             | Self::ConfigBackup { instance }
+            | Self::LogClear { instance, .. }
             | Self::MoveDiscard { instance }
             | Self::MoveExport { instance, .. } => Some(instance.clone()),
             _ => None,

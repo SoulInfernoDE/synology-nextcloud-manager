@@ -319,6 +319,34 @@ pub enum Request {
         #[serde(default)]
         seen: std::collections::BTreeMap<String, u64>,
     },
+    /// The logs the viewer can open, with size and time.
+    LogFiles {
+        instance: InstanceRef,
+    },
+    /// One page of a log, the newest entry first; masked without `names`.
+    LogRead {
+        instance: InstanceRef,
+        file: String,
+        /// Where the last page stopped.
+        #[serde(default)]
+        before: Option<u64>,
+        #[serde(default)]
+        level: u8,
+        #[serde(default)]
+        search: String,
+        #[serde(default)]
+        names: bool,
+    },
+    /// Empty Nextcloud's log, after a packed copy next to it with `backup`.
+    LogClear {
+        instance: InstanceRef,
+        backup: bool,
+    },
+    /// Delete a copy of Nextcloud's log.
+    LogDelete {
+        instance: InstanceRef,
+        name: String,
+    },
     /// Anonymized diagnostic report; answers with its file name.
     Diagnostics,
     /// Remove the helper's DSM task (on uninstall).
@@ -555,10 +583,20 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
         | Request::Permissions { instance, .. }
         | Request::RemoveEaDir { instance }
         | Request::Logs { instance, .. }
+        | Request::LogFiles { instance }
+        | Request::LogClear { instance, .. }
         | Request::Updater { instance }
         | Request::SetFavicon { instance }
         | Request::TakeRedisPassword { instance }
         | Request::BackupConfig { instance, .. } => check_instance(instance),
+        Request::LogRead { instance, file, level, search, .. } => {
+            check_instance(instance)?;
+            if crate::logview::valid_file(file) && *level <= 4 && search.len() <= 200 { Ok(()) } else { Err(Refused::Name(file.clone())) }
+        }
+        Request::LogDelete { instance, name } => {
+            check_instance(instance)?;
+            if crate::logview::valid_copy(name) { Ok(()) } else { Err(Refused::Name(name.clone())) }
+        }
         Request::SetUserPassword { instance, user, password } => {
             check_instance(instance)?;
             let ok = !user.is_empty() && user.len() <= 64 && user.chars().all(|c| c.is_ascii_alphanumeric() || "._-@".contains(c));

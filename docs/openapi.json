@@ -1562,6 +1562,83 @@
         },
         "type": "object"
       },
+      "LogClearRequest": {
+        "description": "Body of `POST /api/v1/instances/{id}/logs/clear`.",
+        "properties": {
+          "backup": {
+            "description": "Make a packed copy next to the log first.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "backup"
+        ],
+        "type": "object"
+      },
+      "LogDetail": {
+        "properties": {
+          "name": {
+            "description": "`user`, `address`, `request`, `agent`, `place`, `trace`, `version`.",
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
+      "LogFile": {
+        "properties": {
+          "id": {
+            "description": "`nextcloud`, `nginx`, `apache`, `php-fpm` or `copy:<file name>`.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`nextcloud`, `rotated` (Nextcloud's own second file), `copy`,\n`nginx`, `apache`, `php-fpm`.",
+            "type": "string"
+          },
+          "modified": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "size": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "size",
+          "modified"
+        ],
+        "type": "object"
+      },
+      "LogFiles": {
+        "description": "The logs the viewer can open.",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/LogFile"
+            },
+            "type": "array"
+          },
+          "problem": {
+            "description": "Why Nextcloud's own log is not there (e.g. `log-missing`), or empty.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
       "LogGroup": {
         "properties": {
           "count": {
@@ -1631,6 +1708,100 @@
           "sample",
           "count",
           "harmless"
+        ],
+        "type": "object"
+      },
+      "LogLine": {
+        "properties": {
+          "app": {
+            "description": "The app of Nextcloud that wrote it.",
+            "type": "string"
+          },
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/LogDetail"
+            },
+            "type": "array"
+          },
+          "level": {
+            "description": "`debug`, `info`, `warning`, `error`, `fatal`; empty if the line is no entry.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "time": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "level",
+          "app",
+          "message",
+          "details"
+        ],
+        "type": "object"
+      },
+      "LogPage": {
+        "description": "A page of a log, the newest entry first.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LogLine"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "Where older entries go on; empty at the start of the log.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
+      "LogReadRequest": {
+        "description": "Body of `POST /api/v1/instances/{id}/logs/read`.",
+        "properties": {
+          "before": {
+            "description": "`next` of the page before; empty for the newest entries.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "file": {
+            "type": "string"
+          },
+          "level": {
+            "description": "Lowest level: 0 debug to 4 fatal.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "names": {
+            "description": "Names, addresses and paths as they are (needs the password again).",
+            "type": "boolean"
+          },
+          "search": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
         ],
         "type": "object"
       },
@@ -5673,6 +5844,184 @@
           }
         },
         "summary": "Keep the current value of a setting; it is not offered as an improvement again until the recommendation changes"
+      }
+    },
+    "/api/v1/instances/{id}/logs/clear": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogClearRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Empty Nextcloud's log, with `backup` after a packed copy next to it (job)",
+        "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/instances/{id}/logs/copies/{name}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a copy of Nextcloud's log",
+        "x-ncm-step-up": true
+      }
+    },
+    "/api/v1/instances/{id}/logs/files": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogFiles"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The logs the viewer can open: Nextcloud's, its copies and the web server's"
+      }
+    },
+    "/api/v1/instances/{id}/logs/read": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One page of a log, the newest entry first; `names` shows names and addresses and needs the password again"
       }
     },
     "/api/v1/instances/{id}/logs/seen": {

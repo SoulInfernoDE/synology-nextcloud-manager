@@ -4,6 +4,21 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.21
+
+- Neu: **ein Log-Viewer** auf der Seite „Protokolle“. Er zeigt das Protokoll von
+  Nextcloud und die von nginx, Apache und PHP nach Tagen, das Neueste zuerst,
+  mit Stufe, App und Meldung; aufgeklappt stehen dort Anfrage, Stelle im Code
+  und die Aufrufe davor. Sie können suchen und nur Warnungen oder Fehler zeigen.
+- Namen, Adressen und Pfade sind verborgen, bis Sie sie mit Ihrem Passwort
+  anfordern.
+- Neu: **das Protokoll von Nextcloud leeren** mit einem Knopf, normalerweise
+  nach einer gepackten Kopie daneben. Die Datei bleibt dieselbe, Nextcloud
+  schreibt also weiter. Gelingt die Kopie nicht, wird nichts geleert.
+- Der Viewer öffnet auch die Kopien, von Hand angelegte
+  (`nextcloud.log.old`, `.gz`) und die ältere Datei von Nextcloud selbst, und
+  löscht sie auf Wunsch.
+
 ## 0.6.20
 
 - Neu: **Logos neben den Überschriften der Expertenseite,** in ihren

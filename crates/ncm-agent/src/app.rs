@@ -117,6 +117,7 @@ impl App {
             // A big database or program folder takes as long on the way in.
             | Request::MoveImport { .. }
             | Request::MoveDiscard { .. }
+            | Request::LogClear { .. }
             | Request::MoveInspect { .. } => ncm_core::protocol::LONG_WORK_SECONDS + 600,
             Request::FetchNextcloud { .. } | Request::Compose { .. } | Request::ServiceApply { .. } => 3900,
             // Several questions to Docker Hub, each with a limit of its own.

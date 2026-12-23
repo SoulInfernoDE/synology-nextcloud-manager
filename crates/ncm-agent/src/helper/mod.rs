@@ -14,6 +14,7 @@ pub mod facts;
 pub mod fcgi;
 pub mod feeds;
 pub mod files;
+mod logview;
 pub mod moveimport;
 pub mod movepkg;
 pub mod notify;
@@ -339,6 +340,12 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::Probe { fqdn, path } => result(ops::probe(&fqdn, &path)),
         Request::Updater { instance } => result(ops::updater(&instance).map(|log| json!({ "log": log }))),
         Request::Logs { instance, seen } => result(ops::logs(&instance, seen)),
+        Request::LogFiles { instance } => result(logview::files(&instance)),
+        Request::LogRead { instance, file, before, level, search, names } => {
+            result(logview::read(&instance, &file, before, level, &search, names))
+        }
+        Request::LogClear { instance, backup } => result(logview::clear(&instance, backup)),
+        Request::LogDelete { instance, name } => result(logview::delete(&instance, &name)),
         Request::FetchNextcloud { webroot, major } => result(ops::fetch_nextcloud(&webroot, major)),
         Request::SetUserPassword { instance, user, password } => result(ops::set_user_password(&instance, &user, &password)),
         Request::SetFavicon { instance } => result(ops::set_favicon(&instance)),

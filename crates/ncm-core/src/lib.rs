@@ -10,6 +10,7 @@ pub mod config;
 pub mod guides;
 pub mod images;
 pub mod logs;
+pub mod logview;
 pub mod movepkg;
 pub mod own_service;
 pub mod pairing;

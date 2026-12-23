@@ -362,4 +362,9 @@ PHP 8.4 and Container Manager. Scenarios:
     backs up first and needs `MARIADB_AUTO_UPGRADE`. "Update Nextcloud" takes
     them along.
 
+50. **Log viewer:** lists the log of Nextcloud and those of the web server and
+    reads them. Emptying makes a packed copy that equals the old log, keeps
+    owner and inode, and Nextcloud writes on. The copy can be read, searched
+    and deleted; a link next to the log is refused.
+
 Test addresses use `example.test`; no real system is involved.

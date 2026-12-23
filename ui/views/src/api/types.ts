@@ -133,6 +133,35 @@ export interface LogGroup {
   old?: boolean;
 }
 
+export interface LogFile {
+  /** `nextcloud`, `nginx`, `apache`, `php-fpm` or `copy:<file name>`. */
+  id: string;
+  kind: 'nextcloud' | 'rotated' | 'copy' | 'nginx' | 'apache' | 'php-fpm';
+  size: number;
+  modified: number;
+}
+
+export interface LogReadRequest {
+  file: string;
+  before?: number | null;
+  level?: number;
+  search?: string;
+  names?: boolean;
+}
+
+export interface LogLine {
+  time?: number | null;
+  level: string;
+  app: string;
+  message: string;
+  details: { name: string; value: string }[];
+}
+
+export interface LogPage {
+  entries: LogLine[];
+  next?: number | null;
+}
+
 /** A result of Nextcloud's own database checks: percent for
  * `Slow_query_ratio`, else per hour. */
 export interface DatabaseAdvice {

@@ -91,6 +91,15 @@ export class Api {
   /** Marks a log message (all without `key`) as done, or shows all again. */
   logsSeen = (id: string, seen: boolean, key: string | null = null) =>
     this.call<unknown>('POST', `/api/v1/instances/${id}/logs/seen`, { key, seen });
+  logFiles = (id: string) =>
+    this.call<{ files: T.LogFile[]; problem: string }>('GET', `/api/v1/instances/${id}/logs/files`);
+  /** A page of a log; with `names` nothing is masked (needs the step-up). */
+  logRead = (id: string, request: T.LogReadRequest) =>
+    this.call<T.LogPage>('POST', `/api/v1/instances/${id}/logs/read`, request);
+  logClear = (id: string, backup: boolean) =>
+    this.call<T.Job>('POST', `/api/v1/instances/${id}/logs/clear`, { backup });
+  logDelete = (id: string, name: string) =>
+    this.call<unknown>('DELETE', `/api/v1/instances/${id}/logs/copies/${encodeURIComponent(name)}`);
   instance = (id: string) => this.call<T.InstanceDetail>('GET', `/api/v1/instances/${id}`);
   check = (id: string, deep = false) =>
     this.call<T.Job>('POST', `/api/v1/instances/${id}/check${deep ? '?deep=true' : ''}`);
