@@ -4,6 +4,24 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.19
+
+- **Log messages say when and what:** the last and the first time, how many in
+  the last 24 hours, the text of the newest entry, its meaning where known, and
+  whether it is about this Nextcloud or another website of the NAS. Until now
+  the manager did not read the times at all.
+- New: **"Done" tidies up.** One message or all of them are hidden; if the same
+  comes again, it appears again. The log files stay as they are.
+- Messages without a new entry for a week, harmless ones and those of other
+  websites are no findings any more, only listed below.
+- More messages of nginx are explained, and "How to" names the place of the
+  full lines instead of blaming an app.
+- Fixed: **passed checks are called by what is right,** no longer by the problem
+  they looked for ("occ and background jobs lack …"), and can be opened to read
+  what was checked.
+- New: **the apps say when their version and the package's differ**, and which
+  of the two to update.
+
 ## 0.6.18
 
 - New: **the manager updates the database and Redis containers.** A finding

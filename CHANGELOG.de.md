@@ -4,6 +4,25 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.19
+
+- **Protokollmeldungen sagen, wann und was:** letzte und erste Zeit, wie viele
+  in den letzten 24 Stunden, der Text des neuesten Eintrags, seine Bedeutung,
+  soweit bekannt, und ob es um diese Nextcloud oder eine andere Website auf dem
+  NAS geht. Bisher las der Manager die Zeiten gar nicht.
+- Neu: **„Erledigt“ räumt auf.** Eine Meldung oder alle werden ausgeblendet;
+  kommt dieselbe wieder, erscheint sie wieder. Die Protokolldateien bleiben,
+  wie sie sind.
+- Meldungen ohne neuen Eintrag seit einer Woche, harmlose und solche anderer
+  Websites sind keine Befunde mehr, sie stehen nur noch in der Liste darunter.
+- Mehr Meldungen von nginx sind erklärt, und „So geht es“ nennt den Ort der
+  vollständigen Zeilen, statt eine App zu verdächtigen.
+- Behoben: **Bestandene Prüfungen heißen nach dem, was stimmt,** nicht mehr nach
+  dem gesuchten Problem („occ und Hintergrundjobs fehlt …“), und lassen sich
+  aufklappen, um nachzulesen, was geprüft wurde.
+- Neu: **Die Apps sagen, wenn ihre Version und die des Pakets verschieden
+  sind**, und welche von beiden zu aktualisieren ist.
+
 ## 0.6.18
 
 - Neu: **Der Manager aktualisiert die Container von Datenbank und Redis.** Ein

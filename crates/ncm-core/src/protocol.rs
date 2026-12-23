@@ -315,6 +315,9 @@ pub enum Request {
     /// Errors from the logs, grouped and masked.
     Logs {
         instance: InstanceRef,
+        /// Messages marked as done, by key, and when.
+        #[serde(default)]
+        seen: std::collections::BTreeMap<String, u64>,
     },
     /// Anonymized diagnostic report; answers with its file name.
     Diagnostics,
@@ -551,7 +554,7 @@ pub fn precheck(request: &Request) -> Result<(), Refused> {
         Request::Observe { instance, .. }
         | Request::Permissions { instance, .. }
         | Request::RemoveEaDir { instance }
-        | Request::Logs { instance }
+        | Request::Logs { instance, .. }
         | Request::Updater { instance }
         | Request::SetFavicon { instance }
         | Request::TakeRedisPassword { instance }

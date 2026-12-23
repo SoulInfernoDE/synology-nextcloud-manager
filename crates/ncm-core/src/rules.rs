@@ -794,37 +794,30 @@ fn logs(c: &mut Ctx<'_>) {
     }
     let Some(summary) = &c.o.log else { return };
     for group in &summary.groups {
-        if group.harmless {
-            c.add(
-                "logs.harmless",
-                g,
-                Severity::Info,
-                Some(group.count.to_string()),
-                None,
-                if group.kind == "favicon-missing" { Some(Fix::ApacheConf) } else { None },
-                &[("source", group.source.clone()), ("kind", group.kind.clone()), ("sample", group.sample.clone())],
-            );
-        } else if group.kind == "fpm-socket-missing" {
-            c.add(
-                "logs.fpm_socket",
-                g,
-                Severity::Warning,
-                Some(group.count.to_string()),
-                None,
-                None,
-                &[("count", group.count.to_string())],
-            );
-        } else if matches!(group.level.as_str(), "error" | "fatal" | "critical" | "3" | "4") && group.count >= 3 {
-            c.add(
-                "logs.errors",
-                g,
-                Severity::Info,
-                Some(group.count.to_string()),
-                None,
-                None,
-                &[("source", group.source.clone()), ("sample", group.sample.clone()), ("count", group.count.to_string())],
-            );
+        // Nothing new for a week, or another website: listed on the page only.
+        if group.old || group.site == "other" {
+            continue;
         }
+        let mut args = vec![
+            ("source", group.source.clone()),
+            ("kind", group.kind.clone()),
+            ("sample", group.sample.clone()),
+            ("count", group.count.to_string()),
+            ("day", group.day.to_string()),
+            ("key", group.key.clone()),
+            ("site", group.site.clone()),
+        ];
+        args.extend(group.first.map(|t| ("first", t.to_string())));
+        args.extend(group.last.map(|t| ("last", t.to_string())));
+        let serious = matches!(group.level.as_str(), "error" | "fatal" | "critical" | "crit" | "3" | "4");
+        let (id, severity, fix) = match group.kind.as_str() {
+            "favicon-missing" => ("logs.harmless", Severity::Info, Some(Fix::ApacheConf)),
+            _ if group.harmless => continue,
+            "fpm-socket-missing" => ("logs.fpm_socket", Severity::Warning, None),
+            _ if serious && group.count >= 3 => ("logs.errors", Severity::Info, None),
+            _ => continue,
+        };
+        c.add(id, g, severity, None, None, fix, &args);
     }
 }
 

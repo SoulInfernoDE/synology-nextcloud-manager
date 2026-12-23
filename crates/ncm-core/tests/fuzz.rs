@@ -31,7 +31,7 @@ proptest! {
         let _ = blocks::extract(&text, "#");
         let mut groups = std::collections::HashMap::new();
         for source in [logs::Source::Nextcloud, logs::Source::Apache, logs::Source::Nginx, logs::Source::PhpFpm] {
-            logs::summarize(source, &[text.as_str()], &mut groups);
+            logs::summarize(source, &[text.as_str()], &logs::Reading::default(), &mut groups);
         }
         let _ = logs::finish(groups, 10);
     }

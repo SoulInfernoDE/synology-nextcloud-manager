@@ -10,6 +10,7 @@ export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS
 
 export class TauriTransport implements Transport {
   readonly kind = 'app' as const;
+  readonly version = __APP_VERSION__;
   readonly pairing: ThisDevice;
 
   constructor(connection: Connection) {

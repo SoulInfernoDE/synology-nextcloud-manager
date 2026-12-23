@@ -2,6 +2,7 @@
   import type { Finding, Group } from '../api/types';
   import DatabaseAdvice from '../components/DatabaseAdvice.svelte';
   import FindingCard from '../components/FindingCard.svelte';
+  import LogEntry from '../components/LogEntry.svelte';
   import ImproveDialog from '../components/ImproveDialog.svelte';
   import PlanDialog from '../components/PlanDialog.svelte';
   import { ago, bytes, t } from '../i18n.svelte';
@@ -23,6 +24,25 @@
     if (f.own_service) fixing = [f.id];
     else if (f.settings?.length) improving = f.settings;
     else fixing = [f.id];
+  }
+  // Messages that already stand above as a finding are not repeated.
+  const logs = $derived(
+    (s.detail?.observed?.log?.groups ?? []).filter(
+      (l) => !l.key || !open.some((f) => f.args?.key === l.key),
+    ),
+  );
+  let error = $state<string | null>(null);
+  async function done(seen: boolean, key: string | null = null) {
+    if (!s.selected) return;
+    error = null;
+    try {
+      await s.api.logsSeen(s.selected, seen, key);
+      // Shown again: only a new look at the logs finds them.
+      if (!seen) await s.api.follow((await s.api.check(s.selected)).id, () => {});
+      await s.refresh();
+    } catch (e) {
+      error = s.message(e);
+    }
   }
   const adopted = $derived(!!s.current?.adopted);
   const o = $derived(s.detail?.observed);
@@ -83,7 +103,11 @@
   {#if !adopted && open.length > 0}<p class="notice">{t('group-not-adopted')}</p>{/if}
   <!-- Two findings may name the same thing: the position makes them differ. -->
   {#each open as f, i (`${f.id} ${i}`)}
-    <FindingCard finding={f} onfix={adopted ? () => fix(f) : undefined} />
+    <FindingCard
+      finding={f}
+      onfix={adopted ? () => fix(f) : undefined}
+      ondone={(key) => done(true, key)}
+    />
   {/each}
 
   {#if group === 'database' && o?.database?.advice?.length}
@@ -91,10 +115,12 @@
   {/if}
 
   {#if group === 'logs' && o?.log}
-    <section class="card">
-      <h2>{t('nav-logs')}</h2>
+    {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
+    <section class="card stack">
+      <h2>{t('log-more')}</h2>
+      {#if logs.length === 0}<p class="muted">{t('log-more-empty')}</p>{/if}
       <ul class="logs">
-        {#each o.log.groups as g, i (i)}
+        {#each logs as g, i (g.key || i)}
           <li>
             <div class="row spread">
               <span
@@ -104,13 +130,25 @@
                 {t('log-count', { count: g.count })}{#if g.harmless}
                   · <span class="muted">{t('log-harmless')}</span>{/if}</span
               >
-              {#if g.last}<span class="muted small">{ago(g.last)}</span>{/if}
+              {#if g.key}<button class="btn ghost small" onclick={() => done(true, g.key)}
+                  >{t('log-done')}</button
+                >{/if}
             </div>
-            {#if g.kind}<p class="small">{t(`log-kind-${g.kind}`)}</p>{/if}
-            <code class="sample">{g.sample}</code>
+            <LogEntry entry={g} />
           </li>
         {/each}
       </ul>
+      <p class="small muted">{t('log-done-text')}</p>
+      <div class="row">
+        {#if o.log.groups.length > 0}
+          <button class="btn" onclick={() => done(true)}>{t('log-done-all')}</button>
+        {/if}
+        {#if o.log.hidden}
+          <button class="btn ghost" onclick={() => done(false)}
+            >{t('log-show-again', { count: o.log.hidden })}</button
+          >
+        {/if}
+      </div>
     </section>
   {/if}
 
@@ -153,12 +191,5 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-  }
-  .sample {
-    display: block;
-    padding: 6px 8px;
-    background: var(--ncm-surface-2);
-    border-radius: 8px;
-    word-break: break-word;
   }
 </style>

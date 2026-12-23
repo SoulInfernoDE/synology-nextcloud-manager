@@ -28,6 +28,14 @@
 
   const s = untrack(() => new ManagerState(transport));
   provideState(s);
+  // The pages are the app's, the answers the package's: made for each other
+  // only in the same version.
+  const versions = $derived.by(() => {
+    const [app, nas] = [transport.version, s.info?.version];
+    if (!app || !nas || app === nas) return null;
+    const older = app.localeCompare(nas, 'en', { numeric: true }) < 0;
+    return t(older ? 'version-app-older' : 'version-nas-older', { app, nas });
+  });
   untrack(() => s.load(language));
 
   const instancePages: Page[] = [
@@ -165,6 +173,7 @@
         }}>{t('action-retry')}</button
       >
     {:else}
+      {#if versions}<p class="notice warn" role="status">{versions}</p>{/if}
       {#if s.info && s.info.helper.state !== 'ready'}<HelperSetup />{/if}
       {#key s.page}
         <svelte:boundary onerror={(e) => console.error(e)}>

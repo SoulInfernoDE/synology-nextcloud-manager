@@ -61,6 +61,7 @@ fn schemas() -> Map<String, Value> {
     collect::<UpdateInfo>(&mut list);
     collect::<PlanRequest>(&mut list);
     collect::<KeepRequest>(&mut list);
+    collect::<LogSeenRequest>(&mut list);
     collect::<DiscoverRequest>(&mut list);
     collect::<ApplyRequest>(&mut list);
     collect::<Validation>(&mut list);
@@ -157,6 +158,14 @@ const ROUTES: &[Route] = &[
         "/api/v1/instances/{id}/keep",
         "Keep the current value of a setting; it is not offered as an improvement again until the recommendation changes",
         Some("KeepRequest"),
+        "object",
+        false,
+    ),
+    (
+        "post",
+        "/api/v1/instances/{id}/logs/seen",
+        "Mark log messages as done: entries up to now count no more; the log files stay as they are",
+        Some("LogSeenRequest"),
         "object",
         false,
     ),

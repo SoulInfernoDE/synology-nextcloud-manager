@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use ncm_api::InstanceKind;
-use ncm_core::logs::{Source, finish, summarize};
+use ncm_core::logs::{Reading, Source, finish, summarize};
 use ncm_core::protocol::{ComposeAction, InstanceRef};
 use serde_json::{Value, json};
 
@@ -103,24 +103,40 @@ fn tail_lines(path: &Path, max_bytes: u64) -> Vec<String> {
 }
 
 /// Errors of all logs around one installation, grouped and masked.
-pub fn logs(i: &InstanceRef) -> Result<Value, String> {
+/// Seconds the clock of the NAS is ahead of UTC now. An entry from the
+/// other side of a clock change is an hour off, which does no harm here.
+fn clock_offset() -> i64 {
+    let out = Run::new("/bin/date", ["+%z"]).timeout(5).run();
+    let text = out.stdout.trim();
+    let (Some(h), Some(m)) = (text.get(1..3).and_then(|t| t.parse::<i64>().ok()), text.get(3..5).and_then(|t| t.parse::<i64>().ok()))
+    else {
+        return 0;
+    };
+    let seconds = h * 3600 + m * 60;
+    if text.starts_with('-') { -seconds } else { seconds }
+}
+
+pub fn logs(i: &InstanceRef, seen: std::collections::BTreeMap<String, u64>) -> Result<Value, String> {
     let mut groups = HashMap::new();
+    let mut how = Reading { offset: clock_offset(), now: ncm_core::now(), seen, hosts: Vec::new() };
     let mut nc_log: Option<PathBuf> = None;
     if i.kind == InstanceKind::Native {
         let probe = observe::php_code(
             i,
-            "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode(['f'=>$CONFIG['logfile']??(($CONFIG['datadirectory']??'').'/nextcloud.log')]);",
+            "$CONFIG=[];include 'config/config.php';echo \"\\n@@NCM@@\".json_encode(['f'=>$CONFIG['logfile']??(($CONFIG['datadirectory']??'').'/nextcloud.log'),'h'=>array_values($CONFIG['trusted_domains']??[])]);",
             30,
         );
-        nc_log = probe
-            .stdout
-            .split_once("@@NCM@@")
-            .and_then(|(_, j)| serde_json::from_str::<Value>(j.trim()).ok())
-            .and_then(|v| v.get("f").and_then(Value::as_str).map(PathBuf::from));
+        let found = probe.stdout.split_once("@@NCM@@").and_then(|(_, j)| serde_json::from_str::<Value>(j.trim()).ok()).unwrap_or_default();
+        nc_log = found.get("f").and_then(Value::as_str).map(PathBuf::from);
+        how.hosts = found
+            .get("h")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(|h| h.split(':').next().unwrap_or(h).to_string()).collect())
+            .unwrap_or_default();
     }
     if let Some(path) = nc_log.filter(|p| p.is_file()) {
         let lines = tail_lines(&path, 4 << 20);
-        summarize(Source::Nextcloud, &lines.iter().map(String::as_str).collect::<Vec<_>>(), &mut groups);
+        summarize(Source::Nextcloud, &lines.iter().map(String::as_str).collect::<Vec<_>>(), &how, &mut groups);
     } else if i.kind == InstanceKind::Docker {
         let out = Run::new(
             DOCKER,
@@ -128,18 +144,18 @@ pub fn logs(i: &InstanceRef) -> Result<Value, String> {
         )
         .timeout(60)
         .run();
-        summarize(Source::Nextcloud, &out.stdout.lines().collect::<Vec<_>>(), &mut groups);
+        summarize(Source::Nextcloud, &out.stdout.lines().collect::<Vec<_>>(), &how, &mut groups);
     }
     for (path, source) in
         [("/var/packages/WebStation/var/log/apache24_error_log", Source::Apache), ("/var/log/nginx/error.log", Source::Nginx)]
     {
         let lines = tail_lines(Path::new(path), 2 << 20);
-        summarize(source, &lines.iter().map(String::as_str).collect::<Vec<_>>(), &mut groups);
+        summarize(source, &lines.iter().map(String::as_str).collect::<Vec<_>>(), &how, &mut groups);
     }
     if !i.php.is_empty() {
         let fpm_log = format!("/var/log/php{}-fpm.log", i.php.replace('.', ""));
         let lines = tail_lines(Path::new(&fpm_log), 1 << 20);
-        summarize(Source::PhpFpm, &lines.iter().map(String::as_str).collect::<Vec<_>>(), &mut groups);
+        summarize(Source::PhpFpm, &lines.iter().map(String::as_str).collect::<Vec<_>>(), &how, &mut groups);
     }
     serde_json::to_value(finish(groups, 40)).map_err(|e| e.to_string())
 }

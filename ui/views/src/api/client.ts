@@ -37,6 +37,8 @@ export interface DeviceMessages {
 
 /** How requests reach the agent. */
 export interface Transport {
+  /** Version of the app, where it is not part of the package on the NAS. */
+  readonly version?: string;
   readonly kind: 'dsm' | 'app' | 'demo';
   request(method: string, path: string, body?: unknown): Promise<RawResponse>;
   /** Downloads a file (e.g. a diagnostic report) and lets the user save it. */
@@ -86,6 +88,9 @@ export class Api {
     this.call<T.Job>('POST', '/api/v1/instances/discover', path ? { path } : undefined);
   keep = (id: string, key: string) =>
     this.call<unknown>('POST', `/api/v1/instances/${id}/keep`, { key });
+  /** Marks a log message (all without `key`) as done, or shows all again. */
+  logsSeen = (id: string, seen: boolean, key: string | null = null) =>
+    this.call<unknown>('POST', `/api/v1/instances/${id}/logs/seen`, { key, seen });
   instance = (id: string) => this.call<T.InstanceDetail>('GET', `/api/v1/instances/${id}`);
   check = (id: string, deep = false) =>
     this.call<T.Job>('POST', `/api/v1/instances/${id}/check${deep ? '?deep=true' : ''}`);

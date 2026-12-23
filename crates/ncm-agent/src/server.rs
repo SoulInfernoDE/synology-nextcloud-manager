@@ -83,6 +83,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/instances/{id}/check", post(check))
         .route("/api/v1/instances/{id}/adopt", post(adopt))
         .route("/api/v1/instances/{id}/keep", post(keep))
+        .route("/api/v1/instances/{id}/logs/seen", post(logs_seen))
         .route("/api/v1/instances/{id}/profile", get(get_profile).put(put_profile))
         .route("/api/v1/instances/{id}/settings", get(instance_settings))
         .route("/api/v1/instances/{id}/plan", post(plan))
@@ -532,6 +533,18 @@ async fn keep(
         .map_err(Failure::from)?;
     record(&app, &caller, "keep", &id, &req.key);
     Ok(Json(json!({ "kept": req.key })))
+}
+
+async fn logs_seen(
+    State(app): State<Arc<App>>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(req): Json<ncm_api::LogSeenRequest>,
+) -> R<Value> {
+    known(&app, &id)?;
+    crate::engine::mark_logs(&app, &id, &req);
+    record(&app, &caller, "logs-seen", &id, if req.seen { "done" } else { "shown again" });
+    Ok(Json(json!({ "seen": req.seen })))
 }
 
 async fn get_profile(State(app): State<Arc<App>>, Path(id): Path<String>) -> R<Option<Profile>> {

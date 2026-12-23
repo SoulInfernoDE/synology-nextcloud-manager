@@ -2792,3 +2792,73 @@ async fn service_images_stay_within_the_recommendation() {
         ncm_core::protocol::precheck(r).unwrap_or_else(|e| panic!("{e}: {r:?}"));
     }
 }
+
+/// Log messages say when and what; marked as done they are gone until the
+/// same comes again.
+#[tokio::test(flavor = "multi_thread")]
+async fn log_messages_can_be_marked_as_done() {
+    let mock = start(Options::default()).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let now = ncm_core::now();
+    let group = |key: &str, last: u64, site: &str, old: bool| ncm_api::LogGroup {
+        source: "nginx".into(),
+        kind: String::new(),
+        level: "error".into(),
+        sample: format!("something odd {key}"),
+        count: 408,
+        first: Some(last - 100),
+        last: Some(last),
+        day: 3,
+        harmless: false,
+        key: key.into(),
+        site: site.into(),
+        old,
+    };
+    mock.nas.lock().unwrap().log = vec![
+        group("aa", now - 60, "own", false),
+        group("bb", now - 60, "", false),
+        group("cc", now - 60, "other", false),
+        group("dd", now - 900_000, "", true),
+    ];
+    let c = admin(&mock.base()).await;
+    let job = c.call("POST", "/api/v1/instances/discover", None).await.unwrap();
+    assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    let id = c.call("GET", "/api/v1/instances", None).await.unwrap().body[0]["id"].as_str().unwrap().to_string();
+    let detail = async || c.call("GET", &format!("/api/v1/instances/{id}"), None).await.unwrap().body;
+    let check = async || {
+        let job = c.call("POST", &format!("/api/v1/instances/{id}/check"), None).await.unwrap();
+        assert_eq!(wait_job(&c, job.body["id"].as_str().unwrap()).await["state"], "done");
+    };
+    let keys = |d: &Value| -> Vec<String> {
+        let list = d["findings"].as_array().unwrap().iter().filter(|f| f["id"] == "logs.errors");
+        list.map(|f| f["args"]["key"].as_str().unwrap().to_string()).collect()
+    };
+    let mark =
+        async |body: Value| assert_eq!(c.call("POST", &format!("/api/v1/instances/{id}/logs/seen"), Some(body)).await.unwrap().status, 200);
+    check().await;
+    let d = detail().await;
+    conforms("InstanceDetail", &d);
+    // Another website and what is over a week old are only listed.
+    assert_eq!(keys(&d), ["aa", "bb"]);
+    assert_eq!(d["observed"]["log"]["groups"].as_array().unwrap().len(), 4);
+    let f = d["findings"].as_array().unwrap().iter().find(|f| f["args"]["key"] == "aa").unwrap();
+    assert_eq!((f["args"]["last"].as_str(), f["args"]["day"].as_str()), (Some((now - 60).to_string().as_str()), Some("3")), "{f}");
+
+    mark(json!({ "key": "aa", "seen": true })).await;
+    assert_eq!(keys(&detail().await), ["bb"], "at once");
+    check().await;
+    assert_eq!(keys(&detail().await), ["bb"], "and after a check");
+    // The same message again.
+    mock.nas.lock().unwrap().log[0].last = Some(now + 500);
+    check().await;
+    assert_eq!(keys(&detail().await).len(), 2);
+    mark(json!({ "seen": true })).await;
+    let d = detail().await;
+    assert_eq!(
+        (keys(&d).len(), d["observed"]["log"]["groups"].as_array().unwrap().len(), d["observed"]["log"]["hidden"].as_u64()),
+        (0, 0, Some(4))
+    );
+    mark(json!({ "seen": false })).await;
+    check().await;
+    assert_eq!(keys(&detail().await).len(), 2);
+}

@@ -3,21 +3,34 @@
   import { t } from '../i18n.svelte';
   import GuideBox from './GuideBox.svelte';
   import Icon from './Icon.svelte';
+  import LogEntry from './LogEntry.svelte';
 
-  let { finding, onfix }: { finding: Finding; onfix?: (id: string) => void } = $props();
+  let {
+    finding,
+    onfix,
+    ondone,
+  }: {
+    finding: Finding;
+    onfix?: (id: string) => void;
+    /** Marks a log message as done. */
+    ondone?: (key: string) => void;
+  } = $props();
+  const log = $derived(finding.group === 'logs' && finding.args?.sample ? finding.args : null);
   let open = $state(false);
   let guided = $state(false);
   const icon = $derived(
     finding.severity === 'ok' ? 'check' : finding.severity === 'info' ? 'info' : 'alert',
   );
-  const why = $derived(`${finding.title}-why`);
+  // A passed check names the good state, not the problem it looked for.
+  const title = $derived(finding.severity === 'ok' ? `${finding.title}-ok` : finding.title);
+  const why = $derived(`${title}-why`);
 </script>
 
 <article class="finding {finding.severity}">
   <div class="mark" aria-hidden="true"><Icon name={icon} /></div>
   <div class="text">
     <div class="row spread">
-      <h3>{t(finding.title, finding.args)}</h3>
+      <h3>{t(title, finding.args)}</h3>
       <span class="badge {finding.severity}">{t(`severity-${finding.severity}`)}</span>
     </div>
     {#if finding.current || finding.wanted}
@@ -30,6 +43,19 @@
           >{/if}
       </p>
     {/if}
+    {#if log}
+      <LogEntry
+        entry={{
+          kind: log.kind,
+          sample: log.sample,
+          site: log.site,
+          count: Number(log.count),
+          day: Number(log.day ?? 0),
+          first: Number(log.first ?? 0),
+          last: Number(log.last ?? 0),
+        }}
+      />
+    {/if}
     {#if finding.own_choice}<p class="small muted">{t('finding-own-choice')}</p>{/if}
     {#if open}<p class="why">{t(why, finding.args)}</p>{/if}
     {#if finding.guide?.note && !guided}
@@ -37,15 +63,20 @@
     {/if}
     {#if guided && finding.guide}<GuideBox guide={finding.guide} />{/if}
     <div class="row">
-      {#if finding.severity !== 'ok'}
+      {#if !log}
         <button class="btn ghost small" aria-expanded={open} onclick={() => (open = !open)}
-          >{open ? t('action-hide') : t('finding-why')}</button
+          >{open
+            ? t('action-hide')
+            : t(finding.severity === 'ok' ? 'finding-checked' : 'finding-why')}</button
         >
       {/if}
       {#if finding.guide}
         <button class="btn small" aria-expanded={guided} onclick={() => (guided = !guided)}
           >{guided ? t('guide-hide') : t('guide-show')}</button
         >
+      {/if}
+      {#if log?.key && ondone}
+        <button class="btn small" onclick={() => ondone(log.key)}>{t('log-done')}</button>
       {/if}
       {#if finding.fixable && onfix}
         <button class="btn small primary" onclick={() => onfix(finding.id)}>

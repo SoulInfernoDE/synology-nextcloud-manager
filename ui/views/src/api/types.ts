@@ -126,6 +126,11 @@ export interface LogGroup {
   count: number;
   last: number | null;
   harmless: boolean;
+  first?: number | null;
+  day?: number;
+  key?: string;
+  site?: '' | 'own' | 'other';
+  old?: boolean;
 }
 
 /** A result of Nextcloud's own database checks: percent for
@@ -142,7 +147,7 @@ export interface Observed {
   maintenance: boolean;
   webroot: string;
   datadirectory: string | null;
-  log: { groups: LogGroup[] } | null;
+  log: { groups: LogGroup[]; hidden?: number } | null;
   database: {
     kind: string;
     version: string | null;

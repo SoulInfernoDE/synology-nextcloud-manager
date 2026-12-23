@@ -67,6 +67,10 @@ const FINDINGS: T.Finding[] = [
       args: {
         source: 'nextcloud',
         count,
+        day: '2',
+        key: `demo-${count}`,
+        first: String(now() - 5 * 86400),
+        last: String(now() - 7200),
         sample:
           'Exception: The requested uri cannot be processed by the app for the account <user>…',
       },

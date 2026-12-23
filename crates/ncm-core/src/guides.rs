@@ -158,7 +158,18 @@ fn for_finding(f: &Finding, o: &Observed, p: &Profile, container: &str) -> Guide
         }
         "logs.harmless" => guide("logs-harmless"),
         "logs.fpm_socket" => guide("logs-fpm"),
-        "logs.errors" => guide("logs-errors").arg("sample", arg("sample")),
+        "logs.errors" => {
+            let look = |file: &str| format!("sudo tail -n 50 {file}");
+            match arg("source").as_str() {
+                "nginx" => guide("logs-errors-nginx").lines("command", look("/var/log/nginx/error.log")),
+                "apache" => guide("logs-errors-web").lines("command", look("/var/packages/WebStation/var/log/apache24_error_log")),
+                "php-fpm" => {
+                    let version = p.runtime.php_version.replace('.', "");
+                    guide("logs-errors-web").lines("command", look(&format!("/var/log/php{version}-fpm.log")))
+                }
+                _ => guide("logs-errors"),
+            }
+        }
         "upd.cron_stale" => {
             let command = o.cron_task.as_ref().map(|t| t.command.trim().to_string()).unwrap_or_default();
             let command = match p.runtime.kind {

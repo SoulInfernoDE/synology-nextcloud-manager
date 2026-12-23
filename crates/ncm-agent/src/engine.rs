@@ -135,6 +135,28 @@ pub fn keep_setting(app: &App, id: &str, key: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Marks one log message or all as done: entries up to now count no more.
+/// The log files stay as they are. `seen: false` takes all marks away.
+pub fn mark_logs(app: &App, id: &str, request: &ncm_api::LogSeenRequest) {
+    let now = ncm_core::now();
+    app.store.write(|s| {
+        let Some(r) = s.instances.get_mut(id) else { return };
+        if !request.seen {
+            r.log_seen.clear();
+            return;
+        }
+        let Some(log) = r.observed.as_mut().and_then(|o| o.log.as_mut()) else { return };
+        // Only messages that are there; old marks have done their work.
+        let done: Vec<String> =
+            log.groups.iter().map(|g| g.key.clone()).filter(|k| !k.is_empty() && request.key.as_ref().is_none_or(|x| x == k)).collect();
+        r.log_seen.retain(|_, t| *t + 90 * 86_400 > now);
+        r.log_seen.extend(done.iter().map(|k| (k.clone(), now)));
+        log.groups.retain(|g| !done.contains(&g.key));
+        log.hidden = u32::try_from(r.log_seen.len()).unwrap_or(u32::MAX);
+        r.findings.retain(|f| !(f.group == ncm_api::Group::Logs && f.args.get("key").is_some_and(|k| done.contains(k))));
+    });
+}
+
 pub fn remember_recommendations(record: &mut InstanceRecord, facts: &SystemFacts) {
     if let (Some(target), Some(observed)) = (record.profile.clone(), record.observed.clone()) {
         let recommended = recommended_profile(record, &observed, facts);
@@ -159,8 +181,10 @@ pub fn check(app: &App, id: &str, deep: bool) -> Result<Vec<Finding>, ApiError> 
     let value = app.ask(&Request::Observe { instance: record.reference(), deep }).map_err(|e| helper_error(&e))?;
     let mut observed: Observed =
         serde_json::from_value(value).map_err(|e| ApiError::new("helper-protocol", "error-helper").with("detail", e.to_string()))?;
-    if let Ok(v) = app.ask(&Request::Logs { instance: record.reference() }) {
-        observed.log = serde_json::from_value(v).ok();
+    if let Ok(v) = app.ask(&Request::Logs { instance: record.reference(), seen: record.log_seen.clone() }) {
+        observed.log = serde_json::from_value::<ncm_api::LogSummary>(v)
+            .ok()
+            .map(|l| ncm_api::LogSummary { hidden: u32::try_from(record.log_seen.len()).unwrap_or(u32::MAX), ..l });
     }
     if let Some(db) = &mut observed.database {
         ncm_core::advisor::judge(db, record.observed.as_ref().and_then(|o| o.database.as_ref()));
@@ -1470,6 +1494,7 @@ fn adopt_imported(app: &App, instance: &InstanceRef, name: &str, p: &Profile, tr
             deep_seen: None,
             reported: None,
             checked_with: String::new(),
+            log_seen: BTreeMap::new(),
         });
         record.adopted = true;
         record.container.clone_from(&instance.container);
@@ -1797,6 +1822,7 @@ fn discover(run: &Run, roots: &[String]) -> Outcome {
                 deep_seen: None,
                 reported: None,
                 checked_with: String::new(),
+                log_seen: BTreeMap::new(),
             });
             if !f.instance.php.is_empty() {
                 entry.php.clone_from(&f.instance.php);
@@ -2293,6 +2319,7 @@ fn install(run: &Run, r: &InstallRequest) -> Outcome {
                 deep_seen: None,
                 reported: None,
                 checked_with: String::new(),
+                log_seen: BTreeMap::new(),
             },
         );
     });

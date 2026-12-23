@@ -44,6 +44,15 @@ const en = catalog('en');
 const de = catalog('de');
 const problems = [];
 
+// Every check that can pass has a title for the good state and says what was
+// checked. No placeables: a passed check has no values.
+for (const [, id] of read('crates/ncm-core/src/rules.rs').matchAll(/\bc\.ok\(\s*"([^"]+)"/g))
+  for (const end of ['ok', 'ok-why']) {
+    const key = `finding-${id.replace(/[._]/g, '-')}-${end}`;
+    if (!en.has(key)) problems.push(`en: ${key} is missing (check that can pass)`);
+    else if (/\{\s*\$/.test(en.get(key))) problems.push(`en: ${key} needs values`);
+  }
+
 // Keys used literally in the views: t('key') and t(`prefix-${…}`) prefixes.
 const used = new Set();
 const prefixes = new Set();

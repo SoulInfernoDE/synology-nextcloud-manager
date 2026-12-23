@@ -612,6 +612,9 @@ pub struct SetupCheck {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogSummary {
     pub groups: Vec<LogGroup>,
+    /// Messages marked as done.
+    #[serde(default)]
+    pub hidden: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -624,9 +627,35 @@ pub struct LogGroup {
     /// The message with names, addresses and paths masked.
     pub sample: String,
     pub count: u32,
+    /// Time of the oldest and the newest entry.
+    #[serde(default)]
+    pub first: Option<u64>,
     pub last: Option<u64>,
+    /// Entries of the last 24 hours.
+    #[serde(default)]
+    pub day: u32,
     /// Harmless messages that only look like errors.
     pub harmless: bool,
+    /// Names this message, to mark it as done.
+    #[serde(default)]
+    pub key: String,
+    /// `own` for this installation's address, `other` for another website of
+    /// the NAS, empty if the log does not say.
+    #[serde(default)]
+    pub site: String,
+    /// Nothing new for a week.
+    #[serde(default)]
+    pub old: bool,
+}
+
+/// Body of `POST /api/v1/instances/{id}/logs/seen`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogSeenRequest {
+    /// Key of one message; all of them if empty.
+    #[serde(default)]
+    pub key: Option<String>,
+    /// `true`: done, entries up to now count no more. `false`: show all again.
+    pub seen: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

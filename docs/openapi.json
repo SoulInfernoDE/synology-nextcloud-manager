@@ -1569,9 +1569,28 @@
             "minimum": 0,
             "type": "integer"
           },
+          "day": {
+            "description": "Entries of the last 24 hours.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first": {
+            "description": "Time of the oldest and the newest entry.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "harmless": {
             "description": "Harmless messages that only look like errors.",
             "type": "boolean"
+          },
+          "key": {
+            "description": "Names this message, to mark it as done.",
+            "type": "string"
           },
           "kind": {
             "description": "Known meaning, e.g. `fpm-socket-missing`; empty if unknown.",
@@ -1588,8 +1607,16 @@
           "level": {
             "type": "string"
           },
+          "old": {
+            "description": "Nothing new for a week.",
+            "type": "boolean"
+          },
           "sample": {
             "description": "The message with names, addresses and paths masked.",
+            "type": "string"
+          },
+          "site": {
+            "description": "`own` for this installation's address, `other` for another website of\nthe NAS, empty if the log does not say.",
             "type": "string"
           },
           "source": {
@@ -1607,6 +1634,26 @@
         ],
         "type": "object"
       },
+      "LogSeenRequest": {
+        "description": "Body of `POST /api/v1/instances/{id}/logs/seen`.",
+        "properties": {
+          "key": {
+            "description": "Key of one message; all of them if empty.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seen": {
+            "description": "`true`: done, entries up to now count no more. `false`: show all again.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seen"
+        ],
+        "type": "object"
+      },
       "LogSummary": {
         "description": "Errors in the logs, grouped and anonymized.",
         "properties": {
@@ -1615,6 +1662,12 @@
               "$ref": "#/components/schemas/LogGroup"
             },
             "type": "array"
+          },
+          "hidden": {
+            "description": "Messages marked as done.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -5620,6 +5673,53 @@
           }
         },
         "summary": "Keep the current value of a setting; it is not offered as an improvement again until the recommendation changes"
+      }
+    },
+    "/api/v1/instances/{id}/logs/seen": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogSeenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Mark log messages as done: entries up to now count no more; the log files stay as they are"
       }
     },
     "/api/v1/instances/{id}/move-back": {

@@ -102,6 +102,8 @@ pub struct Nas {
     pub import_fails: Option<ncm_core::protocol::MoveImportPart>,
     /// What the helper has on record of imports.
     pub import_records: Vec<Value>,
+    /// What the logs hold.
+    pub log: Vec<ncm_api::LogGroup>,
     /// Tags of the official images on Docker Hub, by repository.
     pub hub: BTreeMap<String, Vec<ncm_core::images::HubTag>>,
     /// The version each image brings.
@@ -229,7 +231,11 @@ impl Nas {
                 o.cron_task = self.cron.clone();
                 ok(serde_json::to_value(o).unwrap_or_default())
             }
-            Request::Logs { .. } => ok(json!({ "groups": [] })),
+            Request::Logs { seen, .. } => {
+                let groups: Vec<&ncm_api::LogGroup> =
+                    self.log.iter().filter(|g| seen.get(&g.key).is_none_or(|t| g.last.is_some_and(|l| l > *t))).collect();
+                ok(json!({ "groups": groups }))
+            }
             Request::ReadFile { file } => ok(
                 json!({ "content": self.files.get(&ncm_core::plan::file_key(file)).cloned().unwrap_or_default(), "exists": true, "managed": false }),
             ),

@@ -338,7 +338,7 @@ pub fn dispatch(request: Request, package: &str) -> Response {
         Request::BackupConfig { instance, backup } => result(backup_config(&instance, &backup)),
         Request::Probe { fqdn, path } => result(ops::probe(&fqdn, &path)),
         Request::Updater { instance } => result(ops::updater(&instance).map(|log| json!({ "log": log }))),
-        Request::Logs { instance } => result(ops::logs(&instance)),
+        Request::Logs { instance, seen } => result(ops::logs(&instance, seen)),
         Request::FetchNextcloud { webroot, major } => result(ops::fetch_nextcloud(&webroot, major)),
         Request::SetUserPassword { instance, user, password } => result(ops::set_user_password(&instance, &user, &password)),
         Request::SetFavicon { instance } => result(ops::set_favicon(&instance)),
