@@ -16,9 +16,11 @@ Installation, erklärt jeden Befund in einfachen Worten und behebt ihn mit
 einem Klick: mit einer Vorschau jeder Änderung, einer Sicherung davor und
 einer Schaltfläche zum Rückgängigmachen danach.
 
-> **Stand: Vorabversion 0.1.x.** Getestet auf einem virtuellen DSM 7.4 mit
-> frischen Installationen. Bitte legen Sie eine Sicherung an, bevor Sie den
-> Manager eine bestehende Installation ändern lassen.
+> **Stand: Vorabversion 0.x.** Getestet vor allem auf einem virtuellen DSM 7.4;
+> vieles ist auf echten Systemen noch ungetestet. Bitte legen Sie eine Sicherung
+> an, bevor Sie den Manager eine bestehende Installation ändern lassen.
+> Rückmeldungen von Testern sind sehr willkommen, als
+> [Issue](https://github.com/SoulInfernoDE/synology-nextcloud-manager/issues).
 
 ## Was er kann
 

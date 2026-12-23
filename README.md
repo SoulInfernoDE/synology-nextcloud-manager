@@ -15,9 +15,10 @@ Nextcloud** for people who are not administrators. It checks an installation,
 explains every finding in plain words and fixes it with one click: with a
 preview of every change, a backup before it and an undo button after it.
 
-> **Status: 0.1.x pre-release.** Tested on a virtual DSM 7.4 with fresh
-> installations. Please make a backup before you let it change an existing
-> installation.
+> **Status: 0.x pre-release.** Tested mostly on a virtual DSM 7.4; much is still
+> untested on real systems. Please make a backup before you let it change an
+> existing installation. Feedback from testers is very welcome, as an
+> [issue](https://github.com/SoulInfernoDE/synology-nextcloud-manager/issues).
 
 ## What it does
 
