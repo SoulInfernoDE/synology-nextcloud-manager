@@ -4,6 +4,12 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.23
+
+- Verbessert: **„Weitere Protokollmeldungen“ steht am Ende der Seite
+  „Protokolle“.** Die Einträge des Log-Viewers haben einen eigenen Bildlauf,
+  damit alles danach erreichbar bleibt.
+
 ## 0.6.22
 
 - Verbessert: **die Logos auf der Expertenseite im dunklen Design.** Die Kacheln

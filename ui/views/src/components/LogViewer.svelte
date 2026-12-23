@@ -176,7 +176,9 @@
   {/if}
   {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
 
-  <div aria-busy={busy}>
+  <!-- A box of its own: what follows on the page stays within reach. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div class="list" role="region" aria-labelledby="logview-title" tabindex="0" aria-busy={busy}>
     {#each entries as e, i (i)}
       {#if day(e.time) !== day(entries[i - 1]?.time) && e.time}<h3 class="day">
           {day(e.time)}
@@ -240,6 +242,11 @@
   }
   .field {
     min-width: 0;
+  }
+  .list {
+    max-height: 65vh;
+    overflow-y: auto;
+    padding-right: 6px;
   }
   .day {
     margin: 16px 0 4px;

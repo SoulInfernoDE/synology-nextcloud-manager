@@ -54,6 +54,8 @@
     <h1>{t(`group-${group}`)}</h1>
   </div>
 
+  {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
+
   {#if group === 'performance' && o?.runtime}
     <section class="card stats">
       <div>
@@ -115,8 +117,18 @@
     <DatabaseAdvice advice={o.database.advice} />
   {/if}
 
+  {#if group === 'logs'}<LogViewer />{/if}
+
+  {#if fine.length > 0}
+    <button class="btn ghost" aria-expanded={showOk} onclick={() => (showOk = !showOk)}
+      >{t('overview-ok-count', { count: fine.length })}</button
+    >
+    {#if showOk}
+      {#each fine as f, i (`${f.id} ${i}`)}<FindingCard finding={f} />{/each}
+    {/if}
+  {/if}
+
   {#if group === 'logs' && o?.log}
-    {#if error}<p class="notice bad" role="alert">{error}</p>{/if}
     <section class="card stack">
       <h2>{t('log-more')}</h2>
       {#if logs.length === 0}<p class="muted">{t('log-more-empty')}</p>{/if}
@@ -151,17 +163,6 @@
         {/if}
       </div>
     </section>
-  {/if}
-
-  {#if group === 'logs'}<LogViewer />{/if}
-
-  {#if fine.length > 0}
-    <button class="btn ghost" aria-expanded={showOk} onclick={() => (showOk = !showOk)}
-      >{t('overview-ok-count', { count: fine.length })}</button
-    >
-    {#if showOk}
-      {#each fine as f, i (`${f.id} ${i}`)}<FindingCard finding={f} />{/each}
-    {/if}
   {/if}
 </div>
 
