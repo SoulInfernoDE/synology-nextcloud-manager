@@ -12,6 +12,8 @@
   --ncm-surface: #ffffff;
   --ncm-surface-2: #f7f9fc;
   --ncm-border: #dfe4ec;
+  --ncm-logo-tile: #ffffff;
+  --ncm-logo-edge: #dfe4ec;
   --ncm-text: #1b2333;
   --ncm-muted: #5b6577;
   --ncm-accent: #2160cc;
@@ -35,6 +37,8 @@
   --ncm-surface: #1a202b;
   --ncm-surface-2: #202836;
   --ncm-border: #2e3747;
+  --ncm-logo-tile: #d5dce8;
+  --ncm-logo-edge: transparent;
   --ncm-text: #e6eaf2;
   --ncm-muted: #a2acbd;
   --ncm-accent: #6a9cf5;

@@ -4,6 +4,12 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.22
+
+- Verbessert: **die Logos auf der Expertenseite im dunklen Design.** Die Kacheln
+  dahinter sind gedämpft statt grellweiß, und alle Logos sind etwas größer. Ihre
+  Farben bleiben die originalen.
+
 ## 0.6.21
 
 - Neu: **ein Log-Viewer** auf der Seite „Protokolle“. Er zeigt das Protokoll von

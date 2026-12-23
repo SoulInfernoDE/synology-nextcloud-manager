@@ -23,20 +23,21 @@
 <span class="tile" aria-hidden="true"><img src={files[product]} alt="" /></span>
 
 <style>
-  /* White behind it: the dark originals stay visible in the dark theme. */
+  /* A light tile keeps the dark originals visible in the dark theme; there it
+     is toned down so that it does not glare. */
   .tile {
     flex: none;
     display: inline-grid;
     place-items: center;
     width: 32px;
     height: 32px;
-    background: #fff;
-    border: 1px solid var(--ncm-border);
+    background: var(--ncm-logo-tile);
+    border: 1px solid var(--ncm-logo-edge);
     border-radius: 8px;
   }
   img {
-    width: 24px;
-    height: 24px;
+    width: 27px;
+    height: 27px;
     object-fit: contain;
   }
 </style>

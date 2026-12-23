@@ -4,6 +4,12 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.22
+
+- Improved: **the logos on the expert page in the dark theme.** The tiles behind
+  them are toned down instead of bright white, and all logos are a little
+  larger. Their colours stay the original ones.
+
 ## 0.6.21
 
 - New: **a log viewer** on the "Logs" page. It shows the log of Nextcloud and
