@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import type { Profile, SettingsReport, ValidationIssue } from '../api/types';
   import PlanDialog from '../components/PlanDialog.svelte';
+  import ProductLogo, { type Product } from '../components/ProductLogo.svelte';
   import { t } from '../i18n.svelte';
   import { GROUPS, id, optional, read, write, type Field } from '../lib/expert';
   import { clone, shown } from '../lib/target';
@@ -31,6 +32,21 @@
       .filter(([, v]) => v === true)
       .map(([k]) => k),
   );
+  /** The database in use: MariaDB calls itself MySQL, but not its version. */
+  function databaseProduct(): Product {
+    const seen = s.detail?.observed?.database;
+    const type = String(now.dbtype ?? seen?.kind ?? '');
+    if (/^(pgsql|postgres)/.test(type)) return 'postgresql';
+    if (/^sqlite/.test(type)) return 'sqlite';
+    return seen?.version && !/maria/i.test(seen.version) ? 'mysql' : 'mariadb';
+  }
+  function product(group: string): Product {
+    if (['php', 'fpm', 'opcache'].includes(group)) return 'php';
+    if (group === 'redis') return 'redis';
+    if (group === 'database') return databaseProduct();
+    if (group === 'web') return profile?.runtime?.web_server === 'nginx' ? 'nginx' : 'apache';
+    return 'nextcloud';
+  }
   const groups = $derived.by(() => {
     const p = profile;
     if (!p) return [];
@@ -107,7 +123,9 @@
     {#if !profile}<p class="notice bad" role="alert">{t('expert-json-broken')}</p>{/if}
     {#each groups as g (g.id)}
       <section class="card stack" aria-labelledby="expert-{g.id}">
-        <h2 id="expert-{g.id}">{t(g.title)}</h2>
+        <h2 id="expert-{g.id}" class="titled">
+          <ProductLogo product={product(g.id)} />{t(g.title)}
+        </h2>
         {#if g.text}<p class="muted">{t(g.text)}</p>{/if}
         {#if g.database && report && !report.database_managed}
           <p class="notice">{t(report.database_own ? 'expert-db-own' : 'settings-db-own')}</p>
@@ -212,6 +230,11 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     gap: 12px;
+  }
+  .titled {
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
   .field {
     min-width: 0;

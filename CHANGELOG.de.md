@@ -4,6 +4,13 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.20
+
+- Neu: **Logos neben den Überschriften der Expertenseite,** in ihren
+  Originalfarben und einheitlich groß: PHP, Redis, Apache oder nginx, Nextcloud
+  und bei der Datenbank die, die diese Nextcloud nutzt (MariaDB, MySQL,
+  PostgreSQL oder SQLite).
+
 ## 0.6.19
 
 - **Protokollmeldungen sagen, wann und was:** letzte und erste Zeit, wie viele

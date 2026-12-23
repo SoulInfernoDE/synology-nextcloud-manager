@@ -4,6 +4,12 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.20
+
+- New: **logos next to the headings of the expert page,** in their original
+  colours and one size: PHP, Redis, Apache or nginx, Nextcloud, and for the
+  database the one this Nextcloud uses (MariaDB, MySQL, PostgreSQL or SQLite).
+
 ## 0.6.19
 
 - **Log messages say when and what:** the last and the first time, how many in
