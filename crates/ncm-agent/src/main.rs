@@ -65,7 +65,7 @@ fn main() -> ExitCode {
             }
             let config = ncm_agent::helper::Config {
                 package: arg(&args, "--package").unwrap_or_else(|| ncm_agent::state::PACKAGE.into()),
-                socket: arg(&args, "--socket").map_or_else(|| PathBuf::from("/run/ncm-helper/helper.sock"), PathBuf::from),
+                socket: arg(&args, "--socket").map_or_else(ncm_agent::helper::socket, PathBuf::from),
             };
             ExitCode::from(u8::try_from(ncm_agent::helper::serve(&config)).unwrap_or(1))
         }

@@ -4,6 +4,18 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.24
+
+- Neu: **ein Viewer für den Diagnosebericht.** Er zeigt Versionen, Warnungen der
+  Einrichtungsprüfungen und Fehler im Protokoll auf einen Blick, danach alles
+  nach Themen mit verständlichen Namen, Einstellungen als Liste statt als
+  Rohtext. Platzhalter für Namen und Adressen sind markiert, und eine Suche über
+  den ganzen Bericht zeigt vor dem Weitergeben, ob Ihr Name noch darin steht.
+- Der Viewer öffnet auch Berichte, die Ihnen andere geschickt haben. Die Datei
+  wird nur auf Ihrem Gerät gelesen.
+- Die Apps finden den Manager unter einem zweiten Paketnamen, als Vorbereitung
+  auf ein Paket bei SynoCommunity.
+
 ## 0.6.23
 
 - Verbessert: **„Weitere Protokollmeldungen“ steht am Ende der Seite

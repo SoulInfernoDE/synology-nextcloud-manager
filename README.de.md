@@ -16,8 +16,9 @@ Installation, erklärt jeden Befund in einfachen Worten und behebt ihn mit
 einem Klick: mit einer Vorschau jeder Änderung, einer Sicherung davor und
 einer Schaltfläche zum Rückgängigmachen danach.
 
-> **Stand: Vorabversion 0.x.** Getestet vor allem auf einem virtuellen DSM 7.4;
-> vieles ist auf echten Systemen noch ungetestet. Bitte legen Sie eine Sicherung
+> **Stand: Vorabversion 0.x.** Getestet vor allem auf einem virtuellen DSM 7.4.
+> Das Update von Nextcloud hat einmal auf einem echten NAS geklappt; vieles
+> andere ist dort noch ungetestet. Bitte legen Sie eine Sicherung
 > an, bevor Sie den Manager eine bestehende Installation ändern lassen.
 > Rückmeldungen von Testern sind sehr willkommen, als
 > [Issue](https://github.com/SoulInfernoDE/synology-nextcloud-manager/issues).
@@ -87,7 +88,8 @@ einer Schaltfläche zum Rückgängigmachen danach.
   (Wartungsmodus, Hintergrundjobs aus) und auf dem neuen online geht; das
   alte NAS lässt sich zurückholen.
 - **Diagnosebericht** mit unkenntlich gemachten Namen, Adressen und
-  Geheimnissen, bereit zum Anhängen an einen Forumsbeitrag.
+  Geheimnissen, bereit zum Anhängen an einen Forumsbeitrag, dazu ein Viewer,
+  der zeigt, was darin steht.
 - **Apps für Desktop und Android** (Linux, Windows, macOS, Android), die sich
   per QR-Code mit dem NAS koppeln und es aus der Ferne über den eigenen
   HTTPS-Port von DSM nutzen.

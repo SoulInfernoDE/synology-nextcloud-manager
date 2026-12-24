@@ -15,8 +15,8 @@ Nextcloud** for people who are not administrators. It checks an installation,
 explains every finding in plain words and fixes it with one click: with a
 preview of every change, a backup before it and an undo button after it.
 
-> **Status: 0.x pre-release.** Tested mostly on a virtual DSM 7.4; much is still
-> untested on real systems. Please make a backup before you let it change an
+> **Status: 0.x pre-release.** Tested mostly on a virtual DSM 7.4. The update of
+> Nextcloud has worked once on a real NAS; much else is still untested there. Please make a backup before you let it change an
 > existing installation. Feedback from testers is very welcome, as an
 > [issue](https://github.com/SoulInfernoDE/synology-nextcloud-manager/issues).
 
@@ -76,7 +76,7 @@ preview of every change, a backup before it and an undo button after it.
   (maintenance mode, background jobs off) and goes online on the new one;
   the old NAS can be brought back.
 - **Diagnostic report** with masked names, addresses and secrets, ready to
-  attach to a forum post.
+  attach to a forum post, and a viewer that shows what is in it.
 - **Desktop and Android apps** (Linux, Windows, macOS, Android) that pair with
   the NAS by QR code and use it remotely through DSM's own HTTPS port.
 - **Embeddable:** OpenAPI 3.1 document, a Rust client crate and a Svelte

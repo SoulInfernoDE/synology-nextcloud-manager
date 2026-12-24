@@ -1653,7 +1653,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "ncm-agent"
-version = "0.6.23"
+version = "0.6.24"
 dependencies = [
  "age",
  "axum",
@@ -1682,7 +1682,7 @@ dependencies = [
 
 [[package]]
 name = "ncm-api"
-version = "0.6.23"
+version = "0.6.24"
 dependencies = [
  "serde",
  "serde_json",
@@ -1691,7 +1691,7 @@ dependencies = [
 
 [[package]]
 name = "ncm-client"
-version = "0.6.23"
+version = "0.6.24"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1711,7 +1711,7 @@ dependencies = [
 
 [[package]]
 name = "ncm-core"
-version = "0.6.23"
+version = "0.6.24"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1728,7 +1728,7 @@ dependencies = [
 
 [[package]]
 name = "ncm-mockdsm"
-version = "0.6.23"
+version = "0.6.24"
 dependencies = [
  "axum",
  "base64 0.22.1",

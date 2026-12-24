@@ -9,7 +9,7 @@
 
 use sha2::{Digest, Sha256};
 
-/// Path of the gateway below DSM's address.
+/// Path of the gateway below DSM's address (the project's own package).
 pub const GATEWAY: &str = "/webman/3rdparty/NCManager/api.cgi";
 
 /// Host and port of a pairing code's address, if it is the gateway of a
@@ -17,7 +17,7 @@ pub const GATEWAY: &str = "/webman/3rdparty/NCManager/api.cgi";
 pub fn api_address(url: &str) -> Option<(String, u16)> {
     let rest = url.strip_prefix("https://")?;
     let (authority, path) = rest.split_once('/').map_or((rest, ""), |(a, p)| (a, p));
-    if format!("/{path}") != GATEWAY {
+    if !ncm_api::PACKAGES.iter().any(|p| ncm_api::gateway(p)[1..] == *path) {
         return None;
     }
     let (host, port) = match authority.rsplit_once(':') {
@@ -147,6 +147,11 @@ mod tests {
     #[test]
     fn addresses() {
         assert_eq!(api_address("https://nas.example.test:5001/webman/3rdparty/NCManager/api.cgi"), Some(("nas.example.test".into(), 5001)));
+        assert_eq!(
+            api_address("https://nas.example.test:5001/webman/3rdparty/manager-for-nextcloud/api.cgi"),
+            Some(("nas.example.test".into(), 5001))
+        );
+        assert_eq!(api_address("https://nas.example.test:5001/webman/3rdparty/Other/api.cgi"), None);
         assert_eq!(api_address("https://192.0.2.4/webman/3rdparty/NCManager/api.cgi"), Some(("192.0.2.4".into(), 443)));
         assert_eq!(api_address("https://[2001:db8::1]:5001/webman/3rdparty/NCManager/api.cgi"), Some(("2001:db8::1".into(), 5001)));
         for bad in [

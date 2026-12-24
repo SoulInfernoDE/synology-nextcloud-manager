@@ -49,12 +49,16 @@ export class DsmTransport implements Transport {
     return { status, body: parsed };
   }
 
-  async download(path: string, fileName: string): Promise<void> {
+  async bytes(path: string): Promise<Uint8Array> {
     const res = await fetch(`${this.base}${path}`, {
       credentials: 'same-origin',
       headers: this.headers(false),
     });
-    const blob = await res.blob();
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  async download(path: string, fileName: string): Promise<void> {
+    const blob = new Blob([(await this.bytes(path)) as BlobPart]);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

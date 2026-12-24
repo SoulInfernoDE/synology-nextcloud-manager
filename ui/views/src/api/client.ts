@@ -43,6 +43,8 @@ export interface Transport {
   request(method: string, path: string, body?: unknown): Promise<RawResponse>;
   /** Downloads a file (e.g. a diagnostic report) and lets the user save it. */
   download(path: string, fileName: string): Promise<void>;
+  /** A file's bytes, to show it. */
+  bytes(path: string): Promise<Uint8Array>;
   /** Creates the helper's DSM task (needs the DSM password). */
   createHelperTask?(task: T.HelperTask, password: string, otp?: string): Promise<void>;
   /** The pairing of the device this runs on (apps). */
@@ -243,6 +245,9 @@ export class Api {
   driftNow = () => this.call<T.Job>('POST', '/api/v1/drift');
   downloadReport = (file: string) =>
     this.transport.download(`/api/v1/diagnostics/${encodeURIComponent(file)}`, file);
+
+  readReport = (file: string) =>
+    this.transport.bytes(`/api/v1/diagnostics/${encodeURIComponent(file)}`);
 
   /** Polls a job until it is finished; `onUpdate` sees every state. */
   async follow(id: string, onUpdate: (job: T.Job) => void, interval = 1200): Promise<T.Job> {

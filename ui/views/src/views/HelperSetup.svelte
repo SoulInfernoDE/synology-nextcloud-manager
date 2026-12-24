@@ -11,7 +11,8 @@
   /** Hash of an unsigned program the user was warned about. */
   let unsigned = $state<string | null>(null);
   const helperState = $derived(s.info?.helper.state ?? 'missing');
-  const can = $derived(!!s.api.transport.createHelperTask);
+  const byPackage = $derived(!!s.info?.helper.by_package);
+  const can = $derived(!!s.api.transport.createHelperTask && !byPackage);
 
   async function setup(e: Event) {
     e.preventDefault();
@@ -41,14 +42,14 @@
 
 <section class="card stack helper" aria-labelledby="helper-title">
   <h2 id="helper-title">{t('helper-title')}</h2>
-  <p>{t('helper-text')}</p>
+  <p>{t(byPackage ? 'helper-package-text' : 'helper-text')}</p>
   <p class="notice {helperState === 'ready' ? 'good' : 'warn'}">
     {helperState === 'ready'
       ? t('helper-ready')
       : helperState === 'needs_approval'
-        ? t('helper-needs-approval')
+        ? t(byPackage ? 'helper-package-changed' : 'helper-needs-approval')
         : helperState === 'not_running'
-          ? t('helper-not-running')
+          ? t(byPackage ? 'helper-package-not-running' : 'helper-not-running')
           : t('helper-missing')}
   </p>
   {#if done}<p class="notice good" role="status">{t('helper-created')}</p>{/if}
@@ -87,6 +88,8 @@
         >
       </div>
     </form>
+  {:else if byPackage}
+    <p>{t('helper-package-how')}</p>
   {:else}
     <p class="muted">{t('helper-only-dsm')}</p>
   {/if}

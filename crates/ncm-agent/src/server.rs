@@ -309,12 +309,13 @@ fn start(app: &Arc<App>, caller: &Caller, spec: Spec, action: &str, target: &str
 
 pub fn helper_status(app: &App) -> HelperStatus {
     let task = crate::task_script::read_state();
+    let by_package = crate::state::COMMUNITY;
     let ping = app.helper.call(&ncm_core::protocol::Request::Ping, std::time::Duration::from_secs(5));
     match (ping, task) {
         (Ok(v), t) => HelperStatus {
             // A task script older than this package lacks its checks: the
             // admin confirms the helper once more, which stores the new one.
-            state: if t.as_ref().is_some_and(|t| t.script < crate::task_script::SCRIPT_VERSION)
+            state: if !by_package && t.as_ref().is_some_and(|t| t.script < crate::task_script::SCRIPT_VERSION)
                 || v.get("task").and_then(Value::as_bool) == Some(false)
             {
                 HelperState::NeedsApproval
@@ -323,12 +324,13 @@ pub fn helper_status(app: &App) -> HelperStatus {
             },
             version: v.get("version").and_then(Value::as_str).map(str::to_string),
             last_seen: t.map(|t| t.time).or(Some(ncm_core::now())),
+            by_package,
         },
         (Err(_), Some(t)) if t.state == "needs_approval" => {
-            HelperStatus { state: HelperState::NeedsApproval, version: None, last_seen: Some(t.time) }
+            HelperStatus { state: HelperState::NeedsApproval, version: None, last_seen: Some(t.time), by_package }
         }
-        (Err(_), Some(t)) => HelperStatus { state: HelperState::NotRunning, version: None, last_seen: Some(t.time) },
-        (Err(_), None) => HelperStatus { state: HelperState::Missing, version: None, last_seen: None },
+        (Err(_), Some(t)) => HelperStatus { state: HelperState::NotRunning, version: None, last_seen: Some(t.time), by_package },
+        (Err(_), None) => HelperStatus { state: HelperState::Missing, version: None, last_seen: None, by_package },
     }
 }
 
@@ -1595,11 +1597,16 @@ async fn helper_status_route(State(app): State<Arc<App>>) -> R<HelperStatus> {
         state: HelperState::Missing,
         version: None,
         last_seen: None,
+        by_package: crate::state::COMMUNITY,
     });
     Ok(Json(status))
 }
 
 async fn helper_task(State(app): State<Arc<App>>, Extension(caller): Extension<Caller>) -> R<HelperTask> {
+    // The wizard of Package Center does this for SynoCommunity's package.
+    if crate::state::COMMUNITY {
+        return Err(fail(StatusCode::NOT_FOUND, "not-found"));
+    }
     let path = std::env::current_exe().map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
     let package_bin = std::path::PathBuf::from(format!("/var/packages/{}/target/bin/ncmanager", crate::state::PACKAGE));
     let bin = if package_bin.exists() { package_bin } else { path };

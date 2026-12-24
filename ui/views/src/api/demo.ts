@@ -978,6 +978,9 @@ export class DemoTransport implements Transport {
   }
 
   async download(): Promise<void> {}
+  async bytes(): Promise<Uint8Array> {
+    return (await import('./demo-report')).demoReport();
+  }
 }
 
 /** What checking a move package shows in the demo. */

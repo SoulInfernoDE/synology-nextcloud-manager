@@ -394,6 +394,18 @@ The folder of the log belongs to the web server's account. All of this works
 on the open folder without following links, so that account cannot point the
 helper at a file of someone else.
 
+## Changes in 0.6.24
+
+The program can be built for a second package (`NCM_PACKAGE`), for
+SynoCommunity. That build differs in three points: it runs as `sc-<package>`,
+has a runtime folder of its own (`/run/ncm-helper-community`), and does not
+create the root task itself. The wizard of Package Center does that; the
+script of the task belongs to root, lies in the package's `scripts` folder and
+starts only the program whose SHA-256 it was built with.
+
+The report viewer unpacks reports in the browser (at most 100 MB) and shows
+them as text only; nothing of a report is run or loaded.
+
 ## Known limits
 
 - There is one stored password for a Redis of the user's own. Two

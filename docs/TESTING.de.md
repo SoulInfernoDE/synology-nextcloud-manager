@@ -408,4 +408,9 @@ PHP 8.4 und Container Manager getestet. Szenarien:
     weiter. Die Kopie lässt sich lesen, durchsuchen und löschen; eine
     Verknüpfung neben dem Protokoll wird abgelehnt.
 
+51. **Viewer für Berichte:** Er öffnet einen Bericht des NAS und einen aus einer
+    Datei, zeigt Versionen, Einrichtungsprüfungen und Fehler, listet
+    Einstellungen auf, und die Suche meldet, dass der Name des Administrators
+    nicht darin steht. Andere Dateien werden abgelehnt.
+
 Testadressen verwenden `example.test`; es ist kein echtes System beteiligt.

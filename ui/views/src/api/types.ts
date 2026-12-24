@@ -57,7 +57,13 @@ export interface Info {
   version: string;
   api_version: number;
   api_minor: number;
-  helper: { state: HelperState; version: string | null; last_seen: number | null };
+  helper: {
+    state: HelperState;
+    version: string | null;
+    last_seen: number | null;
+    /** Package Center's wizard sets it up (package of SynoCommunity). */
+    by_package?: boolean;
+  };
   session: {
     user: string;
     mode: 'dsm_session' | 'device';

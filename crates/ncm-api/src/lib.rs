@@ -33,6 +33,15 @@ pub mod profile;
 
 pub use profile::*;
 
+/// Names the manager's DSM package may have: the package of the project's
+/// releases and the one of SynoCommunity. Only one can be installed.
+pub const PACKAGES: [&str; 2] = ["NCManager", "manager-for-nextcloud"];
+
+/// Path of a package's gateway below DSM's address.
+pub fn gateway(package: &str) -> String {
+    format!("/webman/3rdparty/{package}/api.cgi")
+}
+
 schema! {
 
 /// An error answer. `code` is stable and machine readable; `message` is a
@@ -85,6 +94,10 @@ pub struct HelperStatus {
     pub version: Option<String>,
     /// Unix time of the last sign of life.
     pub last_seen: Option<u64>,
+    /// Package Center's wizard sets the helper up, not the manager itself
+    /// (the package of SynoCommunity).
+    #[serde(default)]
+    pub by_package: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

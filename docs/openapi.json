@@ -1118,6 +1118,10 @@
       "HelperStatus": {
         "description": "State of the root helper (a DSM task that runs as root).",
         "properties": {
+          "by_package": {
+            "description": "Package Center's wizard sets the helper up, not the manager itself\n(the package of SynoCommunity).",
+            "type": "boolean"
+          },
           "last_seen": {
             "description": "Unix time of the last sign of life.",
             "format": "int64",

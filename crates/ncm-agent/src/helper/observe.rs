@@ -368,6 +368,12 @@ pub fn observe(i: &InstanceRef, deep: bool) -> Result<Observed, String> {
         if !real.join("occ").is_file() || !real.join("config/config.php").is_file() {
             return Err("not-nextcloud".into());
         }
+        // An installation of a package runs as that package's account.
+        if let Err(e) = native_target(&i.path)
+            && e == "owner-not-http"
+        {
+            return Err(e);
+        }
     }
     // occ status
     let status = occ(i, &["status".into(), "--output=json".into()], 60);

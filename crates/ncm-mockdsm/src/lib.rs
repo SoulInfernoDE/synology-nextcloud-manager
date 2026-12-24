@@ -36,6 +36,8 @@ pub const OTP: &str = "123456";
 
 #[derive(Debug, Clone, Default)]
 pub struct Options {
+    /// The package of SynoCommunity is installed, not the project's own.
+    pub community: bool,
     pub require_otp: bool,
     /// The agent may pair with another mock over local HTTP (move tests).
     pub http_sources: bool,
@@ -761,11 +763,9 @@ pub async fn start(options: Options) -> Mock {
         app.nudge = Box::new(nudges.clone());
     }
     let app = Arc::new(app);
+    let way = format!("{}/{{*path}}", ncm_api::gateway(ncm_api::PACKAGES[usize::from(options.community)]));
     let gateway = Gateway { agent: ncm_agent::server::router(app.clone()), sessions: Arc::new(Mutex::new(BTreeMap::new())), options };
-    let router = Router::new()
-        .route("/webapi/entry.cgi", post(entry))
-        .route("/webman/3rdparty/NCManager/api.cgi/{*path}", any(api))
-        .with_state(gateway);
+    let router = Router::new().route("/webapi/entry.cgi", post(entry)).route(&way, any(api)).with_state(gateway);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("addr");
     tokio::spawn(async move {
@@ -822,7 +822,7 @@ fn session_user(g: &Gateway, headers: &HeaderMap) -> Option<String> {
 
 /// The gateway: the same checks as `ncmanager cgi`, then the agent's router.
 async fn api(State(g): State<Gateway>, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
-    let path = uri.path().trim_start_matches("/webman/3rdparty/NCManager/api.cgi").to_string();
+    let path = uri.path().split_once("/api.cgi").map_or("", |(_, p)| p).to_string();
     let target = match uri.query() {
         Some(q) => format!("{path}?{q}"),
         None => path.clone(),

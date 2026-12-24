@@ -373,11 +373,11 @@ fn sibling_container(container: &str, services: &[&str]) -> Option<String> {
 /// root-owned copy and writes a tarball only if its final check is clean.
 pub fn diagnostics(package: &str) -> Result<Value, String> {
     const SCRIPT: &str = include_str!("../../share/diagnostic-report.sh");
-    let run_dir = Path::new("/run/ncm-helper");
+    let run_dir = Path::new(super::RUN_DIR);
     std::fs::create_dir_all(run_dir).map_err(|e| e.to_string())?;
     let script = run_dir.join("diagnostic-report.sh");
     files::write_file(&script, SCRIPT.as_bytes(), 0o700, 0, 0)?;
-    let (pkg_uid, pkg_gid) = sys::user(package).ok_or("package-user")?;
+    let (pkg_uid, pkg_gid) = sys::user(&crate::state::account(package)).ok_or("package-user")?;
     let reports = PathBuf::from(format!("/var/packages/{package}/var/reports"));
     std::fs::create_dir_all(&reports).map_err(|e| e.to_string())?;
     // The package account owns the folder and may plant links in it: hold

@@ -2,7 +2,7 @@
 //! and for other apps that embed the manager.
 //!
 //! The NAS is reached only through DSM's own HTTPS port, at
-//! `/webman/3rdparty/NCManager/api.cgi/<path>`. Two ways to authenticate:
+//! `/webman/3rdparty/<package>/api.cgi/<path>`. Two ways to authenticate:
 //!
 //! - **DSM account**: sign in with user, password and 2-step code like DSM's
 //!   own login; the session cookie and SynoToken go with every request.
@@ -28,7 +28,7 @@ use sha2::{Digest, Sha256};
 
 pub use pin::fingerprint;
 
-/// Path of the gateway below DSM's address.
+/// Path of the gateway below DSM's address (the project's own package).
 pub const GATEWAY: &str = "/webman/3rdparty/NCManager/api.cgi";
 
 #[derive(Debug, thiserror::Error)]
@@ -155,6 +155,8 @@ pub struct Client {
     session: Option<(String, String)>,
     pin: Option<String>,
     verdict: pin::VerdictSlot,
+    /// Which of [`ncm_api::PACKAGES`] answered last.
+    package: std::sync::atomic::AtomicUsize,
 }
 
 /// Answer of the API: status and JSON body.
@@ -202,7 +204,19 @@ impl Client {
         }
         let known: Vec<String> = pin.iter().chain(pins).cloned().collect();
         let (http, quick, verdict) = pin::http_clients(known).map_err(|e| Error::Network(e.to_string()))?;
-        Ok(Self { quick, http, base, addresses: list, at: 0.into(), pins: pins.to_vec(), auth, session: None, pin, verdict })
+        Ok(Self {
+            quick,
+            http,
+            base,
+            addresses: list,
+            at: 0.into(),
+            pins: pins.to_vec(),
+            auth,
+            session: None,
+            pin,
+            verdict,
+            package: 0.into(),
+        })
     }
 
     pub fn saved(&self) -> Saved {
@@ -399,8 +413,8 @@ impl Client {
         }
         let bytes = body.as_ref().map(|b| serde_json::to_vec(b).unwrap_or_default()).unwrap_or_default();
         let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| Error::Address)?;
-        let build = |http: &reqwest::Client, base: &str| {
-            let mut req = http.request(m.clone(), format!("{base}{GATEWAY}{path}")).header(headers::CLIENT, "app");
+        let build = |http: &reqwest::Client, base: &str, gateway: &str| {
+            let mut req = http.request(m.clone(), format!("{base}{gateway}{path}")).header(headers::CLIENT, "app");
             if body.is_some() {
                 req = req.header("Content-Type", "application/json").body(bytes.clone());
             }
@@ -424,7 +438,21 @@ impl Client {
             }
             Ok(req)
         };
-        let res = self.send(build).await?;
+        // The manager is one of two packages. DSM itself refuses the address
+        // of the other one, so no agent has seen that request.
+        let first = self.package.load(std::sync::atomic::Ordering::Relaxed);
+        let mut answered = None;
+        for i in (first..ncm_api::PACKAGES.len()).chain(0..first) {
+            let gateway = ncm_api::gateway(ncm_api::PACKAGES[i]);
+            let res = self.send(|http, base| build(http, base, &gateway)).await?;
+            if res.headers().contains_key("x-ncm-status") {
+                self.package.store(i, std::sync::atomic::Ordering::Relaxed);
+                answered = Some(res);
+                break;
+            }
+            answered.get_or_insert(res);
+        }
+        let res = answered.ok_or(Error::Address)?;
         let status = res
             .headers()
             .get("x-ncm-status")

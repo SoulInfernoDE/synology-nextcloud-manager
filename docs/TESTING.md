@@ -367,4 +367,8 @@ PHP 8.4 and Container Manager. Scenarios:
     owner and inode, and Nextcloud writes on. The copy can be read, searched
     and deleted; a link next to the log is refused.
 
+51. **Report viewer:** opens a report of the NAS and one from a file, shows
+    versions, setup checks and errors, lists settings, and the search says that
+    the name of the administrator is not in it. Other files are refused.
+
 Test addresses use `example.test`; no real system is involved.

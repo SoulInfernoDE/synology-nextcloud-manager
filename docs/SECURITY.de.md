@@ -417,6 +417,18 @@ Der Ordner des Protokolls gehört dem Konto des Webservers. All das arbeitet am
 geöffneten Ordner, ohne Verknüpfungen zu folgen, sodass dieses Konto den Helfer
 nicht auf eine Datei anderer lenken kann.
 
+## Änderungen in 0.6.24
+
+Das Programm lässt sich für ein zweites Paket bauen (`NCM_PACKAGE`), für
+SynoCommunity. Dieser Bau unterscheidet sich in drei Punkten: Er läuft als
+`sc-<Paket>`, hat einen eigenen Laufzeitordner (`/run/ncm-helper-community`) und
+legt die Root-Aufgabe nicht selbst an. Das macht der Assistent des
+Paket-Zentrums; das Skript der Aufgabe gehört root, liegt im Ordner `scripts`
+des Pakets und startet nur das Programm, mit dessen SHA-256 es gebaut wurde.
+
+Der Viewer für Berichte entpackt sie im Browser (höchstens 100 MB) und zeigt sie
+nur als Text; nichts aus einem Bericht wird ausgeführt oder nachgeladen.
+
 ## Bekannte Grenzen
 
 - Für ein eigenes Redis des Nutzers gibt es genau ein gespeichertes

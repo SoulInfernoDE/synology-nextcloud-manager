@@ -88,8 +88,21 @@ internal class Nas(context: Context) {
         throw failed
     }
 
+    /** The manager is one of two packages; DSM refuses the address of the other. */
     private fun ask(address: String, method: String, path: String, body: ByteArray): Pair<Int, String> {
-        val url = URL("$address/webman/3rdparty/NCManager/api.cgi$path")
+        var other: Pair<Int, String>? = null
+        for (name in PACKAGES) {
+            val (fromManager, answer) = ask(address, name, method, path, body)
+            if (fromManager) return answer
+            if (other == null) other = answer
+        }
+        return other ?: throw IOException("no package")
+    }
+
+    private fun ask(
+        address: String, name: String, method: String, path: String, body: ByteArray,
+    ): Pair<Boolean, Pair<Int, String>> {
+        val url = URL("$address/webman/3rdparty/$name/api.cgi$path")
         val connection = url.openConnection() as? HttpsURLConnection ?: throw IOException("https only")
         val trust = Trust(list("pins"))
         connection.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory
@@ -122,10 +135,11 @@ internal class Nas(context: Context) {
             }
             // The gateway of DSM has the status in a header of its own.
             val http = connection.responseCode
-            val code = connection.getHeaderField("x-ncm-status")?.toIntOrNull() ?: http
-            if (code == 401) throw Unpaired()
+            val own = connection.getHeaderField("x-ncm-status")?.toIntOrNull()
+            val code = own ?: http
+            if (own == 401) throw Unpaired()
             val stream = if (http < 400) connection.inputStream else connection.errorStream
-            return code to (stream?.bufferedReader()?.use { it.readText() } ?: "")
+            return (own != null) to (code to (stream?.bufferedReader()?.use { it.readText() } ?: ""))
         } finally {
             connection.disconnect()
         }
@@ -133,6 +147,11 @@ internal class Nas(context: Context) {
 
     /** The NAS no longer knows this device: nothing to try again. */
     class Unpaired : RuntimeException()
+
+    private companion object {
+        /** As `PACKAGES` in ncm-api. */
+        val PACKAGES = listOf("NCManager", "manager-for-nextcloud")
+    }
 
     private class Trust(private val pins: List<String>) : X509TrustManager {
         private val system = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())

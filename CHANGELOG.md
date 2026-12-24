@@ -4,6 +4,18 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.24
+
+- New: **a viewer for the diagnostic report.** It shows versions, warnings of the
+  setup checks and errors in the log at a glance, then everything by subject
+  with plain names, settings as lists instead of raw text. Stand-ins for names
+  and addresses are marked, and a search over the whole report shows whether
+  your name is still in it before you share it.
+- The viewer also opens reports others sent you. The file is read on your
+  device only.
+- The apps find the manager under a second package name, in preparation for a
+  package at SynoCommunity.
+
 ## 0.6.23
 
 - Improved: **"More log messages" stands at the end of the "Logs" page.** The

@@ -40,7 +40,15 @@ use ncm_core::protocol::{self, InstanceRef, ManagedFile, Request, Response, WebS
 use serde_json::{Value, json};
 
 /// Folder of the helper's socket and status.
-pub const RUN_DIR: &str = "/run/ncm-helper";
+///
+/// Each package has its own: when one is removed, its task clears the folder
+/// up to half a minute later, and the other may be installed by then.
+pub const RUN_DIR: &str = if crate::state::COMMUNITY { "/run/ncm-helper-community" } else { "/run/ncm-helper" };
+
+/// The helper's socket.
+pub fn socket() -> PathBuf {
+    Path::new(RUN_DIR).join("helper.sock")
+}
 
 pub struct Config {
     pub socket: PathBuf,
@@ -50,7 +58,7 @@ pub struct Config {
 /// Serves until the package's program changes (exit code 75: the task
 /// script then checks the new program before it starts it).
 pub fn serve(config: &Config) -> i32 {
-    let (pkg_uid, pkg_gid) = match sys::user(&config.package) {
+    let (pkg_uid, pkg_gid) = match sys::user(&crate::state::account(&config.package)) {
         Some(u) => u,
         None => {
             eprintln!("package user {} missing", config.package);

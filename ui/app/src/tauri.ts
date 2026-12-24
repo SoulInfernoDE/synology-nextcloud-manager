@@ -35,6 +35,14 @@ export class TauriTransport implements Transport {
     return invoke<RawResponse>('api', { method, path, body: body === undefined ? null : body });
   }
 
+  async bytes(path: string): Promise<Uint8Array> {
+    // What is no JSON arrives as base64url text.
+    const { body } = await this.request('GET', path);
+    if (typeof body !== 'string') throw new Error('no file');
+    const text = atob(body.replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(text, (c) => c.charCodeAt(0));
+  }
+
   async download(path: string, fileName: string): Promise<void> {
     await invoke('download', { path, fileName });
   }

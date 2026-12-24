@@ -2918,3 +2918,21 @@ async fn the_log_is_read_copied_and_emptied() {
     assert_eq!(gone.body["message"], "error-log-missing");
     assert_eq!(call("DELETE", "copies/..%2Fconfig.php", None).await.status, 400);
 }
+
+/// The apps find the manager under either package name, without being told.
+#[tokio::test(flavor = "multi_thread")]
+async fn apps_reach_the_package_of_synocommunity() {
+    let mock = start(Options { community: true, ..Options::default() }).await;
+    mock.app.store.write(|s| s.settings.remote_access = true);
+    let c = admin(&mock.base()).await;
+    assert_eq!(c.call("GET", "/api/v1/info", None).await.unwrap().status, 200);
+    // An error of the manager is an answer as well: no second try elsewhere.
+    assert_eq!(c.call("GET", "/api/v1/nothing", None).await.unwrap().status, 404);
+}
+
+/// An installation that belongs to another package is named as such.
+#[test]
+fn an_installation_of_another_account_has_its_own_message() {
+    let e = ncm_agent::helper_client::HelperError::Failed { code: "owner-not-http".into(), log: String::new() };
+    assert_eq!(ncm_agent::engine::helper_error(&e).message, "error-owner-not-http");
+}

@@ -25,7 +25,11 @@ pub fn helper_error(e: &crate::helper_client::HelperError) -> ApiError {
     let code = e.code();
     // Move package errors have texts of their own (a wrong passphrase, a
     // damaged part), and so do the user's own services; the clients fall back to the general text.
-    let message = if (code.starts_with("move-") || code.starts_with("own-") || code.starts_with("service-") || code.starts_with("log-"))
+    let message = if (code.starts_with("move-")
+        || code.starts_with("own-")
+        || code.starts_with("service-")
+        || code.starts_with("log-")
+        || code == "owner-not-http")
         && code.chars().all(|c| c.is_ascii_lowercase() || c == '-')
     {
         format!("error-{code}")

@@ -15,6 +15,12 @@ use super::sys::webapi;
 /// Name of the helper's own DSM task (boot-triggered, runs as root).
 pub const HELPER_TASK: &str = "Manager for Nextcloud (root helper)";
 
+/// Name of the task in this build: SynoCommunity's wizard calls it after
+/// the package.
+pub fn helper_task_name() -> String {
+    if crate::state::COMMUNITY { format!("{}-bootup", crate::state::PACKAGE) } else { HELPER_TASK.to_string() }
+}
+
 const TASK_DIR: &str = "/usr/syno/etc/synoschedule.d/root";
 
 #[derive(Debug, Clone, Default)]
@@ -203,8 +209,8 @@ pub fn helper_task_exists() -> bool {
     {
         return exists;
     }
-    let exists = match webapi("SYNO.Core.EventScheduler", "get", 1, &[("task_name", json!(HELPER_TASK))]) {
-        Ok(data) => data.get("task_name").and_then(Value::as_str) == Some(HELPER_TASK),
+    let exists = match webapi("SYNO.Core.EventScheduler", "get", 1, &[("task_name", json!(helper_task_name()))]) {
+        Ok(data) => data.get("task_name").and_then(Value::as_str) == Some(helper_task_name().as_str()),
         // Unknown: do not raise an alarm.
         Err(_) => true,
     };
@@ -214,7 +220,7 @@ pub fn helper_task_exists() -> bool {
 
 /// Deletes the helper's own task (when the package is removed).
 pub fn remove_helper_task() -> Result<(), String> {
-    webapi("SYNO.Core.EventScheduler", "delete", 1, &[("task_name", json!(HELPER_TASK))]).map(|_| ())
+    webapi("SYNO.Core.EventScheduler", "delete", 1, &[("task_name", json!(helper_task_name()))]).map(|_| ())
 }
 
 #[cfg(test)]

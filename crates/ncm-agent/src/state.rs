@@ -12,7 +12,20 @@ use ncm_core::plan::Surroundings;
 use serde::{Deserialize, Serialize};
 
 /// Name of the package; also the user it runs as.
-pub const PACKAGE: &str = "NCManager";
+pub const PACKAGE: &str = match option_env!("NCM_PACKAGE") {
+    Some(name) => name,
+    None => "NCManager",
+};
+
+/// Built for SynoCommunity (`NCM_PACKAGE` set at build time): Package
+/// Center's wizard creates the helper's task, and the package's account
+/// has the prefix `sc-`.
+pub const COMMUNITY: bool = option_env!("NCM_PACKAGE").is_some();
+
+/// The account DSM runs a package as.
+pub fn account(package: &str) -> String {
+    if COMMUNITY { format!("sc-{package}") } else { package.to_string() }
+}
 
 /// Folders of the agent.
 #[derive(Debug, Clone)]

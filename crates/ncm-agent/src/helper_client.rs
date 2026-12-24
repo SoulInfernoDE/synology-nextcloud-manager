@@ -9,7 +9,7 @@ use ncm_core::protocol::{Request, Response};
 
 /// Socket of the helper (created by the root task).
 pub fn socket_path() -> PathBuf {
-    std::env::var_os("NCM_HELPER_SOCKET").map_or_else(|| PathBuf::from("/run/ncm-helper/helper.sock"), PathBuf::from)
+    std::env::var_os("NCM_HELPER_SOCKET").map_or_else(crate::helper::socket, PathBuf::from)
 }
 
 #[derive(Debug, thiserror::Error)]
