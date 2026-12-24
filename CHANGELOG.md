@@ -4,6 +4,11 @@
 
 All versions before 1.0.0 are pre-releases.
 
+## 0.6.25
+
+- Fixed: the Android app of 0.6.24 did not build, so 0.6.24 was never published.
+  0.6.25 brings all of its changes.
+
 ## 0.6.24
 
 - New: **a viewer for the diagnostic report.** It shows versions, warnings of the

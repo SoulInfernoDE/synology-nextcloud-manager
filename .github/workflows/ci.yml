@@ -27,6 +27,10 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # The build for SynoCommunity's package
+      - run: cargo test --locked -p ncm-agent --lib
+        env:
+          NCM_PACKAGE: manager-for-nextcloud
       - name: Static programs for DSM build
         run: |
           rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
@@ -72,6 +76,35 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: crates/ncm-app
       - run: cargo test --locked
+        working-directory: crates/ncm-app
+
+  android:
+    name: Android app (compiles)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - name: Android NDK
+        run: |
+          sdkmanager --install "ndk;28.2.13676358" "build-tools;36.0.0" "platforms;android-36" >/dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: android
+          workspaces: crates/ncm-app
+      - run: npm run android:init
+      # One processor is enough to find mistakes in the Kotlin code
+      - run: npx tauri android build --debug --apk --ci --target aarch64
         working-directory: crates/ncm-app
 
   licenses:

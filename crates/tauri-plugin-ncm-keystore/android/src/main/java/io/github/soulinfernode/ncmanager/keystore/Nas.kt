@@ -148,11 +148,6 @@ internal class Nas(context: Context) {
     /** The NAS no longer knows this device: nothing to try again. */
     class Unpaired : RuntimeException()
 
-    private companion object {
-        /** As `PACKAGES` in ncm-api. */
-        val PACKAGES = listOf("NCManager", "manager-for-nextcloud")
-    }
-
     private class Trust(private val pins: List<String>) : X509TrustManager {
         private val system = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
             .apply { init(null as KeyStore?) }.trustManagers.filterIsInstance<X509TrustManager>().first()
@@ -171,6 +166,9 @@ internal class Nas(context: Context) {
     }
 
     companion object {
+        /** As `PACKAGES` in ncm-api. */
+        private val PACKAGES = listOf("NCManager", "manager-for-nextcloud")
+
         /** Held while a sign-up changes: switching off waits for it. */
         val CHANGE = Any()
 

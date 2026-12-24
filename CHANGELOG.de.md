@@ -4,6 +4,11 @@
 
 Alle Versionen vor 1.0.0 sind Vorabversionen.
 
+## 0.6.25
+
+- Behoben: Die Android-App von 0.6.24 ließ sich nicht bauen, deshalb ist 0.6.24
+  nie erschienen. 0.6.25 bringt alle ihre Änderungen.
+
 ## 0.6.24
 
 - Neu: **ein Viewer für den Diagnosebericht.** Er zeigt Versionen, Warnungen der
